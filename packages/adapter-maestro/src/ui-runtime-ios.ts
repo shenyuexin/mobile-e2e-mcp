@@ -282,97 +282,156 @@ export function detectIosImeInputMismatch(
 	return undefined;
 }
 
+function resolvePointMatchWithOcclusionGuard(
+	allNodes: InspectUiNode[],
+	resolvedPoint: { x: number; y: number },
+	expected: NonNullable<ReturnType<typeof buildIosNativeLocatorCandidate>>,
+	resolvedQuery: UiTypedPostconditionVerificationParams["resolvedQuery"],
+): { verified: boolean; matchedNode: InspectUiNode | undefined } {
+	const nodesAtPoint = findNodesAtPoint(allNodes, resolvedPoint);
+	if (nodesAtPoint.length === 0) {
+		const fallbackNode = allNodes[0];
+		const fallbackCandidate = buildIosNativeLocatorCandidate(fallbackNode, resolvedQuery);
+		return {
+			verified: matchesExpectedIosLocator(fallbackCandidate, expected),
+			matchedNode: fallbackNode,
+		};
+	}
+
+	for (const node of nodesAtPoint) {
+		const candidate = buildIosNativeLocatorCandidate(node, resolvedQuery);
+		if (matchesExpectedIosLocator(candidate, expected)) {
+			return { verified: true, matchedNode: node };
+		}
+		// Occlusion safety guard: if a smaller node covering the target point
+		// owns a different explicit identifier, stop walking up to ancestors.
+		if (
+			expected.kind === "identifier" &&
+			node.resourceId &&
+			node.resourceId !== expected.value
+		) {
+			break;
+		}
+	}
+
+	return { verified: false, matchedNode: undefined };
+}
+
 export async function verifyTypedIosPostconditionWithHooks(
 	params: UiTypedPostconditionVerificationParams & {
 		executeDescribePointCommand?: typeof executeUiActionCommand;
 	},
 ): Promise<UiResolvedPointVerificationResult> {
-	const baseVerification = await verifyResolvedIosPointWithHooks(params);
-	if (!baseVerification.verified) {
-		return baseVerification;
-	}
-
-	const executeDescribePoint =
-		params.executeDescribePointCommand ?? executeUiActionCommand;
-	const actionResult = await executeDescribePoint({
-		repoRoot: params.repoRoot,
-		command: baseVerification.command,
-		requiresProbe: params.runtimeHooks.requiresProbe,
-		probeRuntimeAvailability: params.runtimeHooks.probeRuntimeAvailability,
-	});
-	if (!actionResult.execution) {
-		return {
-			verified: false,
-			command: baseVerification.command,
-			exitCode: actionResult.probeExecution?.exitCode ?? null,
-			reasonCode: params.runtimeHooks.probeFailureReasonCode,
-		};
-	}
-	if (actionResult.execution.exitCode !== 0) {
-		return {
-			verified: false,
-			command: baseVerification.command,
-			exitCode: actionResult.execution.exitCode,
-			reasonCode: buildFailureReason(
-				actionResult.execution.stderr,
-				actionResult.execution.exitCode,
-			),
-		};
-	}
-
-	// Bug fix: Use findNodeAtPoint instead of nodes[0] to get the actual element at the resolved coordinates.
-	// The first node is always the Application root, which has no editable value.
-	const allNodes = parseIosInspectNodes(actionResult.execution.stdout);
-	const pointNode =
-		findNodeAtPoint(allNodes, params.resolvedPoint) ?? allNodes[0];
-	const actual = buildIosNativeLocatorCandidate(
-		pointNode,
-		params.resolvedQuery,
-	);
 	const expected = buildIosNativeLocatorCandidate(
 		params.resolvedNode,
 		params.resolvedQuery,
 	);
-	if (
-		!actual ||
-		!expected ||
-		actual.kind !== expected.kind ||
-		actual.value !== expected.value ||
-		actual.text !== expected.text ||
-		actual.contentDesc !== expected.contentDesc ||
-		actual.className !== expected.className
-	) {
-		return {
-			verified: false,
-			command: baseVerification.command,
-			exitCode: actionResult.execution.exitCode,
-			reasonCode: REASON_CODES.noMatch,
-		};
+	const command =
+		params.runtimeHooks.buildDescribePointCommand?.(
+			params.deviceId,
+			params.resolvedPoint.x,
+			params.resolvedPoint.y,
+		) ?? [];
+	if (!expected || command.length === 0) {
+		return { verified: false, command, exitCode: null };
 	}
-	if (
+
+	const executeDescribePoint =
+		params.executeDescribePointCommand ?? executeUiActionCommand;
+	const requiresEditableValueCheck =
 		isIosEditableNode(params.resolvedNode) &&
-		params.resolvedNode.className?.toLowerCase() !== "securetextfield"
-	) {
-		const observedValue = extractIosEditableNodeValue(pointNode);
-		if (observedValue !== params.typedValue) {
+		params.resolvedNode.className?.toLowerCase() !== "securetextfield";
+	const defaultRetryDelays: readonly number[] = params.executeDescribePointCommand
+		? []
+		: process.env.M2E_TEST_FAST_RETRY === "1"
+			? [0, 0]
+			: [200, 300];
+	const retryDelays = params.retryDelaysMs ?? defaultRetryDelays;
+	const maxAttempts = requiresEditableValueCheck ? 1 + retryDelays.length : 1;
+
+	let lastObservedValue: string | undefined;
+	let lastExitCode: number | null = null;
+
+	for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+		const actionResult = await executeDescribePoint({
+			repoRoot: params.repoRoot,
+			command,
+			requiresProbe: params.runtimeHooks.requiresProbe,
+			probeRuntimeAvailability: params.runtimeHooks.probeRuntimeAvailability,
+		});
+		if (!actionResult.execution) {
 			return {
 				verified: false,
-				command: baseVerification.command,
+				command,
+				exitCode: actionResult.probeExecution?.exitCode ?? null,
+				reasonCode: params.runtimeHooks.probeFailureReasonCode,
+			};
+		}
+		lastExitCode = actionResult.execution.exitCode;
+		if (actionResult.execution.exitCode !== 0) {
+			return {
+				verified: false,
+				command,
 				exitCode: actionResult.execution.exitCode,
-				reasonCode: REASON_CODES.actionTypeFailed,
-				diagnosticHint: detectIosImeInputMismatch(
-					params.typedValue,
-					observedValue,
+				reasonCode: buildFailureReason(
+					actionResult.execution.stderr,
+					actionResult.execution.exitCode,
 				),
 			};
+		}
+
+		const allNodes = parseIosInspectNodes(actionResult.execution.stdout);
+		const locatorMatch = resolvePointMatchWithOcclusionGuard(
+			allNodes,
+			params.resolvedPoint,
+			expected,
+			params.resolvedQuery,
+		);
+		if (!locatorMatch.verified || !locatorMatch.matchedNode) {
+			return {
+				verified: false,
+				command,
+				exitCode: actionResult.execution.exitCode,
+				reasonCode: REASON_CODES.noMatch,
+			};
+		}
+
+		if (!requiresEditableValueCheck) {
+			return {
+				verified: true,
+				command,
+				exitCode: actionResult.execution.exitCode,
+				reasonCode: REASON_CODES.ok,
+			};
+		}
+
+		lastObservedValue = extractIosEditableNodeValue(locatorMatch.matchedNode);
+		if (lastObservedValue === params.typedValue) {
+			return {
+				verified: true,
+				command,
+				exitCode: actionResult.execution.exitCode,
+				reasonCode: REASON_CODES.ok,
+			};
+		}
+
+		if (attempt < retryDelays.length) {
+			const delayMs = retryDelays[attempt] ?? 0;
+			if (delayMs > 0) {
+				await new Promise((resolve) => setTimeout(resolve, delayMs));
+			}
 		}
 	}
 
 	return {
-		verified: true,
-		command: baseVerification.command,
-		exitCode: actionResult.execution.exitCode,
-		reasonCode: REASON_CODES.ok,
+		verified: false,
+		command,
+		exitCode: lastExitCode,
+		reasonCode: REASON_CODES.actionTypeFailed,
+		diagnosticHint: detectIosImeInputMismatch(
+			params.typedValue,
+			lastObservedValue,
+		),
 	};
 }
 

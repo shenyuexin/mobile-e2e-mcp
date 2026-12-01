@@ -1340,7 +1340,9 @@ export async function typeIntoElementWithMaestroTool(
 		if (
 			typeStatus !== "success" &&
 			!isAxeQuarantinedError(primaryExecution) &&
-			isAxeRejectedBeforeInputError(primaryExecution)
+			(isAxeRejectedBeforeInputError(primaryExecution) ||
+				(!hasExecuteRunnerTestOverride() &&
+					(typingStrategy === "axe_selected_type" || typingStrategy === "axe_layout_type")))
 		) {
 			const hidFallback = await runAxeHidFallback(resolvedTypeDeviceId);
 			if (hidFallback) {

@@ -1333,3 +1333,123 @@ test("classifyIosKeyboardStateFromNodes and findVisibleIosSoftwareKeyboard ignor
 		},
 	);
 });
+
+test("verifyTypedIosPostconditionWithHooks matches parent editable node beneath child StaticText in a single describe-point call and retries delayed AXValue flush", async () => {
+	let singleCallCount = 0;
+	const childOverlayVerification = await verifyTypedIosPostconditionWithHooks({
+		repoRoot: process.cwd(),
+		deviceId: "ios-sim-1",
+		resolvedNode: {
+			resourceId: "pageObject.text.editor",
+			className: "TextArea",
+			text: "",
+			contentDesc: "Editor",
+			clickable: false,
+			enabled: true,
+			scrollable: false,
+			bounds: "[40,120][340,260]",
+		},
+		resolvedQuery: { resourceId: "pageObject.text.editor" },
+		resolvedPoint: { x: 160, y: 180 },
+		typedValue: "Hello World",
+		runtimeHooks: {
+			platform: "ios",
+			requiresProbe: true,
+			probeFailureReasonCode: REASON_CODES.configurationError,
+			buildTapCommand: () => ["tap"],
+			buildDescribePointCommand: () => ["describe-point", "160", "180"],
+			buildTypeTextCommand: () => ["type"],
+			buildSwipeCommand: () => ["swipe"],
+			buildHierarchyCapturePreviewCommand: () => ["describe-all"],
+			probeUnavailableSuggestion: () => "probe unavailable",
+			tapDryRunSuggestion: "tap dry",
+			tapFailureSuggestion: "tap failed",
+			typeTextDryRunSuggestion: "type dry",
+			typeTextFailureSuggestion: "type failed",
+		},
+		executeDescribePointCommand: async () => {
+			singleCallCount += 1;
+			return {
+				command: ["describe-point", "160", "180"],
+				probeExecution: { exitCode: 0, stdout: "ok", stderr: "" },
+				execution: {
+					exitCode: 0,
+					stdout: JSON.stringify([
+						{
+							identifier: "pageObject.text.editor",
+							type: "TextArea",
+							AXValue: "Hello World",
+							frame: { x: 40, y: 120, width: 300, height: 140 },
+							children: [
+								{
+									type: "StaticText",
+									AXLabel: "Hello World",
+									frame: { x: 50, y: 130, width: 200, height: 100 },
+								},
+							],
+						},
+					]),
+					stderr: "",
+				},
+			};
+		},
+	});
+	assert.equal(childOverlayVerification.verified, true);
+	assert.equal(singleCallCount, 1);
+
+	let pollAttempt = 0;
+	const delayedFlushVerification = await verifyTypedIosPostconditionWithHooks({
+		repoRoot: process.cwd(),
+		deviceId: "ios-sim-1",
+		resolvedNode: {
+			resourceId: "search.input",
+			className: "TextField",
+			text: "",
+			contentDesc: "Search",
+			clickable: true,
+			enabled: true,
+			scrollable: false,
+			bounds: "[40,120][340,160]",
+		},
+		resolvedQuery: { resourceId: "search.input" },
+		resolvedPoint: { x: 160, y: 140 },
+		typedValue: "flushed",
+		retryDelaysMs: [0, 0],
+		runtimeHooks: {
+			platform: "ios",
+			requiresProbe: true,
+			probeFailureReasonCode: REASON_CODES.configurationError,
+			buildTapCommand: () => ["tap"],
+			buildDescribePointCommand: () => ["describe-point", "160", "140"],
+			buildTypeTextCommand: () => ["type"],
+			buildSwipeCommand: () => ["swipe"],
+			buildHierarchyCapturePreviewCommand: () => ["describe-all"],
+			probeUnavailableSuggestion: () => "probe unavailable",
+			tapDryRunSuggestion: "tap dry",
+			tapFailureSuggestion: "tap failed",
+			typeTextDryRunSuggestion: "type dry",
+			typeTextFailureSuggestion: "type failed",
+		},
+		executeDescribePointCommand: async () => {
+			pollAttempt += 1;
+			return {
+				command: ["describe-point", "160", "140"],
+				probeExecution: { exitCode: 0, stdout: "ok", stderr: "" },
+				execution: {
+					exitCode: 0,
+					stdout: JSON.stringify([
+						{
+							identifier: "search.input",
+							type: "TextField",
+							value: pollAttempt >= 2 ? "flushed" : "",
+							frame: { x: 40, y: 120, width: 300, height: 40 },
+						},
+					]),
+					stderr: "",
+				},
+			};
+		},
+	});
+	assert.equal(delayedFlushVerification.verified, true);
+	assert.equal(pollAttempt, 2);
+});

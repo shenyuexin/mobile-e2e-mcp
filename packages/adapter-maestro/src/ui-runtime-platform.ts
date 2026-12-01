@@ -44,6 +44,7 @@ export interface UiResolvedPointVerificationParams {
 
 export interface UiTypedPostconditionVerificationParams extends UiResolvedPointVerificationParams {
   typedValue: string;
+  retryDelaysMs?: readonly number[];
 }
 
 export type UiKeyboardVisibility = "visible" | "hidden" | "unknown";

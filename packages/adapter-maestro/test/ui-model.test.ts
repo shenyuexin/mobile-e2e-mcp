@@ -16,6 +16,7 @@ import {
   diffAmbiguousCandidates,
   buildInspectUiSummary,
   extractIosEditableNodeValue,
+  filterCompactInspectNodes,
   buildIosNativeLocatorCandidate,
   hasQueryUiSelector,
   isIosEditableNode,
@@ -2927,4 +2928,30 @@ test("computeSafeUiTargetPoint targets leading label region on collapsed wide Sw
   const res = buildUiTargetResolution(q, { query: q, ...queryUiNodes(nodes, q) }, "full");
   assert.equal(res.status, "resolved");
   assert.deepEqual(res.resolvedPoint, { x: 40, y: 309 });
+});
+
+test("parseIosInspectNodes prefers typed value over placeholder title for editable fields and keeps Button title", () => {
+  const nodes = parseIosInspectNodes(JSON.stringify([
+    {
+      type: "Application",
+      enabled: true,
+      frame: { x: 0, y: 0, width: 430, height: 932 },
+      children: [
+        { type: "TextField", identifier: "search.input", title: "Search...", value: "hello", frame: { x: 20, y: 60, width: 280, height: 36 } },
+        { type: "TextArea", identifier: "editor.body", title: "Placeholder", AXValue: "note body", frame: { x: 20, y: 120, width: 280, height: 120 } },
+        { type: "Button", identifier: "submit.btn", title: "Save", value: "ignored-value", frame: { x: 20, y: 260, width: 120, height: 44 } },
+      ],
+    },
+  ]));
+  const tf = nodes.find((n) => n.resourceId === "search.input");
+  const ta = nodes.find((n) => n.resourceId === "editor.body");
+  const btn = nodes.find((n) => n.resourceId === "submit.btn");
+  assert.equal(tf?.text, "hello");
+  assert.equal(ta?.text, "note body");
+  assert.equal(btn?.text, "Save");
+
+  const compact = filterCompactInspectNodes(nodes, { interactiveOnly: true });
+  assert.ok(compact.some((n) => n.id === "search.input"));
+  assert.ok(compact.some((n) => n.id === "editor.body"));
+  assert.ok(compact.some((n) => n.id === "submit.btn"));
 });

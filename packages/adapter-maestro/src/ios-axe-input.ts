@@ -25,6 +25,7 @@ export const AXE_SAFE_DRAG_MIN_DURATION_MS = 160;
 export const AXE_SAFE_DRAG_MAX_DURATION_MS = 240;
 export const AXE_SAFE_DRAW_MAX_DURATION_MS = 220;
 export const AXE_SAFE_DRAG_MAX_STEPS = 24;
+export const MAX_AXE_HID_KEY_SEQUENCE_LENGTH = 80;
 const AXE_SELECTED_SCREEN_TTL_MS = 30_000;
 
 /** Clamps iOS simulator AXe drag/draw gesture duration (ms) to avoid HID quarantine (>0.5s stalls). */
@@ -113,6 +114,13 @@ export function appendAxeSelectedScreenArgs(
 /** Detects older AXe CLI builds that reject `--input-mode`. */
 export function isAxeSelectedScreenUnsupportedError(output: string): boolean {
   return /unknown option.*--input-mode|unexpected argument.*--input-mode|unrecognized.*--input-mode/i.test(
+    output,
+  );
+}
+
+/** Detects stale `--screen-id`/`--screen-uuid` errors after orientation changes or foldable screen switches. */
+export function isAxeSelectedScreenMismatchError(output: string): boolean {
+  return /active screen.*mismatch|screen.*not active|screen-uuid.*mismatch|selected screen.*does not match|screen.*does not match/i.test(
     output,
   );
 }
@@ -324,6 +332,10 @@ export function encodeAsciiToAxeHidSteps(text: string): AxeHidStep[] | null {
       steps.push({ type: "combo", modifiers: [225], key: entry.key });
     } else {
       pendingSeq.push(entry.key);
+      if (pendingSeq.length >= MAX_AXE_HID_KEY_SEQUENCE_LENGTH) {
+        steps.push({ type: "sequence", keycodes: pendingSeq });
+        pendingSeq = [];
+      }
     }
   }
   if (pendingSeq.length > 0) {

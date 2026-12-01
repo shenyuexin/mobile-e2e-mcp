@@ -182,7 +182,7 @@ export const DEFAULT_COMPACT_INSPECT_MAX_NODES = 150;
 function isInteractiveInspectNode(node: InspectUiNode): boolean {
   if (node.clickable || node.scrollable) return true;
   const role = (node.className ?? "").toLowerCase();
-  return /button|textfield|securetextfield|searchfield|switch|slider|toggle|link|tab|picker|checkbox|edittext|seekbar|menuitem/.test(role);
+  return /button|textfield|securetextfield|searchfield|textarea|textview|switch|slider|toggle|link|tab|picker|checkbox|edittext|seekbar|menuitem/.test(role);
 }
 
 /** Filters parsed UI hierarchy nodes into a token-efficient compact node list. */
@@ -277,10 +277,16 @@ function toIosInspectNode(node: Record<string, unknown>, depth: number): Inspect
     ?? readNonEmptyString(node, "AXValue")
     ?? undefined;
   const labelEligibleForText = ["Button", "Link", "Cell", "StaticText"].includes(type ?? "");
+  const editableType = isIosEditableNode({
+    className: type,
+    clickable: false,
+    enabled: true,
+    scrollable: false,
+  });
 
   return {
     depth,
-    text: title ?? valueText ?? (labelEligibleForText ? label : undefined),
+    text: editableType ? (valueText ?? title) : (title ?? valueText ?? (labelEligibleForText ? label : undefined)),
     resourceId: stableIdentifier,
     className: type,
     packageName: readNonEmptyString(node, "bundleIdentifier")

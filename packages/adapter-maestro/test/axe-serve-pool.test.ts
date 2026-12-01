@@ -471,3 +471,71 @@ test("AxeServePool injects --input-mode selected when M2E_DISABLE_AXE_SERVE=1 an
   assert.ok(serveFallbackSeen[0]!.includes("--screen-id"));
   assert.ok(serveFallbackSeen[0]!.includes("6"));
 });
+
+test("AxeServePool serializes concurrent one-shot AXe calls per UDID while keeping distinct UDIDs parallel and refreshing mismatched screen", async () => {
+  const SIM_UDID_B = "22222222-2222-2222-2222-222222222222";
+  const activeByUdid = new Map<string, number>();
+  const maxByUdid = new Map<string, number>();
+  let totalActive = 0;
+  let maxTotalActive = 0;
+
+  const pool = new AxeServePool({
+    transientRetryDelayMs: 0,
+    fallbackRunner: async (command) => {
+      const udidIdx = command.indexOf("--udid");
+      const udid = udidIdx >= 0 ? command[udidIdx + 1]! : "unknown";
+      const cur = (activeByUdid.get(udid) ?? 0) + 1;
+      activeByUdid.set(udid, cur);
+      maxByUdid.set(udid, Math.max(maxByUdid.get(udid) ?? 0, cur));
+      totalActive += 1;
+      maxTotalActive = Math.max(maxTotalActive, totalActive);
+      await new Promise((r) => setTimeout(r, 15));
+      totalActive -= 1;
+      activeByUdid.set(udid, (activeByUdid.get(udid) ?? 1) - 1);
+      return { exitCode: 0, stdout: "ok", stderr: "" };
+    },
+  });
+
+  const results = await Promise.all([
+    pool.execute(["axe", "tap", "-x", "10", "-y", "10", "--udid", SIM_UDID], process.cwd(), { M2E_DISABLE_AXE_SERVE: "1" }),
+    pool.execute(["axe", "tap", "-x", "20", "-y", "20", "--udid", SIM_UDID], process.cwd(), { M2E_DISABLE_AXE_SERVE: "1" }),
+    pool.execute(["axe", "tap", "-x", "30", "-y", "30", "--udid", SIM_UDID_B], process.cwd(), { M2E_DISABLE_AXE_SERVE: "1" }),
+  ]);
+  assert.equal(results.every((r) => r.exitCode === 0), true);
+  assert.equal(maxByUdid.get(SIM_UDID), 1);
+  assert.equal(maxByUdid.get(SIM_UDID_B), 1);
+  assert.equal(maxTotalActive, 2);
+
+  let resolverCount = 0;
+  const seenScreenCommands: string[][] = [];
+  const screenRefreshPool = new AxeServePool({
+    transientRetryDelayMs: 0,
+    selectedScreenResolver: async () => {
+      resolverCount += 1;
+      return {
+        screenId: String(resolverCount),
+        screenUuid: resolverCount === 1
+          ? "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+          : "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB",
+      };
+    },
+    fallbackRunner: async (command) => {
+      seenScreenCommands.push(command);
+      if (command.includes("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")) {
+        return { exitCode: 1, stdout: "Selected screen does not match active screen", stderr: "" };
+      }
+      return { exitCode: 0, stdout: "screen-refreshed-ok", stderr: "" };
+    },
+  });
+
+  const refreshed = await screenRefreshPool.execute(
+    ["axe", "tap", "-x", "50", "-y", "60", "--udid", SIM_UDID],
+    process.cwd(),
+    { M2E_DISABLE_AXE_SERVE: "1" },
+  );
+  assert.equal(refreshed.exitCode, 0);
+  assert.equal(refreshed.stdout, "screen-refreshed-ok");
+  assert.equal(resolverCount, 2);
+  assert.equal(seenScreenCommands.length, 2);
+  assert.ok(seenScreenCommands[1]!.includes("BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB"));
+});

@@ -5,6 +5,7 @@ import {
   AXE_SAFE_DRAG_MAX_DURATION_MS,
   AXE_SAFE_DRAG_MIN_DURATION_MS,
   AXE_SAFE_DRAW_MAX_DURATION_MS,
+  MAX_AXE_HID_KEY_SEQUENCE_LENGTH,
   appendAxeSelectedScreenArgs,
   buildAxeClearFieldCommands,
   buildAxeEnhancedTypeCommand,
@@ -404,4 +405,15 @@ test("typeIntoElementWithMaestroTool supports preferHid=true directly via USB HI
   assert.equal(result.data.typingStrategy, "axe_hid_keycodes");
   assert.equal(Boolean(result.data.fallbackUsed), false);
   assert.equal(recordedCommands.some((cmd) => cmd[0] === "axe" && cmd[1] === "type"), false);
+});
+
+test("encodeAsciiToAxeHidSteps chunks long sequences at MAX_AXE_HID_KEY_SEQUENCE_LENGTH", () => {
+  const text = "a".repeat(MAX_AXE_HID_KEY_SEQUENCE_LENGTH * 2 + 10);
+  const steps = encodeAsciiToAxeHidSteps(text);
+  assert.ok(steps);
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0]?.type, "sequence");
+  assert.equal(steps[0]?.type === "sequence" ? steps[0].keycodes.length : 0, MAX_AXE_HID_KEY_SEQUENCE_LENGTH);
+  assert.equal(steps[1]?.type === "sequence" ? steps[1].keycodes.length : 0, MAX_AXE_HID_KEY_SEQUENCE_LENGTH);
+  assert.equal(steps[2]?.type === "sequence" ? steps[2].keycodes.length : 0, 10);
 });

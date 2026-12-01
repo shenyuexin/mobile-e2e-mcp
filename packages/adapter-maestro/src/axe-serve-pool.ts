@@ -5,6 +5,7 @@ import {
   clearAxeSelectedScreenCache,
   extractAxeCommandUdid,
   isAxeSelectedScreenEligibleCommand,
+  isAxeSelectedScreenMismatchError,
   isAxeSelectedScreenUnsupportedError,
   markAxeSelectedScreenUnsupported,
   resolveAxeSelectedScreen,
@@ -622,6 +623,7 @@ class AxeServeWorker {
 export class AxeServePool {
   private readonly workers = new Map<string, AxeServeWorker>();
   private readonly closingWorkers = new Set<AxeServeWorker>();
+  private readonly oneShotChains = new Map<string, Promise<void>>();
   private readonly idleTimeoutMs: number;
   private readonly startupTimeoutMs: number;
   private readonly termGraceMs: number;
@@ -698,7 +700,45 @@ export class AxeServePool {
     return worker;
   }
 
-  private async executeOneShotCommand(
+  private runSerializedOneShot<T>(udid: string | undefined, fn: () => Promise<T>): Promise<T> {
+    if (!udid) {
+      return fn();
+    }
+    const previous = this.oneShotChains.get(udid) ?? Promise.resolve();
+    const runPromise = previous.catch(() => undefined).then(fn);
+    const tail = runPromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.oneShotChains.set(udid, tail);
+    tail.finally(() => {
+      if (this.oneShotChains.get(udid) === tail) {
+        this.oneShotChains.delete(udid);
+      }
+    });
+    return runPromise;
+  }
+
+  private async resolveSelectedScreenForOneShot(
+    udid: string,
+    repoRoot: string,
+    env: NodeJS.ProcessEnv,
+  ): Promise<AxeSelectedScreen | undefined> {
+    const useDirectRunnerForDisplays =
+      this.serveUnsupported || isAxeServeDisabledByEnv(env);
+    if (this.selectedScreenResolver) {
+      return this.selectedScreenResolver(udid, repoRoot, env);
+    }
+    return resolveAxeSelectedScreen(udid, repoRoot, {
+      env,
+      execute: (cmd, root, e, opts) =>
+        useDirectRunnerForDisplays
+          ? this.fallbackRunner(cmd, root, e ?? env, opts)
+          : this.executeUnlocked(cmd, root, e ?? env, opts),
+    });
+  }
+
+  private async executeOneShotCore(
     command: string[],
     repoRoot: string,
     env: NodeJS.ProcessEnv,
@@ -706,44 +746,45 @@ export class AxeServePool {
     allowTransientRetry: boolean = true,
   ): Promise<CommandExecution> {
     let effectiveCommand = command;
+    const udid = extractAxeCommandUdid(command);
     const shouldResolveSelectedScreen =
       command[0] === "axe" &&
       isAxeSelectedScreenEligibleCommand(command) &&
       (this.selectedScreenResolver !== undefined ||
         this.fallbackRunner === executeRunnerWithTestHooks);
-    if (shouldResolveSelectedScreen) {
-      const udid = extractAxeCommandUdid(command);
-      if (udid) {
-        const useDirectRunnerForDisplays =
-          this.serveUnsupported || isAxeServeDisabledByEnv(env);
-        const selectedScreen = this.selectedScreenResolver
-          ? await this.selectedScreenResolver(udid, repoRoot, env)
-          : await resolveAxeSelectedScreen(udid, repoRoot, {
-              env,
-              execute: (cmd, root, e, opts) =>
-                useDirectRunnerForDisplays
-                  ? this.fallbackRunner(cmd, root, e ?? env, opts)
-                  : this.execute(cmd, root, e, opts),
-            });
-        effectiveCommand = appendAxeSelectedScreenArgs(command, selectedScreen);
-      }
+    if (shouldResolveSelectedScreen && udid) {
+      const selectedScreen = await this.resolveSelectedScreenForOneShot(udid, repoRoot, env);
+      effectiveCommand = appendAxeSelectedScreenArgs(command, selectedScreen);
     }
 
     let fallbackResult = await this.fallbackRunner(effectiveCommand, repoRoot, env, options);
+    const combinedOutput = () => `${fallbackResult.stderr}\n${fallbackResult.stdout}`;
+
     if (
       effectiveCommand !== command &&
       fallbackResult.exitCode !== 0 &&
-      isAxeSelectedScreenUnsupportedError(`${fallbackResult.stderr}\n${fallbackResult.stdout}`)
+      isAxeSelectedScreenUnsupportedError(combinedOutput())
     ) {
       markAxeSelectedScreenUnsupported();
       effectiveCommand = command;
       fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
+    } else if (
+      effectiveCommand !== command &&
+      udid &&
+      fallbackResult.exitCode !== 0 &&
+      isAxeSelectedScreenMismatchError(combinedOutput())
+    ) {
+      clearAxeSelectedScreenCache(udid);
+      const refreshedScreen = await this.resolveSelectedScreenForOneShot(udid, repoRoot, env);
+      effectiveCommand = refreshedScreen ? appendAxeSelectedScreenArgs(command, refreshedScreen) : command;
+      fallbackResult = await this.fallbackRunner(effectiveCommand, repoRoot, env, options);
     }
+
     if (
       allowTransientRetry &&
       command[0] === "axe" &&
       fallbackResult.exitCode !== 0 &&
-      isTransientAxeTransportError(fallbackResult.stderr)
+      isTransientAxeTransportError(combinedOutput())
     ) {
       if (this.transientRetryDelayMs > 0) {
         await new Promise((r) => setTimeout(r, this.transientRetryDelayMs * 2));
@@ -751,6 +792,56 @@ export class AxeServePool {
       fallbackResult = await this.fallbackRunner(effectiveCommand, repoRoot, env, options);
     }
     return fallbackResult;
+  }
+
+  private async executeOneShotCommand(
+    command: string[],
+    repoRoot: string,
+    env: NodeJS.ProcessEnv,
+    options: CommandExecutionOptions,
+    allowTransientRetry: boolean = true,
+  ): Promise<CommandExecution> {
+    const udid = command[0] === "axe" ? extractAxeCommandUdid(command) : undefined;
+    return this.runSerializedOneShot(udid, () =>
+      this.executeOneShotCore(command, repoRoot, env, options, allowTransientRetry),
+    );
+  }
+
+  private async executeUnlocked(
+    command: string[],
+    repoRoot: string,
+    env: NodeJS.ProcessEnv = process.env,
+    options: CommandExecutionOptions = {},
+  ): Promise<CommandExecution> {
+    if (this.serveUnsupported || isAxeServeDisabledByEnv(env)) {
+      return this.executeOneShotCore(command, repoRoot, env, options, true);
+    }
+    const parsed = parseAxeServeCommand(command);
+    if (!parsed) {
+      return this.executeOneShotCore(command, repoRoot, env, options, true);
+    }
+    const timeoutMs = Math.min(
+      options.timeoutMs ?? DEFAULT_AXE_SERVE_COMMAND_TIMEOUT_MS,
+      DEFAULT_AXE_SERVE_COMMAND_TIMEOUT_MS,
+    );
+    const worker = this.getOrCreateWorker(parsed.udid, repoRoot, env);
+    try {
+      const responseLine = await worker.sendCommand(parsed.line, timeoutMs);
+      const outcome = parseAxeServeResponse(responseLine);
+      if (outcome.execution) {
+        return outcome.execution;
+      }
+      if (outcome.evictWorker) {
+        worker.close();
+        if (this.transientRetryDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, this.transientRetryDelayMs));
+        }
+      }
+      return this.executeOneShotCore(command, repoRoot, env, options, Boolean(outcome.evictWorker));
+    } catch {
+      worker.close();
+      return this.executeOneShotCore(command, repoRoot, env, options, false);
+    }
   }
 
   async execute(
