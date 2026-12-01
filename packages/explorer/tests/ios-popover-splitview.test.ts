@@ -21,7 +21,7 @@ const iosConfig: ExplorerConfig = {
   compareWith: null,
   platform: "ios-simulator",
   destructiveActionPolicy: "skip",
-  appId: "com.timeone.linknotes",
+  appId: "com.example.demo",
   reportDir: "./reports",
 };
 
@@ -402,7 +402,7 @@ describe("iOS backtrack popover dismissal", () => {
       },
     };
 
-    const backtracker = createBacktracker(mcp, "ios-simulator", "com.timeone.linknotes");
+    const backtracker = createBacktracker(mcp, "ios-simulator", "com.example.demo");
     const recovered = await backtracker.navigateBack("Library");
     assert.equal(recovered, true);
     assert.ok(tappedLabels.includes("Dismiss"));
@@ -471,7 +471,7 @@ describe("iOS backtrack popover dismissal", () => {
       },
     };
 
-    const backtracker = createBacktracker(mcp, "ios-simulator", "com.timeone.linknotes");
+    const backtracker = createBacktracker(mcp, "ios-simulator", "com.example.demo");
     const recovered = await backtracker.navigateBack("Library");
     assert.equal(recovered, true);
     assert.equal(coordTaps.length, 1);

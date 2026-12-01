@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-03-28)
 ## Current Position
 
 Phase: Phase 72 Production Hardening, Unified Verify Suite & iOS Depth Parity
-Plan: Landed Route A (single-write Explorer reports, `latest.json`, strict CLI validation, `run <dir> --output`, tarball smoke CI/release gate) and Route B (unified `verify` acceptance suite, iOS `type_into_element` keyboard/IME parity, and `navigate_back` `iosStrategy: "auto"`). Remaining Phase 71 slice is Explorer evidence redaction/curation (`--redact`).
+Plan: Landed Route A (single-write Explorer reports, `latest.json`, strict CLI validation, `run <dir> --output`, tarball smoke CI/release gate) and Route B (unified `verify` acceptance suite, iOS `type_into_element` keyboard/IME parity, and `navigate_back` `iosStrategy: "auto"`). Phase 71 evidence redaction (`--redact` / `--redact-pattern`) and full E2E harness upgrades (AXe selected-screen one-shot fallback, `capture`, visual+AX+matrix `diff` strips/wipe-videos/export, `sdk`, simulator lock + idle family/worktree allocation + sandbox cleanup, phased/proxy-bypass/dual-bound ratchet probes, git provenance, `prune --list/--freeze`) completed cleanly while preserving 68 total / 20 core MCP tools.
 Status: Phase 72 implemented and verified for `0.1.23`.
 Last activity: 2026-11-26 -- Phase 72 hardening, `verify` suite, and iOS parity completed for `@shenyuexin/mobile-e2e-mcp@0.1.23`.
 
@@ -93,7 +93,7 @@ Recent decisions affecting current work:
 - Decide whether the next canonical skill wave should focus on overlays/framework-specific skills or a more opinionated installation target layer.
 - Keep strategy/planning docs aligned with live tool registry; do not list shipped tools such as `replay_checkpoint_chain`, `capture_element_screenshot`, `compare_visual_baseline`, or network diagnosis as missing.
 - Keep Android physical-device Explorer evidence as the current primary live-device proof point (`artifacts/explorer/android-full/2026-04-28T03-38-20/`).
-- Execute remaining Phase 71 slice: Explorer evidence redaction/curation before promoting private real-device outputs into public showcase evidence.
+- Completed Phase 71 Explorer evidence redaction/curation (`--redact` / `--redact-pattern`) before promoting private real-device outputs into public showcase evidence.
 - Android keyboard-state typing parity on iOS (`keyboardState`, `imeType`, `focusCause`) shipped in Phase 72; live physical/simulator soak testing remains ongoing as `conditional`.
 - Follow up on Explorer/probe visual evidence with baseline lifecycle governance: expiry policy and richer review metadata.
 - After `10-01`, return to `02-02` framework acceptance evidence wiring.

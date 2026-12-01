@@ -7,6 +7,7 @@ import {
   executeDoctor,
   formatDoctorReport,
   parseAxeVersion,
+  parseDoctorArgs,
 } from "../src/cli/doctor-command.ts";
 
 function doctorResult(axeDetail: string): ToolResult<DoctorData> {
@@ -85,5 +86,68 @@ test("doctor rejects unknown options with exit code 2", async () => {
     assert.equal(await executeDoctor(server, ["--bogus"]), 2);
   } finally {
     console.error = origErr;
+  }
+});
+
+test("doctor --fix-keyboard defaults to false and reorders booted simulator AppleKeyboards when requested", async () => {
+  assert.equal(parseDoctorArgs([]).fixKeyboard, false);
+  assert.equal(parseDoctorArgs(["--fix-keyboard"]).fixKeyboard, true);
+
+  const origLog = console.log;
+  const output: string[] = [];
+  console.log = (...args: unknown[]) => output.push(args.map(String).join(" "));
+  let invokeCount = 0;
+  const fixedDevices: string[] = [];
+  try {
+    const server = {
+      invoke: async () => {
+        invokeCount += 1;
+        return {
+          ...doctorResult("axe 2.2.0"),
+          data: {
+            checks: [{ name: "axe", status: "pass", detail: "axe 2.2.0" }],
+            devices: {
+              android: [],
+              ios: [
+                {
+                  id: "11111111-1111-1111-1111-111111111111",
+                  name: "iPad",
+                  platform: "ios",
+                  state: "Booted",
+                  available: true,
+                },
+                {
+                  id: "22222222-2222-2222-2222-222222222222",
+                  name: "Shutdown iPad",
+                  platform: "ios",
+                  state: "Shutdown",
+                  available: false,
+                },
+              ],
+            },
+            guidance: [],
+          },
+        } satisfies ToolResult<DoctorData>;
+      },
+    } as never;
+
+    const code = await executeDoctor(server, ["--json", "--fix-keyboard"], {
+      fixIosKeyboard: async (_repoRoot, deviceId) => {
+        fixedDevices.push(deviceId);
+        return {
+          deviceId,
+          changed: true,
+          previousPrimary: "zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=ABC",
+          keyboards: ["en_US@sw=QWERTY;hw=Automatic", "zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=ABC"],
+        };
+      },
+    });
+    assert.equal(code, 0);
+    assert.deepEqual(fixedDevices, ["11111111-1111-1111-1111-111111111111"]);
+    assert.equal(invokeCount, 2, "should re-probe doctor after modifying simulator keyboards");
+    const json = JSON.parse(output.join("\n")) as { keyboardFixes?: Array<{ changed: boolean }> };
+    assert.equal(json.keyboardFixes?.[0]?.changed, true);
+  } finally {
+    console.log = origLog;
   }
 });

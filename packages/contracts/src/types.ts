@@ -540,7 +540,17 @@ export interface DeviceDisplayMetadata {
   otherScreens?: DeviceDisplayScreen[];
   hinge?: DeviceHingeInfo;
 }
-export interface DeviceInfo { id: string; name?: string; platform: Platform; state: string; available: boolean; capabilities?: CapabilityProfile; displays?: DeviceDisplayMetadata; }
+export interface DeviceInfo {
+  id: string;
+  name?: string;
+  platform: Platform;
+  state: string;
+  available: boolean;
+  capabilities?: CapabilityProfile;
+  displays?: DeviceDisplayMetadata;
+  busy?: boolean;
+  lockReason?: string;
+}
 export interface DoctorCheck { name: string; status: "pass" | "warn" | "fail"; detail: string; }
 export interface DoctorGuidanceItem { dependency: string; status: "pass" | "warn" | "fail"; platformScope: "android" | "ios" | "cross"; installCommands: string[]; verifyCommands: string[]; envHints: string[]; }
 export interface DoctorData { checks: DoctorCheck[]; devices: { android: DeviceInfo[]; ios: DeviceInfo[] }; guidance: DoctorGuidanceItem[]; }
@@ -570,6 +580,16 @@ export interface UiBounds {
   width: number;
   height: number;
   center: UiPoint;
+}
+export interface InspectUiCompactNode {
+  id?: string;
+  role?: string;
+  label?: string;
+  bounds?: string;
+  interactive?: boolean;
+  scrollable?: boolean;
+  enabled?: boolean;
+  depth?: number;
 }
 export interface InspectUiSummary {
   totalNodes: number;
@@ -1620,7 +1640,20 @@ export interface CancelRecordSessionData {
   status: RecordSessionStatus;
   endedAt?: string;
 }
-export interface InspectUiInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; outputPath?: string; appId?: string; dryRun?: boolean; }
+export interface InspectUiInput {
+  sessionId: string;
+  platform?: Platform;
+  runnerProfile?: RunnerProfile;
+  harnessConfigPath?: string;
+  deviceId?: string;
+  outputPath?: string;
+  appId?: string;
+  dryRun?: boolean;
+  compact?: boolean;
+  interactiveOnly?: boolean;
+  idPrefix?: string;
+  maxNodes?: number;
+}
 export interface InspectUiQueryInput extends InspectUiInput, InspectUiQuery {}
 export interface QueryUiInput extends InspectUiQueryInput {}
 export interface InstallAppInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; artifactPath?: string; deviceId?: string; dryRun?: boolean; }
@@ -1792,7 +1825,13 @@ export interface TypeIntoElementInput extends InspectUiQueryInput {
   platform?: Platform;
   value: string;
   focusSettleDelayMs?: number;
+  clearBeforeType?: boolean;
 }
+export type TypeIntoElementTypingStrategy =
+  | "default"
+  | "axe_selected_type"
+  | "axe_layout_type"
+  | "axe_hid_keycodes";
 export interface TypeIntoElementData {
   dryRun: boolean;
   runnerProfile: RunnerProfile;
@@ -1802,6 +1841,8 @@ export interface TypeIntoElementData {
   commands: string[][];
   exitCode: number | null;
   supportLevel: "full" | "partial";
+  typingStrategy?: TypeIntoElementTypingStrategy;
+  fallbackUsed?: boolean;
   keyboardState?: {
     checked: boolean;
     platform: Platform;
@@ -1846,6 +1887,9 @@ export interface InspectUiData {
   content?: string;
   pageContext?: import("./page-context.js").PageContext;
   summary?: InspectUiSummary;
+  compactNodes?: InspectUiCompactNode[];
+  totalNodeCount?: number;
+  returnedNodeCount?: number;
 }
 export type UiAuditBaselineCategory =
   | "edgeClipping"
@@ -1866,9 +1910,20 @@ export interface UiAuditBaselineCategoryCounts {
   zeroSize: number;
   total: number;
 }
+export interface UiAuditBaselineMetadata {
+  deviceName?: string;
+  deviceId?: string;
+  appearance?: "light" | "dark" | "unknown";
+  iosVersion?: string;
+  appBuild?: string;
+  screenWidth?: number;
+  screenHeight?: number;
+  platform?: Platform;
+}
 export interface UiAuditBaselineSurfaceEntry {
   counts: Omit<UiAuditBaselineCategoryCounts, "total">;
   fingerprints: Record<UiAuditBaselineCategory, Record<string, number>>;
+  metadata?: UiAuditBaselineMetadata;
 }
 export interface UiAuditBaselineFile {
   schemaVersion: 1;
@@ -1888,6 +1943,9 @@ export interface UiAuditBaselineDiff {
   baselineFound: boolean;
   matchedSurface: boolean;
   baselineUpdated: boolean;
+  skippedReason?: string;
+  baselineMetadata?: UiAuditBaselineMetadata;
+  currentMetadata?: UiAuditBaselineMetadata;
   newIssueCounts: UiAuditBaselineCategoryCounts;
   preExistingIssueCounts: UiAuditBaselineCategoryCounts;
   resolvedIssueCounts: UiAuditBaselineCategoryCounts;
@@ -1912,6 +1970,8 @@ export interface AuditUiSurfaceInput {
   nodes?: InspectUiNode[];
   baselinePath?: string;
   baselineMode?: UiAuditBaselineMode;
+  baselineMetadata?: UiAuditBaselineMetadata;
+  ignoreBaselineMetadataMismatch?: boolean;
   dryRun?: boolean;
 }
 export interface UiAuditFindingNode {

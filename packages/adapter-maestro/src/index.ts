@@ -224,6 +224,8 @@ import {
   buildScrollOnlySwipeCoordinates,
   buildUiTargetResolution,
   buildInspectUiSummary,
+  DEFAULT_COMPACT_INSPECT_MAX_NODES,
+  filterCompactInspectNodes,
   hasQueryUiSelector,
   isWaitConditionMet,
   normalizeQueryUiSelector,
@@ -860,6 +862,7 @@ export {
   auditUiSurfaceWithMaestroTool as auditUiSurfaceWithMaestro,
   buildUiAuditBaselineSurface,
   diffUiAuditAgainstBaseline,
+  evaluateUiAuditBaselineCompatibility,
   mergeUiAuditBaselineFile,
   parseUiAuditBaselineFile,
 } from "./ui-tools.js";
@@ -875,4 +878,43 @@ export {
   cleanupSessionRuntimeResources,
   forceCleanupAllRuntimeResourcesSync,
 } from "./screen-recording-manager.js";
+export {
+  applyIosSimulatorShowcaseStatusBar,
+  buildIosShowcaseStatusBarArgs,
+  clearIosSimulatorShowcaseStatusBar,
+  DEFAULT_IOS_ENGLISH_KEYBOARD,
+  ensureIosSimulatorEnglishKeyboardFirst,
+  getIosSimulatorAppearance,
+  reorderEnglishKeyboardFirst,
+  setIosSimulatorAppearance,
+  withIosSimulatorUiEnvironment,
+  type IosSimulatorAppearance,
+  type IosSimulatorKeyboardReorderResult,
+} from "./ios-simulator-env.js";
+export {
+  acquireSimulatorLock,
+  annotateIosSimulatorLocks,
+  compareIosRuntimeDesc,
+  DEFAULT_IOS_SIMULATOR_LOCK_PREFIX,
+  EXTERNAL_IOS_SIMULATOR_LOCK_PREFIXES,
+  inspectSimulatorLock,
+  matchesIosDeviceFamily,
+  posixCksum,
+  releaseSimulatorLock,
+  removeIosAppSandboxPath,
+  resolveWorktreeSimulatorSlot,
+  selectUnlockedIosSimulator,
+  withSimulatorLock,
+  type IosSelectableDevice,
+  type IosSimulatorDeviceFamily,
+  type RemoveIosAppSandboxPathParams,
+  type RemoveIosAppSandboxPathResult,
+  type SimulatorLockHandle,
+  type SimulatorLockOptions,
+  type SimulatorLockStatus,
+} from "./ios-simulator-lock.js";
+export {
+  DEFAULT_COMPACT_INSPECT_MAX_NODES,
+  filterCompactInspectNodes,
+};
 export { OUTPUT_ROOT, EVIDENCE_ROOT, REPORTS_ROOT, TMP_ROOT, LEGACY_ARTIFACTS_ROOT, LEGACY_REPORTS_ROOT, evidencePaths, reportPaths, tmpPaths } from "./artifact-paths.js";

@@ -236,7 +236,7 @@ The plan's §4.3 validation checks cannot be fully completed because:
 
 ### 4.4 Element Type Classification Gap
 
-The `elements.ts` file (`/Users/linan/Documents/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts`) has a **platform compatibility gap**:
+The `elements.ts` file (`/workspace/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts`) has a **platform compatibility gap**:
 
 ```
 INTERACTIVE_TYPES = {"Button", "Cell", "ListItem", "Link", "Image"}
@@ -328,8 +328,8 @@ Then use `shortClassName(el.className)` in all set-membership checks.
 | Deliverable | Status | Location |
 |-------------|--------|----------|
 | Cross-platform results summary | ✅ Complete | This file |
-| Element type rule fixes for Android | ❌ Needed | `/Users/linan/Documents/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts` |
-| Tab bar detection implementation | ❌ Needed | `/Users/linan/Documents/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts` |
+| Element type rule fixes for Android | ❌ Needed | `/workspace/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts` |
+| Tab bar detection implementation | ❌ Needed | `/workspace/mobile-e2e-mcp/packages/explorer/src/element-prioritizer.ts` |
 | Platform-specific bug fixes | ⚠️ Partial | See §5.1 |
 
 ---

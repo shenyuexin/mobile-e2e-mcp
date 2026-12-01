@@ -162,9 +162,9 @@ test("parseCliArgs captures explore platform, deviceId, and launchEnv flags", ()
     "explore",
     "--platform", "ios-simulator",
     "--device-id", "UDID-1",
-    "--app-id", "com.timeone.linknotes",
-    "--launch-env", "LINKNOTES_UI_TESTING=1",
-    "--launch-env", "LINKNOTES_DEBUG_PORT=8199",
+    "--app-id", "com.example.demo",
+    "--launch-env", "DEMO_UI_TESTING=1",
+    "--launch-env", "DEMO_DEBUG_PORT=8199",
     "--no-prompt",
   ]);
 
@@ -172,10 +172,10 @@ test("parseCliArgs captures explore platform, deviceId, and launchEnv flags", ()
   assert.equal(options.explorePlatform, "ios-simulator");
   assert.equal(options.platform, "ios");
   assert.equal(options.deviceId, "UDID-1");
-  assert.equal(options.appId, "com.timeone.linknotes");
+  assert.equal(options.appId, "com.example.demo");
   assert.deepEqual(options.exploreLaunchEnv, {
-    LINKNOTES_UI_TESTING: "1",
-    LINKNOTES_DEBUG_PORT: "8199",
+    DEMO_UI_TESTING: "1",
+    DEMO_DEBUG_PORT: "8199",
   });
   assert.equal(options.exploreNoPrompt, true);
 });

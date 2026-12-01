@@ -1,3 +1,4 @@
+import http from "node:http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -6,6 +7,13 @@ import path from "node:path";
 import test from "node:test";
 import { runUnifiedCli } from "../src/cli/unified-cli.ts";
 import { executeVerify, parseVerifyArgs } from "../src/cli/verify-command.ts";
+import {
+  allocateFreeLocalPort,
+  executeVerifyProbes,
+  isDirectLanOrLoopbackHttp,
+  loadProbeConfig,
+  resolveProbeTemplate,
+} from "../src/cli/verify-probes.ts";
 
 function result(data: Record<string, unknown> = {}, status: "success" | "failed" = "success") {
   return {
@@ -407,6 +415,519 @@ test("executeVerify evaluates probes with baseline ratchet, emits failure-packet
       executeVerify(server, ["--probe-config", "does-not-exist.json"], {}, dir),
     );
     assert.equal(badCfgRun.result, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify-probes supports port allocation, template variables, proxy bypass, phase, polling, multi-sample aggregation, and forbiddenFields", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-probes-v2-"));
+  const originalHttpProxy = process.env.HTTP_PROXY;
+  const originalAllProxy = process.env.ALL_PROXY;
+  process.env.HTTP_PROXY = "http://127.0.0.1:9";
+  process.env.ALL_PROXY = "socks5://127.0.0.1:9";
+
+  assert.equal(isDirectLanOrLoopbackHttp("http://127.0.0.1:8091/health"), true);
+  assert.equal(isDirectLanOrLoopbackHttp("http://192.168.1.55:8080/ping"), true);
+  assert.equal(isDirectLanOrLoopbackHttp("http://my-mac.local:8080/ping"), true);
+  assert.equal(isDirectLanOrLoopbackHttp("https://api.example.com/status"), false);
+  assert.equal(resolveProbeTemplate("http://127.0.0.1:${debugPort}/seed", { debugPort: 8123 }), "http://127.0.0.1:8123/seed");
+
+  let callIndex = 0;
+  let sampleIndex = 0;
+  let capturedMethod = "";
+  let capturedHeader = "";
+  let capturedBody = "";
+
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const urlPath = req.url ?? "/";
+      if (urlPath === "/preflight") {
+        capturedMethod = req.method ?? "";
+        capturedHeader = String(req.headers["x-test-token"] ?? "");
+        capturedBody = Buffer.concat(chunks).toString("utf8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ready: true }));
+        return;
+      }
+      if (urlPath === "/poll") {
+        callIndex += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ready: callIndex >= 2 }));
+        return;
+      }
+      if (urlPath === "/metrics") {
+        const latencies = [12, 95, 14];
+        const latencyMs = latencies[sampleIndex] ?? 14;
+        sampleIndex += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ latencyMs }));
+        return;
+      }
+      if (urlPath === "/forbidden") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, internalError: "boom" }));
+        return;
+      }
+      res.writeHead(404);
+      res.end("not found");
+    });
+  });
+
+  try {
+    const port = await allocateFreeLocalPort(48100, 48200, "127.0.0.1");
+    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", () => resolve()));
+
+    const configPath = path.join(dir, "probes.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        forbiddenFields: ["internalError"],
+        probes: [
+          {
+            name: "seed-state",
+            phase: "preflight",
+            method: "POST",
+            url: "http://127.0.0.1:${debugPort}/preflight",
+            headers: { "x-test-token": "${token}" },
+            body: { mode: "${mode}" },
+            assertions: [{ path: "ready", op: "eq", value: true }],
+          },
+          {
+            name: "wait-ready",
+            phase: "verify",
+            url: "http://127.0.0.1:${debugPort}/poll",
+            pollUntilMatch: true,
+            pollTimeoutMs: 2000,
+            pollIntervalMs: 10,
+            assertions: [{ path: "ready", op: "eq", value: true }],
+          },
+          {
+            name: "stable-latency",
+            phase: "verify",
+            url: "http://127.0.0.1:${debugPort}/metrics",
+            samples: 3,
+            sampleIntervalMs: 5,
+            aggregate: "median",
+            assertions: [{ path: "latencyMs", op: "lte", value: 20 }],
+          },
+          {
+            name: "leak-check",
+            phase: "teardown",
+            url: "http://127.0.0.1:${debugPort}/forbidden",
+            assertions: [{ path: "ok", op: "eq", value: true }],
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const loaded = loadProbeConfig(configPath, dir);
+    const variables = { debugPort: port, token: "abc123", mode: "fast" };
+
+    const preflightSummary = await executeVerifyProbes({
+      config: loaded,
+      cwd: dir,
+      outputDirAbs: path.join(dir, "out-preflight"),
+      dryRun: false,
+      phase: "preflight",
+      variables,
+    });
+    assert.equal(preflightSummary.status, "passed");
+    assert.equal(preflightSummary.total, 1);
+    assert.equal(capturedMethod, "POST");
+    assert.equal(capturedHeader, "abc123");
+    assert.deepEqual(JSON.parse(capturedBody), { mode: "fast" });
+
+    const verifySummary = await executeVerifyProbes({
+      config: loaded,
+      cwd: dir,
+      outputDirAbs: path.join(dir, "out-verify"),
+      dryRun: false,
+      phase: "verify",
+      variables,
+    });
+    assert.equal(verifySummary.status, "passed");
+    assert.equal(verifySummary.total, 2);
+    assert.equal(verifySummary.entries[0]?.attempts, 2);
+    assert.equal(verifySummary.entries[1]?.sampleCount, 3);
+    assert.equal(verifySummary.entries[1]?.aggregateMode, "median");
+    assert.equal(verifySummary.entries[1]?.metrics.latencyMs, 14);
+
+    const teardownSummary = await executeVerifyProbes({
+      config: loaded,
+      cwd: dir,
+      outputDirAbs: path.join(dir, "out-teardown"),
+      dryRun: false,
+      phase: "teardown",
+      variables,
+    });
+    assert.equal(teardownSummary.status, "failed");
+    assert.match(teardownSummary.entries[0]?.failures[0] ?? "", /forbidden field present/);
+  } finally {
+    if (originalHttpProxy === undefined) delete process.env.HTTP_PROXY;
+    else process.env.HTTP_PROXY = originalHttpProxy;
+    if (originalAllProxy === undefined) delete process.env.ALL_PROXY;
+    else process.env.ALL_PROXY = originalAllProxy;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("executeVerify wires --lock-simulator, --allocate-debug-port, --probe-var, and phased probes in order", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-verify-wiring-"));
+  try {
+    const flowPath = path.join(dir, "smoke.yaml");
+    const probeConfigPath = path.join(dir, "phased-probes.json");
+    const outDir = path.join(dir, "out");
+    await writeFile(flowPath, "- launchApp: com.example.app\n", "utf8");
+    await writeFile(
+      probeConfigPath,
+      JSON.stringify({
+        probes: [
+          {
+            name: "pre-ping",
+            phase: "preflight",
+            url: "http://127.0.0.1:${debugPort}/ping?env=${mode}",
+            assertions: [{ path: "ready", op: "eq", value: true }],
+          },
+          {
+            name: "mid-fps",
+            phase: "verify",
+            url: "http://127.0.0.1:${debugPort}/fps",
+            assertions: [{ path: "fps", op: "gte", value: 55 }],
+          },
+          {
+            name: "post-crash",
+            phase: "teardown",
+            url: "http://127.0.0.1:${debugPort}/crash",
+            assertions: [{ path: "crashed", op: "eq", value: false }],
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const parsed = parseVerifyArgs([
+      "--flows", flowPath,
+      "--probe-config", probeConfigPath,
+      "--allocate-debug-port",
+      "--lock-simulator",
+      "--probe-var", "mode=e2e",
+      "--platform", "ios",
+      "--device-id", "SIM-VERIFY-1",
+    ]);
+    assert.equal(parsed.allocateDebugPort, true);
+    assert.equal(parsed.lockSimulator, true);
+    assert.deepEqual(parsed.probeVars, { mode: "e2e" });
+
+    const events: string[] = [];
+    const seenUrls: string[] = [];
+    const server = {
+      invoke: async (tool: string) => {
+        if (tool === "run_flow") events.push("flow");
+        if (tool === "audit_ui_surface") events.push("audit");
+        return result({
+          dryRun: false,
+          surfaceName: "Home",
+          totalNodes: 5,
+          issueCounts: { total: 0 },
+        });
+      },
+    } as never;
+
+    const captured = await captureConsole(() =>
+      executeVerify(
+        server,
+        [
+          "--platform", "ios",
+          "--device-id", "SIM-VERIFY-1",
+          "--app-id", "com.example.app",
+          "--flows", flowPath,
+          "--audit",
+          "--no-explore",
+          "--probe-config", probeConfigPath,
+          "--allocate-debug-port",
+          "--lock-simulator",
+          "--probe-var", "mode=e2e",
+          "--output", outDir,
+          "--json",
+        ],
+        {
+          allocateFreeLocalPort: async () => 8129,
+          withSimulatorLock: async (udid, fn) => {
+            events.push(`lock:acquire:${udid}`);
+            try {
+              return await fn({ udid, lockDir: "/tmp/mock.lock", pid: process.pid, release: async () => {} });
+            } finally {
+              events.push(`lock:release:${udid}`);
+            }
+          },
+          fetchProbe: async (url) => {
+            seenUrls.push(url);
+            if (url.includes("/ping")) {
+              events.push("probe:preflight");
+              return { ok: true, status: 200, bodyText: JSON.stringify({ ready: true }) };
+            }
+            if (url.includes("/fps")) {
+              events.push("probe:verify");
+              return { ok: true, status: 200, bodyText: JSON.stringify({ fps: 60 }) };
+            }
+            events.push("probe:teardown");
+            return { ok: true, status: 200, bodyText: JSON.stringify({ crashed: false }) };
+          },
+        },
+        dir,
+      ),
+    );
+
+    assert.equal(captured.result, 0);
+    assert.deepEqual(seenUrls, [
+      "http://127.0.0.1:8129/ping?env=e2e",
+      "http://127.0.0.1:8129/fps",
+      "http://127.0.0.1:8129/crash",
+    ]);
+    assert.deepEqual(events, [
+      "lock:acquire:SIM-VERIFY-1",
+      "probe:preflight",
+      "flow",
+      "audit",
+      "probe:verify",
+      "probe:teardown",
+      "lock:release:SIM-VERIFY-1",
+    ]);
+    const summary = JSON.parse(captured.stdout) as {
+      provenance?: { worktreeSlug: string };
+      probes: { status: string; total: number; passed: number; entries: Array<{ name: string; phase?: string }> };
+    };
+    assert.equal(summary.probes.status, "passed");
+    assert.equal(summary.probes.total, 3);
+    assert.equal(summary.probes.passed, 3);
+    assert.deepEqual(summary.probes.entries.map((e) => e.name), ["pre-ping", "mid-fps", "post-crash"]);
+    assert.equal(typeof summary.provenance?.worktreeSlug, "string");
+    const sharedOpts = parseVerifyArgs(["--shared-artifacts", "--audit"]);
+    assert.equal(sharedOpts.sharedArtifacts, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify probes support max_of dual-bound ratchets, atomic baselines with metadata, and Markdown/HTML ratchet breakdown", async () => {
+  const { formatVerifyHtml, formatVerifyMarkdown } = await import("../src/cli/verify-report.ts");
+  const { buildPerfBaselineDocument, evaluatePerfRatchet, loadPerfBaseline, writePerfBaselineAtomic } =
+    await import("../src/cli/verify-probes.ts");
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-perf-ratchet-"));
+  try {
+    const baselinePath = path.join(dir, "baselines", "perf-baseline.json");
+    const configPath = path.join(dir, "perf-probes.json");
+
+    // Seed baseline with small base=2 -> max_of(2*1.8=3.6, 2+20=22) = 22
+    const doc = buildPerfBaselineDocument({
+      target: "ipad",
+      disclaimer: "Same-host simulator ratchet only.",
+      forbiddenFieldsExcluded: ["last_frame_ms", "total_jank"],
+      metadata: { target: "ipad", deviceName: "iPad Pro", osVersion: "iOS 18.2" },
+      metrics: { measuredFrameP50Ms: 2, p90Ms: 12 },
+    });
+    writePerfBaselineAtomic(baselinePath, {
+      ...doc,
+      probes: {
+        fps: { p90Ms: 2 },
+      },
+    });
+    const loadedDoc = loadPerfBaseline(baselinePath);
+    assert.equal(loadedDoc?.schemaVersion, "e2e-perf-baseline/v1");
+
+    const standalonePass = evaluatePerfRatchet(
+      { measuredFrameP50Ms: 15 },
+      { measuredFrameP50Ms: 2 },
+      { measuredFrameP50Ms: { factor: 1.8, minAbsDelta: 20 } },
+    );
+    assert.equal(standalonePass.passed, true);
+    assert.equal(standalonePass.details.measuredFrameP50Ms?.limit, 22);
+
+    const standaloneFail = evaluatePerfRatchet(
+      { measuredFrameP50Ms: 25 },
+      { measuredFrameP50Ms: 2 },
+      { measuredFrameP50Ms: { factor: 1.8, minAbsDelta: 20 } },
+    );
+    assert.equal(standaloneFail.passed, false);
+    assert.equal(standaloneFail.regressions.length, 1);
+
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        baselinePath,
+        baselineMetadata: { target: "ipad", deviceName: "iPad Pro" },
+        forbiddenFields: ["last_frame_ms"],
+        probes: [
+          {
+            name: "fps",
+            url: "http://127.0.0.1:8091/fps",
+            assertions: [
+              { path: "p90Ms", op: "lte", value: 100, maxRatioOfBaseline: 1.8, minAbsDelta: 20, ratchetMode: "max_of" },
+            ],
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    const config = loadProbeConfig(configPath, dir);
+    // p90Ms=15 <= limit 22 -> should pass and update baseline when updateBaseline=true
+    const passSummary = await executeVerifyProbes({
+      config,
+      cwd: dir,
+      outputDirAbs: path.join(dir, "out-pass"),
+      dryRun: false,
+      updateBaseline: true,
+      fetchProbe: async () => ({ ok: true, status: 200, bodyText: JSON.stringify({ p90Ms: 15 }) }),
+    });
+    assert.equal(passSummary.status, "passed");
+    assert.equal(passSummary.baselineUpdated, true);
+    assert.equal(passSummary.entries[0]?.ratchetDetails?.[0]?.limit, 22);
+    assert.equal(passSummary.entries[0]?.ratchetDetails?.[0]?.regressed, false);
+
+    const updatedRaw = JSON.parse(await readFile(baselinePath, "utf8")) as {
+      metadata?: { target?: string };
+      forbiddenFieldsExcluded?: string[];
+      probes?: Record<string, Record<string, number>>;
+    };
+    assert.equal(updatedRaw.metadata?.target, "ipad");
+    assert.deepEqual(updatedRaw.forbiddenFieldsExcluded, ["last_frame_ms"]);
+    assert.equal(updatedRaw.probes?.fps?.p90Ms, 15);
+
+    // Next check at p90Ms=50 > max(15*1.8=27, 15+20=35) = 35 -> should fail
+    const failSummary = await executeVerifyProbes({
+      config,
+      cwd: dir,
+      outputDirAbs: path.join(dir, "out-fail"),
+      dryRun: false,
+      fetchProbe: async () => ({ ok: true, status: 200, bodyText: JSON.stringify({ p90Ms: 50 }) }),
+    });
+    assert.equal(failSummary.status, "failed");
+    assert.equal(failSummary.entries[0]?.ratchetDetails?.[0]?.limit, 35);
+    assert.equal(failSummary.entries[0]?.ratchetDetails?.[0]?.regressed, true);
+    assert.match(failSummary.entries[0]?.failures[0] ?? "", /dual-bound ratchet/);
+
+    const fakeSuite = {
+      schemaVersion: "e2e-verify-summary/v1" as const,
+      runId: "r-ratchet",
+      overallStatus: "failed" as const,
+      dryRun: false,
+      platform: "ios" as const,
+      startedAt: "2026-12-01T00:00:00.000Z",
+      completedAt: "2026-12-01T00:00:01.000Z",
+      durationMs: 1000,
+      outputDir: dir,
+      flows: { enabled: false, total: 0, passed: 0, failed: 0, entries: [] },
+      audit: { enabled: false, status: "skipped" as const, nextSuggestions: [] },
+      explorer: { enabled: false, status: "skipped" as const },
+      probes: failSummary,
+      artifacts: { summaryJsonPath: "summary.json", reportMdPath: "report.md", reportHtmlPath: "report.html" },
+      nextSuggestions: [],
+    };
+    assert.match(formatVerifyMarkdown(fakeSuite), /ratchets: p90Ms: 50 <= 35 \(base=15, EXCEEDED\)/);
+    assert.match(formatVerifyHtml(fakeSuite), /ratchets: p90Ms: 50 &lt;= 35 \(base=15, EXCEEDED\)/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("executeVerify supports --device-family / --slot-prefix allocation and --clean-sandbox-path before flows", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-verify-alloc-"));
+  try {
+    const flowPath = path.join(dir, "smoke.yaml");
+    const outDir = path.join(dir, "out");
+    await writeFile(flowPath, "- launchApp: com.example.app\n", "utf8");
+
+    const parsed = parseVerifyArgs([
+      "--platform", "ios",
+      "--device-family", "ipad-mini",
+      "--slot-prefix", "M2E-UT-",
+      "--clean-sandbox-path", "Library/Application Support/TestRuns/run-7",
+      "--flows", flowPath,
+    ]);
+    assert.equal(parsed.deviceFamily, "ipad-mini");
+    assert.equal(parsed.slotPrefix, "M2E-UT-");
+    assert.deepEqual(parsed.cleanSandboxPaths, ["Library/Application Support/TestRuns/run-7"]);
+
+    const events: string[] = [];
+    const server = {
+      invoke: async (tool: string, input: Record<string, unknown>) => {
+        if (tool === "list_devices") {
+          events.push("list_devices");
+          return {
+            status: "success",
+            reasonCode: "OK",
+            sessionId: "list",
+            durationMs: 1,
+            attempts: 1,
+            artifacts: [],
+            data: {
+              android: [],
+              ios: [{ id: "SIM-MINI-9", name: "iPad mini (A17 Pro)", platform: "ios", state: "Booted", available: true }],
+            },
+            nextSuggestions: [],
+          };
+        }
+        if (tool === "start_session") {
+          events.push(`start_session:${String(input.deviceId)}`);
+          return result({ sessionId: "verify-sess-alloc", deviceId: input.deviceId });
+        }
+        if (tool === "run_flow") {
+          events.push("flow");
+        }
+        return result({ dryRun: false });
+      },
+    } as never;
+
+    const captured = await captureConsole(() =>
+      executeVerify(
+        server,
+        [
+          "--platform", "ios",
+          "--app-id", "com.example.app",
+          "--device-family", "ipad-mini",
+          "--slot-prefix", "M2E-UT-",
+          "--clean-sandbox-path", "Library/Application Support/TestRuns/run-7",
+          "--lock-simulator",
+          "--flows", flowPath,
+          "--no-audit",
+          "--no-explore",
+          "--output", outDir,
+          "--json",
+        ],
+        {
+          selectUnlockedIosSimulator: async (devices) => ({
+            selected: devices[0],
+            checked: [],
+            skippedLockedCount: 0,
+          }),
+          withSimulatorLock: async (udid, fn) => {
+            events.push(`lock:${udid}`);
+            return fn({ udid, lockDir: "/tmp/mock.lock", pid: process.pid, release: async () => {} });
+          },
+          removeIosAppSandboxPath: async ({ udid, relativePath }) => {
+            events.push(`clean:${udid}:${relativePath}`);
+            return { removed: true };
+          },
+        },
+        dir,
+      ),
+    );
+    assert.equal(captured.result, 0);
+    assert.deepEqual(events, [
+      "list_devices",
+      "lock:SIM-MINI-9",
+      "clean:SIM-MINI-9:Library/Application Support/TestRuns/run-7",
+      "start_session:SIM-MINI-9",
+      "flow",
+    ]);
+    const summary = JSON.parse(captured.stdout) as { deviceId?: string };
+    assert.equal(summary.deviceId, "SIM-MINI-9");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

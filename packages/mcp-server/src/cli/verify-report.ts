@@ -1,5 +1,6 @@
 import { escapeHtml } from "@mobile-e2e-mcp/explorer";
 import type { Platform } from "@mobile-e2e-mcp/contracts";
+import type { GitProvenance } from "./provenance.js";
 import type { SelectorHealProposal } from "./selector-heal.js";
 import type { VerifyMatrixSummary, VerifyMatrixTargetSummary } from "./verify-matrix.js";
 import type { VerifyProbesSummary } from "./verify-probes.js";
@@ -52,6 +53,7 @@ export interface VerifySuiteSummary {
   completedAt: string;
   durationMs: number;
   outputDir: string;
+  provenance?: GitProvenance;
   flows: {
     enabled: boolean;
     total: number;
@@ -81,6 +83,7 @@ export interface VerifyFailurePacket {
   platform: Platform;
   appId?: string;
   deviceId?: string;
+  provenance?: GitProvenance;
   failedStages: string[];
   failedFlows: Array<{
     flowPath: string;
@@ -189,6 +192,7 @@ export function buildVerifyFailurePacket(
     platform: summary.platform,
     ...(summary.appId ? { appId: summary.appId } : {}),
     ...(summary.deviceId ? { deviceId: summary.deviceId } : {}),
+    ...(summary.provenance ? { provenance: summary.provenance } : {}),
     failedStages,
     failedFlows,
     ...(auditFailure ? { auditFailure } : {}),
@@ -208,6 +212,9 @@ export function formatVerifyMarkdown(summary: VerifySuiteSummary): string {
     `- **Platform**: ${summary.platform}`,
     `- **App ID**: ${summary.appId ?? "—"}`,
     `- **Device**: ${summary.deviceId ?? "—"}`,
+    ...(summary.provenance?.branch
+      ? [`- **Git**: \`${summary.provenance.branch}@${summary.provenance.commitSha ?? "?"}\` (${summary.provenance.worktreeSlug}, ${summary.provenance.dirty ? "dirty" : "clean"})`]
+      : []),
     `- **Duration**: ${(summary.durationMs / 1000).toFixed(2)}s`,
     "",
     "## 1. Deterministic Flows",
@@ -271,8 +278,14 @@ export function formatVerifyMarkdown(summary: VerifySuiteSummary): string {
     lines.push(`Passed **${summary.probes.passed}/${summary.probes.total}** probe(s) (status: \`${summary.probes.status}\`).`, "");
     lines.push("| Probe | Status | HTTP | Duration | Details |", "|---|---|---|---|---|");
     for (const entry of summary.probes.entries) {
-      const detail = entry.failures.length > 0 ? entry.failures.join("; ") : Object.entries(entry.metrics).map(([k, v]) => `${k}=${String(v)}`).join(", ") || "ok";
-      lines.push(`| \`${entry.name}\` | ${entry.status} | ${entry.httpStatus ?? "—"} | ${entry.durationMs}ms | ${detail} |`);
+      const baseDetail = entry.failures.length > 0 ? entry.failures.join("; ") : Object.entries(entry.metrics).map(([k, v]) => `${k}=${String(v)}`).join(", ") || "ok";
+      const ratchetNote =
+        entry.ratchetDetails && entry.ratchetDetails.length > 0
+          ? ` | ratchets: ${entry.ratchetDetails
+              .map((r) => `${r.path}: ${r.current} <= ${r.limit} (base=${r.base}, ${r.regressed ? "EXCEEDED" : "ok"})`)
+              .join("; ")}`
+          : "";
+      lines.push(`| \`${entry.name}\` | ${entry.status} | ${entry.httpStatus ?? "—"} | ${entry.durationMs}ms | ${baseDetail}${ratchetNote} |`);
     }
     lines.push("");
   }
@@ -334,12 +347,19 @@ export function formatVerifyHtml(summary: VerifySuiteSummary): string {
     ? `<section><h2>Custom Probes &amp; Performance Ratchets</h2><p>Status: <strong>${escapeHtml(summary.probes.status)}</strong> (${summary.probes.passed}/${summary.probes.total} passed)</p><table><thead><tr><th>Probe</th><th>Status</th><th>HTTP</th><th>Duration</th><th>Details</th></tr></thead><tbody>${summary.probes.entries
         .map((entry) => {
           const badge = entry.status === "passed" ? "good" : entry.status === "skipped_dry_run" ? "muted" : "warn";
-          const details =
+          const baseDetails =
             entry.failures.length > 0
               ? entry.failures.join("; ")
               : Object.entries(entry.metrics)
                   .map(([k, v]) => `${k}=${String(v)}`)
                   .join(", ") || "ok";
+          const ratchetNote =
+            entry.ratchetDetails && entry.ratchetDetails.length > 0
+              ? ` | ratchets: ${entry.ratchetDetails
+                  .map((r) => `${r.path}: ${r.current} <= ${r.limit} (base=${r.base}, ${r.regressed ? "EXCEEDED" : "ok"})`)
+                  .join("; ")}`
+              : "";
+          const details = `${baseDetails}${ratchetNote}`;
           return `<tr><td><code>${escapeHtml(entry.name)}</code></td><td class="${badge}">${escapeHtml(entry.status)}</td><td>${entry.httpStatus ?? "—"}</td><td>${entry.durationMs}ms</td><td>${escapeHtml(details)}</td></tr>`;
         })
         .join("")}</tbody></table></section>`
@@ -361,6 +381,10 @@ export function formatVerifyHtml(summary: VerifySuiteSummary): string {
   const suggestionsList = summary.nextSuggestions.length === 0
     ? '<p class="muted">No follow-up actions required.</p>'
     : `<ul>${summary.nextSuggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>`;
+
+  const gitMeta = summary.provenance?.branch
+    ? ` · Git: <code>${escapeHtml(summary.provenance.branch)}@${escapeHtml(summary.provenance.commitSha ?? "?")}</code> (${escapeHtml(summary.provenance.worktreeSlug)}${summary.provenance.dirty ? ", dirty" : ""})`
+    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -389,7 +413,7 @@ pre { background: #8881; padding: 12px; border-radius: 8px; overflow-x: auto; fo
 </head>
 <body>
   <h1>Mobile E2E Verification Report</h1>
-  <div class="muted">Run ID: <code>${escapeHtml(summary.runId)}</code> · Platform: <code>${escapeHtml(summary.platform)}</code> · App: <code>${escapeHtml(summary.appId ?? "—")}</code></div>
+  <div class="muted">Run ID: <code>${escapeHtml(summary.runId)}</code> · Platform: <code>${escapeHtml(summary.platform)}</code> · App: <code>${escapeHtml(summary.appId ?? "—")}</code>${gitMeta}</div>
   <div class="gate ${gateClass}">OVERALL: ${escapeHtml(summary.overallStatus.toUpperCase())}${summary.dryRun ? " (DRY RUN)" : ""}</div>
   ${failurePacketNotice}
   <div class="kpis">

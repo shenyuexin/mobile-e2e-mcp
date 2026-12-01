@@ -7,6 +7,28 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- Directed `mobile-e2e-mcp capture` CLI command (`packages/mcp-server/src/cli/capture-command.ts`) with step DSL / `--recipe`, iOS `--appearance` / `--showcase-status-bar` / `--ensure-english-keyboard` / `--lock-simulator` lifecycle management and exit/signal restoration, proxy-bypassed loopback `httpPost`, and 4-piece bundle (`screenshots/`, `ui_tree/`, `ax-audit.json`, `visual-proof.md`).
+- In-process programmatic TypeScript SDK entry `@shenyuexin/mobile-e2e-mcp/sdk` (`bundle/sdk.mjs` & `bundle/sdk.cjs`) exporting `createMobileE2EClient`, `withSimulatorLock`, `withIosSimulatorUiEnvironment`, `compareImagesWithMask`, `allocateFreeLocalPort`, and lock/probe utilities.
+- Cooperative iOS simulator locking (`packages/adapter-maestro/src/ios-simulator-lock.ts`) detecting `mobile-e2e-sim-*.lock`, external lock prefixes via `M2E_EXTERNAL_SIMULATOR_LOCK_PREFIXES` / `additionalLockPrefixes`, dead stale PIDs, and active `xcodebuild` processes, surfaced on `list_devices` (`busy`/`lockReason`) and selectable via `--lock-simulator` in `verify` & `capture`.
+- Dual-layer AX + status-bar-masked pixel visual diff (`packages/adapter-vision/src/visual-diff.ts`, `packages/mcp-server/src/cli/visual-diff.ts`) integrated into `mobile-e2e-mcp diff` (`--mode`, `--only-changed`, `--diff-dir`, `--threshold`, `--noise-floor`).
+- Artifact retention command `mobile-e2e-mcp prune` (`--artifacts-dir`, `--keep-last`, `--max-age-days`, `--list`, `--warn-over-mb`, `--freeze --version`, `--shared-artifacts`, `--dry-run`, `--json`), worktree git provenance (`provenance.ts`) wired into `verify`, `capture`, and `prune`, non-blocking monorepo bundle staleness warning (`bundle-freshness.ts`), and `dev:watch-bundle` script.
+- Opt-in Explorer evidence redaction (`explore --redact` / `--redact-pattern`, `packages/explorer/src/report/redaction.ts`) scrubbing emails, tokens/JWTs, UUIDs/UDIDs, local user paths, phones, IPv4 addresses, and custom regex patterns across `summary.json`, `report.md`, `report.html`, `failure-review.*`, `tree.txt`, and `config.json`.
+- Dual-layer visual composite diff strips (`--strip-dir` / `compareImagesWithMask({ stripOutputPath })`) and interactive zero-CDN HTML filter bar, Curtain Wipe slider, and Blink before/after toggles in `mobile-e2e-mcp diff`.
+- Compact token-efficient `inspect_ui` filtering (`compact`, `interactiveOnly`, `idPrefix`, `maxNodes` returning `compactNodes`, `totalNodeCount`, `returnedNodeCount`).
+- SDK ergonomics (`@shenyuexin/mobile-e2e-mcp/sdk`): `client.waitForVisible`/`waitForGone`, `pollUntil`, `tapUntil`, plus re-exports for `directHttpRequest`, `executeVerifyProbes`, `evaluateProbeAssertions`, `collectGitProvenance`, `freezeReleaseBaseline`, `listArtifactInventory`, `runPruneArtifacts`, `redactText`, and report formatters.
+- `doctor --fix-keyboard` opt-in iOS English-first `AppleKeyboards` promotion and `audit` baseline metadata guards (`deviceName`, `appearance`, `iosVersion`, `appBuild`, `screenWidth`/`screenHeight`) with atomic temp-file + `rename` writes.
+- Dual-bound (`max_of`: `max(base * factor, base + minAbsDelta)`) relative performance telemetry ratchets (`verify-probes.ts`, `evaluatePerfRatchet`, `buildPerfBaselineDocument`, `loadPerfBaseline`, `writePerfBaselineAtomic`), `baselineMetadata` + atomic `renameSync` writes on probe baselines, and Markdown/HTML ratchet breakdown rendering in `verify-report.ts`.
+- Smart idle iOS simulator allocation (`--device-family`, `--slot-prefix`, `selectUnlockedIosSimulator` ranking by worktree slot, booted state, installed bundle, and runtime descending, `resolveWorktreeSimulatorSlot`, `posixCksum`) and bounded iOS app sandbox path cleanup (`--clean-sandbox-path`, `removeIosAppSandboxPath`) in `capture`, `verify`, and `sdk`.
+- Media bundle packaging (`mobile-e2e-mcp diff export <runDir...> --out <dir> [--flat]`, `exportMediaBundle`, `readPngDimensions`) producing `manifest.json` (`e2e-media-bundle/v1`), plus optional FFmpeg `wiperight` comparison MP4 clips & `reel_all_wipes.mp4` (`--wipe-video`, `--wipe-dir`, `--wipe-duration`, `--hold-duration`) with graceful missing-`ffmpeg` warning fallback and HTML `<video>` viewer.
+
+### Changed
+- Upgraded `verify-probes.ts` & `verify` CLI with `allocateFreeLocalPort` (`--allocate-debug-port`), `${varName}` URL/header/body template interpolation (`--probe-var`), proxy-bypassing direct `node:http`/`node:https` requests for loopback/LAN URLs, phased execution (`preflight` -> flows -> `verify` -> `teardown`), `pollUntilMatch`, multi-sample aggregation (`last|median|max|min|p90`), and `forbiddenFields` checks.
+- Preserved the 68 total / 20 core MCP tool registry; synced `README.md`, `README.zh-CN.md`, and `packages/mcp-server/README.md`.
+
+### Fixed
+- Unified AXe `--input-mode selected` screen routing across `AxeServePool.executeOneShotCommand()` (including `M2E_DISABLE_AXE_SERVE=1` and `axe serve` fallback paths) and transient `Input stopped` retries across `tap`, `tap_element`, `type_text`, `type_into_element`, `scroll_only`, `perform_gesture`, and `AxeServePool`; surfaced AXe HID `quarantined` remediation hints in `perform_gesture`, hardened iOS `type_into_element` (`--layout us`, `--focus-id`, `clearBeforeType`, HID fallback on `rejectedBeforeInput` / live value mismatch), and added leading-edge `computeSafeUiTargetPoint` targeting on collapsed wide SwiftUI rail rows.
+
 ## [0.1.24] - 2026-11-27
 
 ### Added

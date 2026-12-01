@@ -57,6 +57,8 @@ export interface RunnerInput {
   exportFlows?: string;
   /** Optional deterministic single-segment run directory name. */
   runId?: string;
+  /** Opt-in redaction configuration applied to generated report files. */
+  redaction?: ExplorerConfig["redaction"];
   /** Route runner progress logs to stderr so stdout stays clean JSON. */
   quiet?: boolean;
 }

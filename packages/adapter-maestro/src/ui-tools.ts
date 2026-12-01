@@ -8,6 +8,7 @@ export { auditUiSurfaceWithMaestroTool } from "./ui-audit-tool.js";
 export {
   buildUiAuditBaselineSurface,
   diffUiAuditAgainstBaseline,
+  evaluateUiAuditBaselineCompatibility,
   mergeUiAuditBaselineFile,
   parseUiAuditBaselineFile,
 } from "./ui-audit-baseline.js";

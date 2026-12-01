@@ -24,8 +24,20 @@ import {
 	loadHarnessSelection,
 	resolveRepoPath,
 } from "./harness-config.js";
-import { isNonLatinImeKeyboard } from "./ios-simulator-env.js";
-import { buildFailureReason } from "./runtime-shared.js";
+import {
+	buildAxeClearFieldCommands,
+	buildAxeEnhancedTypeCommand,
+	encodeAsciiToAxeHidCommands,
+	executeWithAxeInputStoppedRetry,
+	isAxeQuarantinedError,
+	isAxeRejectedBeforeInputError,
+	isAxeSelectedScreenUnsupportedError,
+	markAxeSelectedScreenUnsupported,
+	resolveAxeSelectedScreen,
+} from "./ios-axe-input.js";
+import { executeAxeCommandWithPool } from "./axe-serve-pool.js";
+import { isIosSimulatorUdid, isNonLatinImeKeyboard } from "./ios-simulator-env.js";
+import { buildFailureReason, hasExecuteRunnerTestOverride } from "./runtime-shared.js";
 import { scrollAndResolveUiTargetWithMaestroTool } from "./ui-action-scroll.js";
 // Extracted modules (Phase 19: keep facade under 1500 lines)
 import {
@@ -357,19 +369,24 @@ export async function tapWithMaestroTool(
 		};
 	}
 
-	const actionResult = await executeUiActionCommand({
-		repoRoot,
+	const { result: actionResult, retried } = await executeWithAxeInputStoppedRetry(
 		command,
-		requiresProbe: runtimeHooks.requiresProbe,
-		probeRuntimeAvailability: runtimeHooks.probeRuntimeAvailability,
-	});
+		() =>
+			executeUiActionCommand({
+				repoRoot,
+				command,
+				requiresProbe: runtimeHooks.requiresProbe,
+				probeRuntimeAvailability: runtimeHooks.probeRuntimeAvailability,
+			}),
+	);
+	const attempts = retried ? 2 : 1;
 	if (!actionResult.execution) {
 		return {
 			status: "partial",
 			reasonCode: runtimeHooks.probeFailureReasonCode,
 			sessionId: input.sessionId,
 			durationMs: Date.now() - startTime,
-			attempts: 1,
+			attempts,
 			artifacts: [],
 			data: {
 				dryRun: false,
@@ -410,7 +427,7 @@ export async function tapWithMaestroTool(
 		reasonCode: execution.exitCode === 0 ? REASON_CODES.ok : tapReasonCode,
 		sessionId: input.sessionId,
 		durationMs: Date.now() - startTime,
-		attempts: 1,
+		attempts,
 		artifacts: [],
 		data: {
 			dryRun: false,
@@ -530,19 +547,24 @@ export async function typeTextWithMaestroTool(
 		};
 	}
 
-	const actionResult = await executeUiActionCommand({
-		repoRoot,
+	const { result: actionResult, retried } = await executeWithAxeInputStoppedRetry(
 		command,
-		requiresProbe: runtimeHooks.requiresProbe,
-		probeRuntimeAvailability: runtimeHooks.probeRuntimeAvailability,
-	});
+		() =>
+			executeUiActionCommand({
+				repoRoot,
+				command,
+				requiresProbe: runtimeHooks.requiresProbe,
+				probeRuntimeAvailability: runtimeHooks.probeRuntimeAvailability,
+			}),
+	);
+	const attempts = retried ? 2 : 1;
 	if (!actionResult.execution) {
 		return {
 			status: "partial",
 			reasonCode: runtimeHooks.probeFailureReasonCode,
 			sessionId: input.sessionId,
 			durationMs: Date.now() - startTime,
-			attempts: 1,
+			attempts,
 			artifacts: [],
 			data: {
 				dryRun: false,
@@ -576,7 +598,7 @@ export async function typeTextWithMaestroTool(
 		reasonCode: execution.exitCode === 0 ? REASON_CODES.ok : typeReasonCode,
 		sessionId: input.sessionId,
 		durationMs: Date.now() - startTime,
-		attempts: 1,
+		attempts,
 		artifacts: [],
 		data: {
 			dryRun: false,
@@ -1098,29 +1120,250 @@ export async function typeIntoElementWithMaestroTool(
 		});
 	}
 
-	const typeResult = await typeTextWithMaestroTool({
-		sessionId: input.sessionId,
-		platform,
-		runnerProfile: input.runnerProfile,
-		harnessConfigPath: input.harnessConfigPath,
-		deviceId: input.deviceId,
-		text: input.value,
-		dryRun: input.dryRun,
-	});
-	const commands = [focusCommand, typeResult.data.command];
 	const keyboardState = toTypeIntoKeyboardState(
 		keyboardBeforeFocus,
 		keyboardAfterFocus,
 	);
+	const isIosSimulator =
+		platform === "ios" &&
+		resolvedTypeDeviceId !== undefined &&
+		isIosSimulatorUdid(resolvedTypeDeviceId) &&
+		!input.dryRun;
+
+	const runAxeTypeOnce = async (cmd: string[]) => {
+		const { result, retried } = await executeWithAxeInputStoppedRetry(cmd, () =>
+			executeUiActionCommand({
+				repoRoot,
+				command: cmd,
+				requiresProbe: false,
+			}),
+		);
+		return {
+			command: cmd,
+			execution: result.execution,
+			attempts: retried ? 2 : 1,
+		};
+	};
+
+	const runAxeClearField = async (deviceId: string) => {
+		const clearCommands = buildAxeClearFieldCommands(deviceId);
+		const executed: string[][] = [];
+		let clearAttempts = 0;
+		for (const clearCmd of clearCommands) {
+			const res = await runAxeTypeOnce(clearCmd);
+			executed.push(clearCmd);
+			clearAttempts += res.attempts;
+			if (isAxeQuarantinedError(res.execution)) {
+				return { executed, attempts: clearAttempts, quarantined: true, exitCode: res.execution?.exitCode ?? 1 };
+			}
+		}
+		return { executed, attempts: clearAttempts, quarantined: false, exitCode: 0 };
+	};
+
+	const runAxeHidFallback = async (deviceId: string) => {
+		const hidCommands = encodeAsciiToAxeHidCommands(deviceId, input.value);
+		if (!hidCommands) {
+			return undefined;
+		}
+		const executed: string[][] = [];
+		let hidAttempts = 0;
+		let lastExitCode: number | null = 0;
+		let quarantined = false;
+		let lastExecution: { exitCode: number | null; stdout?: string; stderr?: string } | undefined;
+		for (const hidCmd of hidCommands) {
+			const res = await runAxeTypeOnce(hidCmd);
+			executed.push(hidCmd);
+			hidAttempts += res.attempts;
+			lastExecution = res.execution;
+			lastExitCode = res.execution?.exitCode ?? null;
+			if (isAxeQuarantinedError(res.execution)) {
+				quarantined = true;
+				break;
+			}
+			if (lastExitCode !== 0) {
+				break;
+			}
+		}
+		return {
+			executed,
+			attempts: hidAttempts,
+			exitCode: lastExitCode,
+			quarantined,
+			execution: lastExecution,
+		};
+	};
+
+	const commands: string[][] = [focusCommand];
+	let typeStatus: "success" | "failed" | "partial" = "failed";
+	let typeExitCode: number | null = null;
+	let typeAttempts = 0;
+	let typeSuggestions: string[] = [];
+	let typingStrategy: TypeIntoElementData["typingStrategy"] = "default";
+	let fallbackUsed = false;
+	let primaryExecution: { exitCode: number | null; stdout?: string; stderr?: string } | undefined;
+
+	if (isIosSimulator && resolvedTypeDeviceId) {
+		if (input.clearBeforeType === true) {
+			const cleared = await runAxeClearField(resolvedTypeDeviceId);
+			commands.push(...cleared.executed);
+			typeAttempts += cleared.attempts;
+			if (cleared.quarantined) {
+				return {
+					status: "failed",
+					reasonCode: REASON_CODES.actionTypeFailed,
+					sessionId: input.sessionId,
+					durationMs: Date.now() - startTime,
+					attempts: resolveResult.attempts + focusResult.attempts + typeAttempts,
+					artifacts: resolveResult.artifacts,
+					data: {
+						dryRun: false,
+						runnerProfile,
+						query,
+						value: input.value,
+						resolution,
+						commands,
+						exitCode: cleared.exitCode,
+						supportLevel: resolveResult.data.supportLevel,
+						keyboardState,
+					},
+					nextSuggestions: [runtimeHooks.typeTextFailureSuggestion],
+				};
+			}
+		}
+
+		const selectedScreen = await resolveAxeSelectedScreen(resolvedTypeDeviceId, repoRoot, {
+			execute: executeAxeCommandWithPool,
+		});
+		const focusResourceId = input.resourceId ?? resolution.matchedNode?.resourceId;
+		let usedDefaultType = false;
+
+		if (selectedScreen && focusResourceId) {
+			const enhancedCmd = buildAxeEnhancedTypeCommand(resolvedTypeDeviceId, input.value, {
+				layout: "us",
+				focusId: focusResourceId,
+				selectedScreen,
+			});
+			const enhancedRes = await runAxeTypeOnce(enhancedCmd);
+			if (
+				enhancedRes.execution?.exitCode !== 0 &&
+				isAxeSelectedScreenUnsupportedError(
+					`${enhancedRes.execution?.stderr ?? ""}\n${enhancedRes.execution?.stdout ?? ""}`,
+				)
+			) {
+				markAxeSelectedScreenUnsupported();
+				usedDefaultType = true;
+			} else {
+				commands.push(enhancedCmd);
+				typeAttempts += enhancedRes.attempts;
+				primaryExecution = enhancedRes.execution;
+				typeExitCode = enhancedRes.execution?.exitCode ?? null;
+				typeStatus = typeExitCode === 0 ? "success" : "failed";
+				typingStrategy = "axe_selected_type";
+				if (typeStatus !== "success") {
+					typeSuggestions = [runtimeHooks.typeTextFailureSuggestion];
+				}
+			}
+		} else if (!hasExecuteRunnerTestOverride()) {
+			const layoutCmd = buildAxeEnhancedTypeCommand(resolvedTypeDeviceId, input.value, {
+				layout: "us",
+			});
+			const layoutRes = await runAxeTypeOnce(layoutCmd);
+			commands.push(layoutCmd);
+			typeAttempts += layoutRes.attempts;
+			primaryExecution = layoutRes.execution;
+			typeExitCode = layoutRes.execution?.exitCode ?? null;
+			typeStatus = typeExitCode === 0 ? "success" : "failed";
+			typingStrategy = "axe_layout_type";
+			if (typeStatus !== "success") {
+				typeSuggestions = [runtimeHooks.typeTextFailureSuggestion];
+			}
+		} else {
+			usedDefaultType = true;
+		}
+
+		if (usedDefaultType) {
+			const defaultCmd = runtimeHooks.buildTypeTextCommand(resolvedTypeDeviceId, input.value);
+			const defaultRes = await executeWithAxeInputStoppedRetry(defaultCmd, () =>
+				executeUiActionCommand({
+					repoRoot,
+					command: defaultCmd,
+					requiresProbe: runtimeHooks.requiresProbe,
+					probeRuntimeAvailability: runtimeHooks.probeRuntimeAvailability,
+				}),
+			);
+			const defaultAttempts = defaultRes.retried ? 2 : 1;
+			if (!defaultRes.result.execution) {
+				return {
+					status: "partial",
+					reasonCode: runtimeHooks.probeFailureReasonCode,
+					sessionId: input.sessionId,
+					durationMs: Date.now() - startTime,
+					attempts: resolveResult.attempts + focusResult.attempts + typeAttempts + defaultAttempts,
+					artifacts: resolveResult.artifacts,
+					data: {
+						dryRun: false,
+						runnerProfile,
+						query,
+						value: input.value,
+						resolution,
+						commands: [...commands, defaultCmd],
+						exitCode: defaultRes.result.probeExecution?.exitCode ?? null,
+						supportLevel: resolveResult.data.supportLevel,
+						keyboardState,
+					},
+					nextSuggestions: [runtimeHooks.probeUnavailableSuggestion("type_text")],
+				};
+			}
+			commands.push(defaultCmd);
+			typeAttempts += defaultAttempts;
+			primaryExecution = defaultRes.result.execution;
+			typeExitCode = primaryExecution.exitCode;
+			typeStatus = typeExitCode === 0 ? "success" : "failed";
+			typeSuggestions = typeStatus === "success" ? [] : [runtimeHooks.typeTextFailureSuggestion];
+		}
+
+		if (
+			typeStatus !== "success" &&
+			!isAxeQuarantinedError(primaryExecution) &&
+			isAxeRejectedBeforeInputError(primaryExecution)
+		) {
+			const hidFallback = await runAxeHidFallback(resolvedTypeDeviceId);
+			if (hidFallback) {
+				commands.push(...hidFallback.executed);
+				typeAttempts += hidFallback.attempts;
+				typeExitCode = hidFallback.exitCode;
+				primaryExecution = hidFallback.execution;
+				typingStrategy = "axe_hid_keycodes";
+				fallbackUsed = true;
+				typeStatus = hidFallback.exitCode === 0 ? "success" : "failed";
+				typeSuggestions = typeStatus === "success" ? [] : [runtimeHooks.typeTextFailureSuggestion];
+			}
+		}
+	} else {
+		const typeResult = await typeTextWithMaestroTool({
+			sessionId: input.sessionId,
+			platform,
+			runnerProfile: input.runnerProfile,
+			harnessConfigPath: input.harnessConfigPath,
+			deviceId: input.deviceId,
+			text: input.value,
+			dryRun: input.dryRun,
+		});
+		commands.push(typeResult.data.command);
+		typeAttempts += typeResult.attempts;
+		typeExitCode = typeResult.data.exitCode;
+		typeStatus = typeResult.status;
+		typeSuggestions = typeResult.nextSuggestions;
+	}
 
 	if (
-		typeResult.status === "success" &&
+		typeStatus === "success" &&
 		runtimeHooks.verifyTypedPostcondition &&
 		!input.dryRun &&
 		resolution.matchedNode &&
 		resolvedTypeDeviceId
 	) {
-		const verification = await runtimeHooks.verifyTypedPostcondition({
+		let verification = await runtimeHooks.verifyTypedPostcondition({
 			repoRoot,
 			deviceId: resolvedTypeDeviceId,
 			resolvedNode: resolution.matchedNode,
@@ -1129,6 +1372,54 @@ export async function typeIntoElementWithMaestroTool(
 			typedValue: input.value,
 			runtimeHooks,
 		});
+
+		if (
+			!verification.verified &&
+			isIosSimulator &&
+			!fallbackUsed &&
+			!hasExecuteRunnerTestOverride() &&
+			!isAxeQuarantinedError(primaryExecution)
+		) {
+			const cleared = await runAxeClearField(resolvedTypeDeviceId);
+			commands.push(...cleared.executed);
+			typeAttempts += cleared.attempts;
+			if (!cleared.quarantined) {
+				const refocus = await tapWithMaestroTool({
+					sessionId: input.sessionId,
+					platform,
+					runnerProfile: input.runnerProfile,
+					harnessConfigPath: input.harnessConfigPath,
+					deviceId: input.deviceId,
+					x: resolution.resolvedPoint.x,
+					y: resolution.resolvedPoint.y,
+					dryRun: false,
+				});
+				commands.push(refocus.data.command);
+				typeAttempts += refocus.attempts;
+				const hidFallback = await runAxeHidFallback(resolvedTypeDeviceId);
+				if (hidFallback) {
+					commands.push(...hidFallback.executed);
+					typeAttempts += hidFallback.attempts;
+					typeExitCode = hidFallback.exitCode;
+					typingStrategy = "axe_hid_keycodes";
+					fallbackUsed = true;
+					if (hidFallback.exitCode === 0) {
+						verification = await runtimeHooks.verifyTypedPostcondition({
+							repoRoot,
+							deviceId: resolvedTypeDeviceId,
+							resolvedNode: resolution.matchedNode,
+							resolvedQuery: query,
+							resolvedPoint: resolution.resolvedPoint,
+							typedValue: input.value,
+							runtimeHooks,
+						});
+					} else {
+						typeStatus = "failed";
+					}
+				}
+			}
+		}
+
 		if (!verification.verified && verification.reasonCode) {
 			const imeType = keyboardState?.imeType;
 			const focusCause = imeType && isNonLatinImeKeyboard(imeType)
@@ -1144,7 +1435,7 @@ export async function typeIntoElementWithMaestroTool(
 				attempts:
 					resolveResult.attempts +
 					focusResult.attempts +
-					typeResult.attempts +
+					typeAttempts +
 					1,
 				artifacts: resolveResult.artifacts,
 				data: {
@@ -1156,6 +1447,8 @@ export async function typeIntoElementWithMaestroTool(
 					commands: [...commands, verification.command],
 					exitCode: verification.exitCode,
 					supportLevel: resolveResult.data.supportLevel,
+					...(typingStrategy !== "default" ? { typingStrategy } : {}),
+					...(fallbackUsed ? { fallbackUsed: true } : {}),
 					keyboardState: toTypeIntoKeyboardState(
 						keyboardBeforeFocus,
 						keyboardAfterFocus,
@@ -1171,15 +1464,15 @@ export async function typeIntoElementWithMaestroTool(
 	}
 
 	return {
-		status: typeResult.status,
+		status: typeStatus,
 		reasonCode:
-			typeResult.status === "success"
+			typeStatus === "success"
 				? REASON_CODES.ok
 				: REASON_CODES.actionTypeFailed,
 		sessionId: input.sessionId,
 		durationMs: Date.now() - startTime,
 		attempts:
-			resolveResult.attempts + focusResult.attempts + typeResult.attempts,
+			resolveResult.attempts + focusResult.attempts + typeAttempts,
 		artifacts: resolveResult.artifacts,
 		data: {
 			dryRun: Boolean(input.dryRun),
@@ -1188,11 +1481,13 @@ export async function typeIntoElementWithMaestroTool(
 			value: input.value,
 			resolution,
 			commands,
-			exitCode: typeResult.data.exitCode,
+			exitCode: typeExitCode,
 			supportLevel: resolveResult.data.supportLevel,
+			...(typingStrategy !== "default" ? { typingStrategy } : {}),
+			...(fallbackUsed ? { fallbackUsed: true } : {}),
 			keyboardState,
 		},
-		nextSuggestions: typeResult.nextSuggestions,
+		nextSuggestions: typeSuggestions,
 	};
 }
 

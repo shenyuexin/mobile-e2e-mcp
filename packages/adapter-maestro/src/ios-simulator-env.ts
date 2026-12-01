@@ -39,6 +39,126 @@ export function parseAppleKeyboardsOutput(stdout: string): string[] {
   return keyboards;
 }
 
+export const DEFAULT_IOS_ENGLISH_KEYBOARD = "en_US@sw=QWERTY;hw=Automatic";
+
+export interface IosSimulatorKeyboardReorderResult {
+  deviceId: string;
+  changed: boolean;
+  previousPrimary?: string;
+  keyboards: string[];
+  error?: string;
+}
+
+/** Promotes an English (`en_*`) keyboard to index 0 when a non-English/IME keyboard sits first. */
+export function reorderEnglishKeyboardFirst(
+  keyboards: string[],
+): { changed: boolean; keyboards: string[] } {
+  if (!Array.isArray(keyboards) || keyboards.length === 0) {
+    return { changed: false, keyboards: Array.isArray(keyboards) ? keyboards : [] };
+  }
+  if (String(keyboards[0]).toLowerCase().startsWith("en_")) {
+    return { changed: false, keyboards };
+  }
+  const enIdx = keyboards.findIndex((k) => String(k).toLowerCase().startsWith("en_"));
+  const reordered =
+    enIdx > 0
+      ? [keyboards[enIdx]!, ...keyboards.slice(0, enIdx), ...keyboards.slice(enIdx + 1)]
+      : [DEFAULT_IOS_ENGLISH_KEYBOARD, ...keyboards];
+  return { changed: true, keyboards: reordered };
+}
+
+/** Ensures an English keyboard sits at index 0 in a booted iOS simulator's `AppleKeyboards`. */
+export async function ensureIosSimulatorEnglishKeyboardFirst(
+  repoRoot: string,
+  deviceId: string,
+  deps: IosSimulatorEnvDeps = {},
+): Promise<IosSimulatorKeyboardReorderResult> {
+  if (!isIosSimulatorUdid(deviceId)) {
+    return {
+      deviceId,
+      changed: false,
+      keyboards: [],
+      error: "Not an iOS simulator UDID.",
+    };
+  }
+  const run = deps.execute ?? executeRunner;
+  try {
+    const readRes = await run(
+      [
+        CLI_COMMANDS.xcrun,
+        "simctl",
+        "spawn",
+        deviceId,
+        "defaults",
+        "read",
+        "-g",
+        "AppleKeyboards",
+      ],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    if (readRes.exitCode !== 0) {
+      return {
+        deviceId,
+        changed: false,
+        keyboards: [],
+        error: readRes.stderr.trim() || `defaults read exited with code ${String(readRes.exitCode)}`,
+      };
+    }
+    const parsed = parseAppleKeyboardsOutput(readRes.stdout);
+    const previousPrimary = parsed[0];
+    const reordered = reorderEnglishKeyboardFirst(parsed);
+    if (!reordered.changed) {
+      return {
+        deviceId,
+        changed: false,
+        previousPrimary,
+        keyboards: reordered.keyboards,
+      };
+    }
+    const writeRes = await run(
+      [
+        CLI_COMMANDS.xcrun,
+        "simctl",
+        "spawn",
+        deviceId,
+        "defaults",
+        "write",
+        "-g",
+        "AppleKeyboards",
+        "-array",
+        ...reordered.keyboards,
+      ],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    if (writeRes.exitCode !== 0) {
+      return {
+        deviceId,
+        changed: false,
+        previousPrimary,
+        keyboards: parsed,
+        error: writeRes.stderr.trim() || `defaults write exited with code ${String(writeRes.exitCode)}`,
+      };
+    }
+    return {
+      deviceId,
+      changed: true,
+      previousPrimary,
+      keyboards: reordered.keyboards,
+    };
+  } catch (err) {
+    return {
+      deviceId,
+      changed: false,
+      keyboards: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export function isNonLatinImeKeyboard(keyboardId: string): boolean {
   const normalized = keyboardId.trim().toLowerCase();
   if (!normalized) {
@@ -228,4 +348,206 @@ export async function enrichIosSimulatorDisplayMetadata(
       }
     }),
   );
+}
+
+export type IosSimulatorAppearance = "light" | "dark";
+
+/** Reads current iOS simulator system appearance (`"light"` | `"dark"` | `null`). */
+export async function getIosSimulatorAppearance(
+  repoRoot: string,
+  deviceId: string,
+  deps: IosSimulatorEnvDeps = {},
+): Promise<IosSimulatorAppearance | null> {
+  if (!isIosSimulatorUdid(deviceId)) {
+    return null;
+  }
+  const run = deps.execute ?? executeRunner;
+  try {
+    const res = await run(
+      [CLI_COMMANDS.xcrun, "simctl", "ui", deviceId, "appearance"],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    if (res.exitCode !== 0) {
+      return null;
+    }
+    const value = res.stdout.trim().toLowerCase();
+    return value === "light" || value === "dark" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sets iOS simulator system appearance (`"light"` or `"dark"`). */
+export async function setIosSimulatorAppearance(
+  repoRoot: string,
+  deviceId: string,
+  appearance: IosSimulatorAppearance,
+  deps: IosSimulatorEnvDeps = {},
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isIosSimulatorUdid(deviceId)) {
+    return { ok: false, error: "Not an iOS simulator UDID." };
+  }
+  const run = deps.execute ?? executeRunner;
+  try {
+    const res = await run(
+      [CLI_COMMANDS.xcrun, "simctl", "ui", deviceId, "appearance", appearance],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    return res.exitCode === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr.trim() || `simctl ui appearance exited with ${String(res.exitCode)}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Builds deterministic 9:41 full-signal/full-battery `simctl status_bar override` arguments. */
+export function buildIosShowcaseStatusBarArgs(deviceId: string): string[] {
+  return [
+    "simctl",
+    "status_bar",
+    deviceId,
+    "override",
+    "--time",
+    "9:41",
+    "--dataNetwork",
+    "wifi",
+    "--wifiMode",
+    "active",
+    "--wifiBars",
+    "3",
+    "--cellularMode",
+    "active",
+    "--cellularBars",
+    "4",
+    "--batteryState",
+    "charged",
+    "--batteryLevel",
+    "100",
+  ];
+}
+
+/** Applies deterministic 9:41 clean showcase status bar overrides on a booted simulator. */
+export async function applyIosSimulatorShowcaseStatusBar(
+  repoRoot: string,
+  deviceId: string,
+  deps: IosSimulatorEnvDeps = {},
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isIosSimulatorUdid(deviceId)) {
+    return { ok: false, error: "Not an iOS simulator UDID." };
+  }
+  const run = deps.execute ?? executeRunner;
+  try {
+    const res = await run(
+      [CLI_COMMANDS.xcrun, ...buildIosShowcaseStatusBarArgs(deviceId)],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    return res.exitCode === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr.trim() || `simctl status_bar override exited with ${String(res.exitCode)}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Clears simulator status bar overrides during teardown. */
+export async function clearIosSimulatorShowcaseStatusBar(
+  repoRoot: string,
+  deviceId: string,
+  deps: IosSimulatorEnvDeps = {},
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isIosSimulatorUdid(deviceId)) {
+    return { ok: false, error: "Not an iOS simulator UDID." };
+  }
+  const run = deps.execute ?? executeRunner;
+  try {
+    const res = await run(
+      [CLI_COMMANDS.xcrun, "simctl", "status_bar", deviceId, "clear"],
+      repoRoot,
+      process.env,
+      { timeoutMs: DEFAULT_ENV_PROBE_TIMEOUT_MS },
+    );
+    return res.exitCode === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr.trim() || `simctl status_bar clear exited with ${String(res.exitCode)}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Runs an async task under temporary simulator UI overrides (appearance, 9:41 showcase status bar,
+ * English-first keyboard) and reliably restores prior simulator appearance and status bar in `finally`.
+ */
+export async function withIosSimulatorUiEnvironment<T>(
+  options: {
+    repoRoot: string;
+    deviceId: string;
+    appearance?: IosSimulatorAppearance;
+    showcaseStatusBar?: boolean;
+    ensureEnglishKeyboard?: boolean;
+    deps?: IosSimulatorEnvDeps;
+  },
+  fn: () => Promise<T>,
+): Promise<T> {
+  const { repoRoot, deviceId, appearance, showcaseStatusBar, ensureEnglishKeyboard, deps = {} } = options;
+  if (!isIosSimulatorUdid(deviceId)) {
+    return fn();
+  }
+
+  let previousAppearance: IosSimulatorAppearance | null = null;
+  let didChangeAppearance = false;
+  let appliedStatusBar = false;
+  let restored = false;
+
+  const restoreBestEffort = async () => {
+    if (restored) {
+      return;
+    }
+    restored = true;
+    if (didChangeAppearance && previousAppearance) {
+      await setIosSimulatorAppearance(repoRoot, deviceId, previousAppearance, deps).catch(() => {});
+    }
+    if (appliedStatusBar) {
+      await clearIosSimulatorShowcaseStatusBar(repoRoot, deviceId, deps).catch(() => {});
+    }
+  };
+
+  const onSignal = () => {
+    void restoreBestEffort();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+
+  try {
+    if (ensureEnglishKeyboard) {
+      await ensureIosSimulatorEnglishKeyboardFirst(repoRoot, deviceId, deps);
+    }
+    if (showcaseStatusBar) {
+      const sbRes = await applyIosSimulatorShowcaseStatusBar(repoRoot, deviceId, deps);
+      if (sbRes.ok) {
+        appliedStatusBar = true;
+      }
+    }
+    if (appearance) {
+      previousAppearance = await getIosSimulatorAppearance(repoRoot, deviceId, deps);
+      if (previousAppearance !== appearance) {
+        const setRes = await setIosSimulatorAppearance(repoRoot, deviceId, appearance, deps);
+        if (setRes.ok) {
+          didChangeAppearance = true;
+        }
+      }
+    }
+    return await fn();
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+    await restoreBestEffort();
+  }
 }

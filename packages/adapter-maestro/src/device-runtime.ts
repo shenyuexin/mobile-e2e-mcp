@@ -44,11 +44,13 @@ import {
   buildFailureReason,
   countNonEmptyLines,
   executeRunnerWithTestHooks as executeRunner,
+  hasExecuteRunnerTestOverride,
   normalizePositiveInteger,
   toRelativePath,
 } from "./runtime-shared.js";
 import { classifyDebugSignal } from "./js-debug.js";
 import { enrichIosSimulatorDisplayMetadata } from "./ios-simulator-env.js";
+import { annotateIosSimulatorLocks } from "./ios-simulator-lock.js";
 import { spawn } from "node:child_process";
 
 export type GetLogsCapture = GetLogsCapturePlan;
@@ -401,7 +403,10 @@ export async function listAvailableDevices(repoRoot: string, includeUnavailable 
       ...device,
       capabilities: buildCapabilityProfile("ios", null),
     }));
-    iosDevices = await enrichIosSimulatorDisplayMetadata(repoRoot, rawIosDevices);
+    const displayEnrichedIosDevices = await enrichIosSimulatorDisplayMetadata(repoRoot, rawIosDevices);
+    iosDevices = hasExecuteRunnerTestOverride()
+      ? displayEnrichedIosDevices
+      : await annotateIosSimulatorLocks(displayEnrichedIosDevices, { repoRoot });
   } catch {
     status = "partial"; if (reasonCode === REASON_CODES.ok) reasonCode = REASON_CODES.deviceUnavailable; nextSuggestions.push("xcrun simctl is unavailable in the current environment.");
   }

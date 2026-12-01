@@ -1,5 +1,6 @@
 import type {
   AmbiguityDiff,
+  InspectUiCompactNode,
   InspectUiMatch,
   InspectUiMatchField,
   InspectUiNode,
@@ -174,6 +175,57 @@ export function parseAndroidUiHierarchyNodes(xml: string): InspectUiNode[] {
   }
 
   return nodes;
+}
+
+export const DEFAULT_COMPACT_INSPECT_MAX_NODES = 150;
+
+function isInteractiveInspectNode(node: InspectUiNode): boolean {
+  if (node.clickable || node.scrollable) return true;
+  const role = (node.className ?? "").toLowerCase();
+  return /button|textfield|securetextfield|searchfield|switch|slider|toggle|link|tab|picker|checkbox|edittext|seekbar|menuitem/.test(role);
+}
+
+/** Filters parsed UI hierarchy nodes into a token-efficient compact node list. */
+export function filterCompactInspectNodes(
+  nodes: InspectUiNode[],
+  options?: {
+    interactiveOnly?: boolean;
+    idPrefix?: string;
+    maxNodes?: number;
+  },
+): InspectUiCompactNode[] {
+  const idPrefix = options?.idPrefix?.trim();
+  const maxNodes =
+    typeof options?.maxNodes === "number" && Number.isFinite(options.maxNodes) && options.maxNodes > 0
+      ? Math.floor(options.maxNodes)
+      : DEFAULT_COMPACT_INSPECT_MAX_NODES;
+
+  const filtered: InspectUiCompactNode[] = [];
+  for (const node of nodes) {
+    if (options?.interactiveOnly && !isInteractiveInspectNode(node)) {
+      continue;
+    }
+    if (idPrefix && !(node.resourceId ?? "").startsWith(idPrefix)) {
+      continue;
+    }
+    const interactive = isInteractiveInspectNode(node);
+    const label = node.text ?? node.contentDesc;
+    const compact: InspectUiCompactNode = {
+      ...(node.resourceId ? { id: node.resourceId } : {}),
+      ...(node.className ? { role: node.className } : {}),
+      ...(label ? { label } : {}),
+      ...(node.bounds ? { bounds: node.bounds } : {}),
+      ...(interactive ? { interactive: true } : {}),
+      ...(node.scrollable ? { scrollable: true } : {}),
+      ...(node.enabled === false ? { enabled: false } : {}),
+      ...(node.depth !== undefined ? { depth: node.depth } : {}),
+    };
+    filtered.push(compact);
+    if (filtered.length >= maxNodes) {
+      break;
+    }
+  }
+  return filtered;
 }
 
 export function buildInspectUiSummary(nodes: InspectUiNode[]): InspectUiSummary {
@@ -674,6 +726,21 @@ export function parseUiBounds(bounds: string | undefined): UiBounds | undefined 
   };
 }
 
+/**
+ * Computes a safe tap coordinate for resolved UI bounds.
+ * Unselected SwiftUI rail rows (`height < 24 && width > 100`) often expose a trailing
+ * spacer whose geometric center is non-interactive; target the leading label region instead.
+ */
+export function computeSafeUiTargetPoint(bounds: UiBounds): UiPoint {
+  if (bounds.height > 0 && bounds.height < 24 && bounds.width > 100) {
+    return {
+      x: Math.round(bounds.left + Math.min(28, bounds.width * 0.2)),
+      y: bounds.center.y,
+    };
+  }
+  return bounds.center;
+}
+
 export function resolveFirstTapTarget(matches: InspectUiMatch[]): ResolvedUiTarget {
   const matchedNode = matches[0]?.node;
   const resolvedBounds = parseUiBounds(matchedNode?.bounds);
@@ -681,7 +748,7 @@ export function resolveFirstTapTarget(matches: InspectUiMatch[]): ResolvedUiTarg
     matchCount: matches.length,
     matchedNode,
     resolvedBounds,
-    resolvedPoint: resolvedBounds?.center,
+    resolvedPoint: resolvedBounds ? computeSafeUiTargetPoint(resolvedBounds) : undefined,
   };
 }
 
@@ -886,7 +953,7 @@ export function buildUiTargetResolution(query: QueryUiSelector, result: InspectU
           bestCandidate: dominantCandidate,
           matchedNode,
           resolvedBounds,
-          resolvedPoint: resolvedBounds.center,
+          resolvedPoint: computeSafeUiTargetPoint(resolvedBounds),
         };
       }
     }
@@ -961,7 +1028,7 @@ export function buildUiTargetResolution(query: QueryUiSelector, result: InspectU
     bestCandidate,
     matchedNode,
     resolvedBounds,
-    resolvedPoint: resolvedBounds.center,
+    resolvedPoint: computeSafeUiTargetPoint(resolvedBounds),
   };
 }
 

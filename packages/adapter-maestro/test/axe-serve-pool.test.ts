@@ -395,3 +395,79 @@ test("AxeServePool tracks closingWorkers until child exit so forceKillAllSync ki
   cleanChild!.emit("close", 0, null);
   assert.equal(cleanPool.closingWorkerCount, 0);
 });
+
+test("AxeServePool injects --input-mode selected for HID commands and falls back when unsupported", async () => {
+  const seenCommands: string[][] = [];
+  const pool = new AxeServePool({
+    selectedScreenResolver: async () => ({
+      screenId: "3",
+      screenUuid: "1EA78780-856D-4A99-984D-78C65553080C",
+    }),
+    fallbackRunner: async (command) => {
+      seenCommands.push(command);
+      if (command.includes("--input-mode")) {
+        return { exitCode: 1, stdout: "", stderr: "Error: Unknown option '--input-mode'" };
+      }
+      return { exitCode: 0, stdout: "fallback-tap-ok", stderr: "" };
+    },
+  });
+
+  const first = await pool.execute(["axe", "tap", "-x", "50", "-y", "60", "--udid", SIM_UDID], process.cwd(), {});
+  assert.equal(first.exitCode, 0);
+  assert.equal(first.stdout, "fallback-tap-ok");
+  assert.equal(seenCommands.length, 2);
+  assert.ok(seenCommands[0]!.includes("--input-mode"));
+  assert.ok(seenCommands[0]!.includes("--screen-id"));
+  assert.equal(seenCommands[1]!.includes("--input-mode"), false);
+});
+
+test("AxeServePool injects --input-mode selected when M2E_DISABLE_AXE_SERVE=1 and on serve fallback", async () => {
+  const disabledSeen: string[][] = [];
+  const disabledPool = new AxeServePool({
+    selectedScreenResolver: async () => ({
+      screenId: "5",
+      screenUuid: "2EA78780-856D-4A99-984D-78C65553080C",
+    }),
+    fallbackRunner: async (command) => {
+      disabledSeen.push(command);
+      return { exitCode: 0, stdout: "ok", stderr: "" };
+    },
+  });
+
+  const resDisabled = await disabledPool.execute(
+    ["axe", "tap", "-x", "15", "-y", "25", "--udid", SIM_UDID],
+    process.cwd(),
+    { M2E_DISABLE_AXE_SERVE: "1" },
+  );
+  assert.equal(resDisabled.exitCode, 0);
+  assert.equal(disabledSeen.length, 1);
+  assert.ok(disabledSeen[0]!.includes("--input-mode"));
+  assert.ok(disabledSeen[0]!.includes("selected"));
+
+  const serveFallbackSeen: string[][] = [];
+  const serveFallbackPool = new AxeServePool({
+    selectedScreenResolver: async () => ({
+      screenId: "6",
+      screenUuid: "3EA78780-856D-4A99-984D-78C65553080C",
+    }),
+    spawnFn: () =>
+      createFakeAxeServeChild(() => {}, {
+        exitImmediatelyCode: 64,
+        stderrOnExit: "Error: Unexpected argument 'serve'\n",
+      }),
+    fallbackRunner: async (command) => {
+      serveFallbackSeen.push(command);
+      return { exitCode: 0, stdout: "fallback-selected-ok", stderr: "" };
+    },
+  });
+
+  const resFallback = await serveFallbackPool.execute(
+    ["axe", "tap", "-x", "30", "-y", "40", "--udid", SIM_UDID],
+    process.cwd(),
+    {},
+  );
+  assert.equal(resFallback.exitCode, 0);
+  assert.equal(serveFallbackSeen.length, 1);
+  assert.ok(serveFallbackSeen[0]!.includes("--screen-id"));
+  assert.ok(serveFallbackSeen[0]!.includes("6"));
+});

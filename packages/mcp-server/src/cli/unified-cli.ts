@@ -1,3 +1,4 @@
+import path from "node:path";
 import process from "node:process";
 import { CORE_TOOL_NAMES, TOOL_NAMES } from "@mobile-e2e-mcp/contracts";
 import type { InvokableServer } from "@mobile-e2e-mcp/explorer";
@@ -7,10 +8,13 @@ import { buildToolListMetadata, createServer } from "../index.js";
 import { startMcpStdioServer } from "../mcp-stdio-server.js";
 import { parseToolsetFlag } from "../toolsets.js";
 import { executeAudit } from "./audit-command.js";
+import { checkBundleFreshnessWarning, detectMonorepoRootForFreshness } from "./bundle-freshness.js";
+import { executeCapture } from "./capture-command.js";
 import { executeDiff } from "./diff-command.js";
 import { executeDoctor } from "./doctor-command.js";
 import { executeInit } from "./init-command.js";
 import { loadProjectConfig, type ProjectE2EConfig } from "./project-config.js";
+import { executePrune } from "./prune-command.js";
 import { executeRun } from "./run-command.js";
 import { executeSetupAgent } from "./setup-agent-command.js";
 import { executeVerify } from "./verify-command.js";
@@ -26,9 +30,12 @@ Usage:
   mobile-e2e-mcp init [options]                   Generate .e2e/config.yaml in current project
   mobile-e2e-mcp explore [options]                Run automatic page exploration
   mobile-e2e-mcp run [flowPath] [options]         Run a deterministic flow or directory with session governance
+  mobile-e2e-mcp capture [options]                Directed UI capture (screenshots, UI trees, ax-audit.json, visual-proof.md)
   mobile-e2e-mcp audit [options]                  Run a governed UI-surface audit with baseline gating
-  mobile-e2e-mcp diff <baseDir> <headDir> [opts]  Diff two Explorer runs (Markdown + self-contained HTML)
+  mobile-e2e-mcp diff <baseDir> <headDir> [opts]  Diff two Explorer, visual capture, or matrix runs (Markdown + HTML + strips/videos)
+  mobile-e2e-mcp diff export <dirs...> --out <dir> Package screenshots/videos across runs into manifest.json
   mobile-e2e-mcp verify [options]                 Run flows + UI audit + bounded Explorer with unified report
+  mobile-e2e-mcp prune [options]                  Prune old artifact runs (--keep-last, --max-age-days, --dry-run)
   mobile-e2e-mcp setup-agent [options]            Install MCP config + workflow guide for an AI client
 
 Toolsets:
@@ -133,14 +140,17 @@ export interface UnifiedCliDependencies {
   executeDoctor: typeof executeDoctor;
   executeInit: typeof executeInit;
   executeRun: typeof executeRun;
+  executeCapture: typeof executeCapture;
   executeAudit: typeof executeAudit;
   executeDiff: typeof executeDiff;
+  executePrune: typeof executePrune;
   executeVerify: typeof executeVerify;
   executeSetupAgent: typeof executeSetupAgent;
   runDevCli: typeof runDevCli;
   createServer: typeof createServer;
   loadProjectConfig: typeof loadProjectConfig;
   runExplore: (args: string[], server: InvokableServer) => Promise<void>;
+  checkBundleFreshness?: (cwd: string) => string | null;
 }
 
 const defaultDeps: UnifiedCliDependencies = {
@@ -148,8 +158,10 @@ const defaultDeps: UnifiedCliDependencies = {
   executeDoctor,
   executeInit,
   executeRun,
+  executeCapture,
   executeAudit,
   executeDiff,
+  executePrune,
   executeVerify,
   executeSetupAgent,
   runDevCli,
@@ -158,6 +170,13 @@ const defaultDeps: UnifiedCliDependencies = {
   runExplore: async (args, server) => {
     const { explore } = await import("@mobile-e2e-mcp/explorer");
     await explore(args, server);
+  },
+  checkBundleFreshness: (cwd) => {
+    const argv1Dir = process.argv[1] ? path.dirname(path.resolve(process.argv[1])) : undefined;
+    const repoRoot =
+      detectMonorepoRootForFreshness(cwd) ??
+      (argv1Dir ? detectMonorepoRootForFreshness(argv1Dir) : undefined);
+    return checkBundleFreshnessWarning({ repoRoot });
   },
 };
 
@@ -175,6 +194,23 @@ export async function runUnifiedCli(
 
   const first = argv[0] ?? "";
   const rest = argv.slice(1);
+
+  if (
+    first !== "stdio" &&
+    first !== "--help" &&
+    first !== "-h" &&
+    first !== "help" &&
+    first !== "--version" &&
+    first !== "-v" &&
+    !rest.includes("--help") &&
+    !rest.includes("-h") &&
+    !rest.includes("--json")
+  ) {
+    const warning = resolvedDeps.checkBundleFreshness?.(cwd);
+    if (warning) {
+      console.error(warning);
+    }
+  }
 
   if (first === "--help" || first === "-h" || first === "help") {
     printUnifiedHelp();
@@ -229,12 +265,20 @@ export async function runUnifiedCli(
     return resolvedDeps.executeRun(resolvedDeps.createServer(), rest, cwd);
   }
 
+  if (first === "capture") {
+    return resolvedDeps.executeCapture(resolvedDeps.createServer(), rest, {}, cwd);
+  }
+
   if (first === "audit") {
     return resolvedDeps.executeAudit(resolvedDeps.createServer(), rest, cwd);
   }
 
   if (first === "diff") {
     return resolvedDeps.executeDiff(rest, {}, cwd);
+  }
+
+  if (first === "prune") {
+    return resolvedDeps.executePrune(rest, cwd);
   }
 
   if (first === "verify") {

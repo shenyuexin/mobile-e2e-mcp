@@ -450,7 +450,10 @@ export function buildUiAuditNextSuggestions(
   baselineDiff?: UiAuditBaselineDiff,
 ): string[] {
   const suggestions: string[] = [];
-  if (baselineDiff?.baselineFound && baselineDiff.matchedSurface) {
+  if (baselineDiff?.skippedReason) {
+    suggestions.push(`[ui-baseline] ${baselineDiff.skippedReason}`);
+  }
+  if (baselineDiff?.baselineFound && baselineDiff.matchedSurface && !baselineDiff.skippedReason) {
     if (baselineDiff.newIssueCounts.total > 0) {
       const sampleFps = baselineDiff.newRegressions
         .slice(0, 3)

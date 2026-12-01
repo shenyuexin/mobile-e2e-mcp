@@ -39,10 +39,10 @@
 
 ### 统一单入口 CLI
 
-单包二进制入口同时提供 MCP stdio 服务与本地 CLI 工作流（`stdio`、`doctor`、`init`、`explore`、`run`、`audit`、`diff`、`verify`、`setup-agent`）：
+单包二进制入口同时提供 MCP stdio 服务与本地 CLI 工作流（`stdio`、`doctor`、`init`、`explore`、`run`、`capture`、`audit`、`diff`、`verify`、`prune`、`setup-agent`），并导出进程内 TypeScript SDK（`@shenyuexin/mobile-e2e-mcp/sdk`）：
 
 ```bash
-# 检查本地 Android/iOS 工具链与已连接设备
+# 检查本地 Android/iOS 工具链与已连接设备（支持 --fix-keyboard 调整英文输入法顺序）
 npx -y @shenyuexin/mobile-e2e-mcp@latest doctor
 
 # 自动识别 Android / iOS / RN / Expo / Flutter，并生成带 settle 等待的 smoke flow
@@ -51,23 +51,30 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest init --no-prompt --with-smoke-flow
 # 为 AI 客户端一键安装 MCP 配置与工作流指引（claude|cursor|opencode|codex）
 npx -y @shenyuexin/mobile-e2e-mcp@latest setup-agent --target claude --toolset core
 
+# 定向抓图与视觉证据包（截图、UI 树、ax-audit.json、visual-proof.md），支持自动选空闲机型与还原外观/状态栏
+npx -y @shenyuexin/mobile-e2e-mcp@latest capture --platform ios --device-family ipad --appearance dark --showcase-status-bar --lock-simulator --steps "tap:btn.open,capture:home"
+
 # 在受治理 session 内运行确定性 flow（单文件或目录批量执行）
 npx -y @shenyuexin/mobile-e2e-mcp@latest run flows/smoke.yaml --dry-run
 npx -y @shenyuexin/mobile-e2e-mcp@latest run flows/ --output artifacts/run --record-on-failure --suggest-heal
 
-# 在受治理 session 内执行 UI 体检，并用基线回归作为 PR 门禁
+# 在受治理 session 内执行 UI 体检，支持设备/外观元数据防错配与基线回归门禁
 npx -y @shenyuexin/mobile-e2e-mcp@latest audit \
   --baseline-path .e2e/ui-baseline.json --fail-on-regression
 
-# 对比两次 Explorer 运行，输出 PR Markdown 与自包含 HTML 报告
+# 对比两次 Explorer / capture / matrix 运行（或通过 `diff export` 打包多轮截图与视频产物）
 npx -y @shenyuexin/mobile-e2e-mcp@latest diff ./explore-report/base ./explore-report/head \
   --markdown diff.md --html diff.html --fail-on-regression
+npx -y @shenyuexin/mobile-e2e-mcp@latest diff export ./run1 ./run2 --out ./media-bundle --flat
 
-# 项目级一键验收套件：确定性 Flows + UI 体检 + 有界 Explorer + 统一 HTML/MD/JSON 报告
-npx -y @shenyuexin/mobile-e2e-mcp@latest verify --fail-on-regression
+# 项目级一键验收套件：确定性 Flows + UI 体检 + 有界 Explorer + 分阶段 HTTP 探针 + 统一 HTML/MD/JSON 报告
+npx -y @shenyuexin/mobile-e2e-mcp@latest verify --fail-on-regression --lock-simulator --allocate-debug-port
+
+# 安全清理历史产物目录，默认保留最近 N 次与 baseline/配置文件
+npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 --dry-run
 ```
 
-`verify` 从 `.e2e/config.yaml`（含 `verify:`、`audit:`、`explorer:` 段）或 CLI 参数编排 Maestro flows（文件或目录）、`audit_ui_surface`、有界 `explore`，以及可选的 `--probe-config` / `--target` / `--matrix-config` HTTP 遥测棘轮与多设备矩阵，输出统一的 `<output>/summary.json`、`report.md`、自包含 `report.html`，并在失败时生成结构化诊断包 `<output>/failure-packet.json`（自动串联失败录屏、Selector 修复建议与 Explorer 报告；`--dry-run` 下跳过真实录屏、Explorer 与实时 HTTP 探针）。`audit` 通过 `start_session` → `audit_ui_surface` → `end_session` 调用现有工具；设置 `--fail-on-regression` 后，一旦检测到基线回归即以非零码退出。`diff` 读取两次运行的 `summary.json`、`failure-review.json` 与可选的 `audit*.json`，配合 `--fail-on-regression` 即可作为零脚本 CI 质量门禁。
+`verify` 从 `.e2e/config.yaml`（含 `verify:`、`audit:`、`explorer:` 段）或 CLI 参数编排 Maestro flows（文件或目录）、`audit_ui_surface`、有界 `explore`，以及可选的 `--probe-config`（支持 `preflight`/`verify`/`teardown` 分阶段探针、局域网/回环代理绕过、`${debugPort}` 模板、双上界 `max_of` 相对性能棘轮与原子化 `e2e-perf-baseline/v1` 持久化、`--allocate-debug-port`、`--probe-var`、`--lock-simulator`、`--device-family`/`--slot-prefix` 空闲模拟器分配、`--clean-sandbox-path`、`--shared-artifacts`）与 `--target` / `--matrix-config` 多设备矩阵，输出含 git provenance 的统一 `<output>/summary.json`、`report.md`、自包含 `report.html`，并在失败时生成结构化诊断包 `<output>/failure-packet.json`。`capture` 自动管理模拟器外观/9:41 展示状态栏/英文键盘顺序，支持 `--lock-simulator`、`--device-family`/`--slot-prefix`、`--clean-sandbox-path`、`--shared-artifacts`，并将 `httpPost` 直连回环绕过环境变量代理。`audit` 支持 `--device-name`、`--appearance`、`--ignore-baseline-mismatch` 并用临时文件 + `rename` 原子更新基线。`diff` 自动识别 `explorer`/`visual`/`matrix` 目录，提供 `--mode`、`--only-changed`、`--diff-dir`、`--strip-dir`（三联拼接图与 Curtain Wipe/Blink/Wipe Video 交互 HTML 对比）、可选 ffmpeg 擦除视频（`--wipe-video`/`--wipe-dir`/`--wipe-duration`/`--hold-duration`）与状态栏遮罩像素对比，并提供 `diff export <runDir...> --out <dir> [--flat]` 输出规范媒体包与 `manifest.json`。`explore --redact`（含 `--redact-pattern`）可对报表中的邮箱、Token/JWT、UUID/UDID、本机路径、手机号与 IP 脱敏。`prune` 支持 `--list`（配 `--warn-over-mb` 磁盘预警）、`--freeze --version` 发布基线冻结以及跨 worktree `--shared-artifacts` 清理。`inspect_ui` 新增可选紧凑过滤参数 `compact`、`interactiveOnly`、`idPrefix`、`maxNodes`；程序化调用方可直接从 `@shenyuexin/mobile-e2e-mcp/sdk` 导入 `createMobileE2EClient`、`pollUntil`/`tapUntil`、`withSimulatorLock`、`selectUnlockedIosSimulator`、`resolveWorktreeSimulatorSlot`、`removeIosAppSandboxPath`、`withIosSimulatorUiEnvironment`、`compareImagesWithMask`、`allocateFreeLocalPort`、`evaluatePerfRatchet`/`buildPerfBaselineDocument`、`exportMediaBundle`/`generateWipeComparisonVideo`、`collectGitProvenance`、`freezeReleaseBaseline`、`redactText`。
 
 `run` 支持单个 YAML 文件或包含 YAML 的目录（按字典序执行，可配 `--fail-fast` 与 `--output <dir>` 生成 `summary.json`），并对未知选项直接以退出码 `2` 报错。`run --record-on-failure` 在 `run_flow` 前启动 `record_screen`，并在 `finally` 中停止：通过时丢弃录像，失败时保留为证据，文本输出与 `--json` 都会带上保存路径（或丢弃状态）；`--dry-run` 下跳过真实录屏。`run --suggest-heal` 在失败时组合 `explain_last_failure`、`suggest_known_remediation` 与只读 `inspect_ui`，生成结构化建议和 unified diff 片段——严格只做提案，绝不修改用户的 flow YAML。
 

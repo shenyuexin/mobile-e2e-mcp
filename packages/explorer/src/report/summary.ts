@@ -15,6 +15,7 @@ import type {
   TransitionLifecycleSummary,
 } from "../types.js";
 import type { ModuleGroup } from "./modules.js";
+import type { ExplorerRedactionSummary } from "./redaction.js";
 
 /** Compact run entry for the index.json history file. */
 export interface RunIndexEntry {
@@ -144,6 +145,8 @@ export interface RunSummary {
   stateGraph?: StateGraphSummary;
   /** Page type distribution summary. */
   pageTypeCounts?: PageTypeCounts;
+  /** Opt-in report redaction statistics when `--redact` / `config.redaction.enabled` is active. */
+  redaction?: ExplorerRedactionSummary;
 }
 
 /** Counts of pages by their detected page context type. */

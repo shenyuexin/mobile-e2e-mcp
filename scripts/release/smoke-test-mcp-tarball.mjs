@@ -16,6 +16,53 @@ if (!existsSync(binBundlePath)) {
   throw new Error(`Missing bundled CLI binary at ${binBundlePath}. Run "pnpm --filter @shenyuexin/mobile-e2e-mcp run bundle" first.`);
 }
 
+const PRIVACY_TEXT_EXTENSIONS = new Set([".js", ".cjs", ".mjs", ".d.ts", ".json", ".md", ".map"]);
+const PERSONAL_HOME_PATTERNS = [
+  /\/Users\/(?!alice|bob|dev|example|runner|user|\[REDACTED)[A-Za-z0-9._-]+\//g,
+  /\/home\/(?!alice|bob|dev|example|runner|user|ubuntu|\[REDACTED)[A-Za-z0-9._-]+\//g,
+  /[A-Za-z]:\\Users\\(?!alice|bob|dev|example|runner|user|\[REDACTED)[A-Za-z0-9._-]+\\/g,
+];
+
+function collectPrivacyScanFiles(rootDir) {
+  const files = [];
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectPrivacyScanFiles(fullPath));
+    } else if (entry.name.endsWith(".d.ts") || PRIVACY_TEXT_EXTENSIONS.has(path.extname(entry.name))) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+function assertNoTarballPrivacyLeaks(pkgRoot) {
+  const denylist = (process.env.M2E_RELEASE_PRIVACY_DENYLIST ?? "")
+    .split(",")
+    .map((term) => term.trim().toLowerCase())
+    .filter((term) => term.length > 0);
+  const violations = [];
+  for (const filePath of collectPrivacyScanFiles(pkgRoot)) {
+    const content = readFileSync(filePath, "utf-8");
+    const relPath = path.relative(pkgRoot, filePath);
+    for (const pattern of PERSONAL_HOME_PATTERNS) {
+      const matches = content.match(pattern);
+      if (matches && matches.length > 0) {
+        violations.push(`${relPath}: personal path match (${matches[0]})`);
+      }
+    }
+    if (denylist.length > 0) {
+      const lower = content.toLowerCase();
+      for (const term of denylist) {
+        if (lower.includes(term)) {
+          violations.push(`${relPath}: denylist term (${term})`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `Tarball privacy scan failed:\n${violations.join("\n")}`);
+}
+
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "m2e-tarball-smoke-"));
 const packDir = path.join(tmpRoot, "pack");
 const installDir = path.join(tmpRoot, "consumer");
@@ -52,9 +99,38 @@ try {
 
   const helpRes = runBin(["--help"]);
   assert.equal(helpRes.status, 0, `--help failed: ${helpRes.stderr}`);
-  for (const cmd of ["doctor", "init", "explore", "run", "audit", "diff", "verify", "setup-agent"]) {
+  for (const cmd of ["doctor", "init", "explore", "run", "capture", "audit", "diff", "verify", "prune", "setup-agent"]) {
     assert.match(helpRes.stdout, new RegExp(`\\b${cmd}\\b`), `--help must list ${cmd}`);
   }
+
+  const pruneHelpRes = runBin(["prune", "--help"]);
+  assert.equal(pruneHelpRes.status, 0, `prune --help failed: ${pruneHelpRes.stderr}`);
+  assert.match(pruneHelpRes.stdout, /--keep-last/);
+
+  const captureHelpRes = runBin(["capture", "--help"]);
+  assert.equal(captureHelpRes.status, 0, `capture --help failed: ${captureHelpRes.stderr}`);
+  assert.match(captureHelpRes.stdout, /--showcase-status-bar/);
+
+  const sdkEsmRes = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      "import * as m from '@shenyuexin/mobile-e2e-mcp/sdk'; for (const fn of ['createMobileE2EClient', 'resolveCommonRepoRoot', 'resolveWorktreeSimulatorSlot', 'evaluatePerfRatchet', 'exportMediaBundle']) { if (typeof m[fn] !== 'function') { console.error('Missing ESM export:', fn); process.exit(1); } }",
+    ],
+    { cwd: installDir, encoding: "utf-8" },
+  );
+  assert.equal(sdkEsmRes.status, 0, `SDK ESM import failed: ${sdkEsmRes.stderr}`);
+
+  const sdkCjsRes = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      "const m = require('@shenyuexin/mobile-e2e-mcp/sdk'); for (const fn of ['createMobileE2EClient', 'resolveCommonRepoRoot', 'resolveWorktreeSimulatorSlot', 'evaluatePerfRatchet', 'exportMediaBundle']) { if (typeof m[fn] !== 'function') { console.error('Missing CJS export:', fn); process.exit(1); } }",
+    ],
+    { cwd: installDir, encoding: "utf-8" },
+  );
+  assert.equal(sdkCjsRes.status, 0, `SDK CJS require failed: ${sdkCjsRes.stderr}`);
 
   const verifyHelpRes = runBin(["verify", "--help"]);
   assert.equal(verifyHelpRes.status, 0, `verify --help failed: ${verifyHelpRes.stderr}`);
@@ -62,6 +138,10 @@ try {
 
   const badFlagRes = runBin(["run", "--definitely-unknown-flag"]);
   assert.equal(badFlagRes.status, 2, `Unknown run flag must exit 2, got ${badFlagRes.status}`);
+
+  const installedPkgRoot = path.join(installDir, "node_modules", "@shenyuexin", "mobile-e2e-mcp");
+  assert.equal(existsSync(installedPkgRoot), true, `Installed package root missing at ${installedPkgRoot}`);
+  assertNoTarballPrivacyLeaks(installedPkgRoot);
 
   console.log(`Tarball CLI smoke passed for @shenyuexin/mobile-e2e-mcp@${pkgJson.version}`);
 } finally {

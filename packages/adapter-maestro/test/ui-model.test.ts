@@ -11,6 +11,7 @@ import {
   buildNonExecutedUiTargetResolution,
   buildScrollSwipeCoordinates,
   buildUiTargetResolution,
+  computeSafeUiTargetPoint,
   detectViewportBounds,
   diffAmbiguousCandidates,
   buildInspectUiSummary,
@@ -408,7 +409,7 @@ test("queryUiNodes uses rotated depth=1 landscape Group bounds when Application 
   const nodes = parseIosInspectNodes(JSON.stringify([
     {
       type: "Application",
-      AXLabel: "LinkNotes",
+      AXLabel: "DemoApp",
       frame: { x: 0, y: 0, width: 669, height: 951 },
       children: [
         {
@@ -1595,7 +1596,7 @@ test("detectViewportBounds prefers the primary scrollable container", () => {
 
 test("queryUiNodes uses screen/Application bounds so iPad split-view toolbar and right-pane buttons are not marked off-screen", () => {
   const nodes = [
-    { className: "Application", contentDesc: "LinkNotes", clickable: false, enabled: true, scrollable: false, depth: 0, bounds: "[0,0][1032,1376]" },
+    { className: "Application", contentDesc: "DemoApp", clickable: false, enabled: true, scrollable: false, depth: 0, bounds: "[0,0][1032,1376]" },
     { className: "ScrollArea", clickable: false, enabled: true, scrollable: true, depth: 3, bounds: "[0,128.5][310,1259.5]" },
     { resourceId: "library.createManage.entry", className: "Button", text: "Add to Library", clickable: true, enabled: true, scrollable: false, depth: 7, bounds: "[250,84][294,128]" },
     { resourceId: "reader.rightPane.button", className: "Button", text: "Explain", clickable: true, enabled: true, scrollable: false, depth: 6, bounds: "[600,300][700,344]" },
@@ -2902,4 +2903,28 @@ test("buildUiTargetResolution resolves unique exact resourceId over prefix sibli
   ]));
   const dupRes = buildUiTargetResolution(penQuery, { query: penQuery, ...queryUiNodes(dupExactNodes, penQuery) }, "full");
   assert.equal(dupRes.status, "ambiguous");
+});
+
+test("computeSafeUiTargetPoint targets leading label region on collapsed wide SwiftUI rail rows", () => {
+  const normalBtn = parseUiBounds("[100,200][180,244]")!;
+  assert.deepEqual(computeSafeUiTargetPoint(normalBtn), { x: 140, y: 222 });
+
+  const collapsedRailRow = parseUiBounds("[12,300][262,318]")!;
+  // width=250, height=18 (<24 & >100) => left + min(28, 250 * 0.2) = 12 + 28 = 40
+  assert.deepEqual(computeSafeUiTargetPoint(collapsedRailRow), { x: 40, y: 309 });
+
+  const nodes = parseIosInspectNodes(JSON.stringify([
+    {
+      type: "Application",
+      enabled: true,
+      frame: { x: 0, y: 0, width: 1032, height: 1376 },
+      children: [
+        { type: "Button", identifier: "rail.row.notes", AXLabel: "Notes", enabled: true, frame: { x: 12, y: 300, width: 250, height: 18 }, children: [] },
+      ],
+    },
+  ]));
+  const q = normalizeQueryUiSelector({ resourceId: "rail.row.notes" });
+  const res = buildUiTargetResolution(q, { query: q, ...queryUiNodes(nodes, q) }, "full");
+  assert.equal(res.status, "resolved");
+  assert.deepEqual(res.resolvedPoint, { x: 40, y: 309 });
 });

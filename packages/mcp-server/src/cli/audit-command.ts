@@ -15,9 +15,12 @@ import { loadProjectConfig } from "./project-config.js";
 export interface AuditCommandOptions {
   platform?: Platform;
   deviceId?: string;
+  deviceName?: string;
+  appearance?: "light" | "dark";
   appId?: string;
   baselinePath?: string;
   baselineMode?: UiAuditBaselineMode;
+  ignoreBaselineMismatch: boolean;
   output?: string;
   configPath?: string;
   dryRun: boolean;
@@ -36,9 +39,12 @@ Reads defaults from .e2e/config.yaml when present (including an \`audit\` sectio
 Options:
   --platform <ios|android>     Target platform
   --device-id <id>              Target device ID or simulator UDID
+  --device-name <name>          Device name recorded into baseline metadata
+  --appearance <light|dark>     Appearance recorded into baseline metadata
   --app-id <id>                 Target app bundle ID / package name
   --baseline-path <path>        UI audit baseline JSON path
   --baseline-mode <compare|update>  Baseline behavior (default: compare)
+  --ignore-baseline-mismatch    Compare even if baseline metadata mismatches current device/appearance
   --output <path>               Output path for audit artifacts
   --config <path>               Project config path (default: .e2e/config.yaml)
   --dry-run                     Validate and build the audit command without device side effects
@@ -49,6 +55,7 @@ Options:
 
 export function parseAuditArgs(argv: string[]): AuditCommandOptions {
   const options: AuditCommandOptions = {
+    ignoreBaselineMismatch: false,
     dryRun: false,
     json: false,
     failOnRegression: false,
@@ -67,6 +74,28 @@ export function parseAuditArgs(argv: string[]): AuditCommandOptions {
       options.json = true;
     } else if (arg === "--fail-on-regression") {
       options.failOnRegression = true;
+    } else if (arg === "--ignore-baseline-mismatch") {
+      options.ignoreBaselineMismatch = true;
+    } else if (arg === "--appearance") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      if (next !== "light" && next !== "dark") {
+        options.error = `Invalid --appearance "${next}". Expected "light" or "dark".`;
+        return options;
+      }
+      options.appearance = next;
+      i += 1;
+    } else if (arg === "--device-name") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.deviceName = next;
+      i += 1;
     } else if (arg === "--platform") {
       const missing = requireCliFlagValue(arg, next);
       if (missing) {
@@ -170,6 +199,9 @@ function formatAuditReport(result: ToolResult<AuditUiSurfaceData>, regressionDet
       `  new regressions: ${diff.newRegressions?.length ?? 0}`,
       `  new issues:      ${diff.newIssueCounts?.total ?? 0}`,
     );
+    if (diff.skippedReason) {
+      lines.push(`  skipped:   ${diff.skippedReason}`);
+    }
   }
   lines.push(`  regression gate: ${regressionDetected ? "FAILED" : "passed"}`);
   for (const suggestion of result.nextSuggestions ?? []) {
@@ -230,6 +262,15 @@ export async function executeAudit(
   }
 
   const sessionId = startResult.data.sessionId;
+  const baselineMetadata =
+    options.deviceName || options.appearance || deviceId
+      ? {
+          ...(options.deviceName ? { deviceName: options.deviceName } : {}),
+          ...(options.appearance ? { appearance: options.appearance } : {}),
+          ...(deviceId ? { deviceId } : {}),
+        }
+      : undefined;
+
   const auditInput: AuditUiSurfaceInput = {
     sessionId,
     platform,
@@ -239,6 +280,8 @@ export async function executeAudit(
     ...(baselinePath
       ? { baselinePath, baselineMode: baselineMode ?? "compare" }
       : {}),
+    ...(baselineMetadata ? { baselineMetadata } : {}),
+    ...(options.ignoreBaselineMismatch ? { ignoreBaselineMetadataMismatch: true } : {}),
     dryRun: options.dryRun,
   };
 

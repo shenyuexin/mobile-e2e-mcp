@@ -2,6 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import path, { resolve } from "node:path";
 import {
+  removeIosAppSandboxPath,
+  selectUnlockedIosSimulator,
+  withSimulatorLock,
+  type IosSimulatorDeviceFamily,
+} from "@mobile-e2e-mcp/adapter-maestro";
+import {
   TOOL_NAMES,
   type AuditUiSurfaceData,
   type AuditUiSurfaceInput,
@@ -16,6 +22,7 @@ import type { MobileE2EMcpServer } from "../server.js";
 import { hasUiAuditRegression } from "./audit-command.js";
 import { requireCliFlagValue } from "./cli-args.js";
 import { loadProjectConfig } from "./project-config.js";
+import { collectGitProvenance, resolveArtifactBaseDir, type GitProvenance } from "./provenance.js";
 import { discoverFlowFiles, executeSingleFlow } from "./run-command.js";
 import {
   buildVerifyFailurePacket,
@@ -33,6 +40,7 @@ import {
   type VerifyMatrixTargetSummary,
 } from "./verify-matrix.js";
 import {
+  allocateFreeLocalPort,
   executeVerifyProbes,
   loadProbeConfig,
   type FetchProbeFn,
@@ -44,6 +52,9 @@ export interface VerifyCommandOptions {
   configPath?: string;
   platform?: Platform;
   deviceId?: string;
+  deviceFamily?: IosSimulatorDeviceFamily;
+  slotPrefix?: string;
+  cleanSandboxPaths: string[];
   appId?: string;
   runnerProfile?: RunnerProfile;
   policyProfile?: string;
@@ -56,6 +67,10 @@ export interface VerifyCommandOptions {
   baselineMode?: UiAuditBaselineMode;
   probeConfig?: string;
   updateProbeBaseline?: boolean;
+  probeVars: Record<string, string>;
+  allocateDebugPort: boolean;
+  lockSimulator: boolean;
+  sharedArtifacts: boolean;
   targets: VerifyMatrixTargetSpec[];
   matrixConfig?: string;
   recordOnFailure?: boolean;
@@ -72,6 +87,10 @@ export interface VerifyCommandOptions {
 export interface VerifyCommandDependencies {
   runExplore: (server: InvokableServer, input: RunnerInput) => Promise<ExplorerResult>;
   fetchProbe?: FetchProbeFn;
+  withSimulatorLock?: typeof withSimulatorLock;
+  allocateFreeLocalPort?: typeof allocateFreeLocalPort;
+  selectUnlockedIosSimulator?: typeof selectUnlockedIosSimulator;
+  removeIosAppSandboxPath?: typeof removeIosAppSandboxPath;
 }
 
 const VALID_RUNNER_PROFILES: readonly RunnerProfile[] = [
@@ -96,6 +115,9 @@ Options:
   --config <path>               Project config path (default: .e2e/config.yaml)
   --platform <ios|android>      Target platform override
   --device-id <id>              Target device or simulator UDID
+  --device-family <family>      Auto-select idle iOS simulator (ipad|ipad-mini|iphone|duo|any)
+  --slot-prefix <prefix>        Worktree simulator slot prefix (e.g. App-UT-)
+  --clean-sandbox-path <path>   Remove relative path in iOS app data container before run (repeatable)
   --app-id <id>                 Target app bundle ID / package name
   --runner-profile <profile>    phase1 | native_android | native_ios | flutter_android
   --policy-profile <profile>    Policy profile override
@@ -107,6 +129,10 @@ Options:
   --baseline-mode <compare|update>  UI audit baseline mode override
   --probe-config <path>         Custom HTTP telemetry probe & ratchet JSON path
   --update-probe-baseline       Write/refresh probe baseline when all probes pass
+  --probe-var <KEY=VALUE>       Template variable passed to probe URL/headers/body (repeatable)
+  --allocate-debug-port         Allocate an ephemeral local port and inject DEBUG_HTTP_PORT / \${debugPort}
+  --lock-simulator              Acquire exclusive iOS simulator lock for target execution
+  --shared-artifacts            Store relative outputs in main git common root across worktrees
   --target <label:plat[:udid]>  Multi-device matrix target override (repeatable)
   --matrix-config <path>        Multi-device matrix JSON config path
   --record-on-failure           Record failure-only video per flow (default from config)
@@ -124,6 +150,11 @@ Options:
 export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
   const options: VerifyCommandOptions = {
     flows: [],
+    cleanSandboxPaths: [],
+    probeVars: {},
+    allocateDebugPort: false,
+    lockSimulator: false,
+    sharedArtifacts: false,
     targets: [],
     failFast: false,
     failOnRegression: false,
@@ -189,6 +220,34 @@ export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
         return options;
       }
       options.deviceId = next;
+      i += 1;
+    } else if (arg === "--device-family") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      if (next !== "ipad" && next !== "ipad-mini" && next !== "iphone" && next !== "duo" && next !== "any") {
+        options.error = `Invalid --device-family "${next}". Expected ipad, ipad-mini, iphone, duo, or any.`;
+        return options;
+      }
+      options.deviceFamily = next;
+      i += 1;
+    } else if (arg === "--slot-prefix") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.slotPrefix = next;
+      i += 1;
+    } else if (arg === "--clean-sandbox-path") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.cleanSandboxPaths.push(next!);
       i += 1;
     } else if (arg === "--app-id") {
       const missing = requireCliFlagValue(arg, next);
@@ -269,6 +328,25 @@ export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
       i += 1;
     } else if (arg === "--update-probe-baseline") {
       options.updateProbeBaseline = true;
+    } else if (arg === "--allocate-debug-port") {
+      options.allocateDebugPort = true;
+    } else if (arg === "--lock-simulator") {
+      options.lockSimulator = true;
+    } else if (arg === "--shared-artifacts") {
+      options.sharedArtifacts = true;
+    } else if (arg === "--probe-var") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      const eqIdx = next!.indexOf("=");
+      if (eqIdx <= 0) {
+        options.error = `Invalid --probe-var "${next}". Expected KEY=VALUE.`;
+        return options;
+      }
+      options.probeVars[next!.slice(0, eqIdx)] = next!.slice(eqIdx + 1);
+      i += 1;
     } else if (arg === "--target") {
       const missing = requireCliFlagValue(arg, next);
       if (missing) {
@@ -333,6 +411,28 @@ function toRelOrPosix(baseDir: string, targetPath: string): string {
   return path.relative(baseDir, targetPath).split(path.sep).join("/");
 }
 
+function mergeVerifyProbeSummaries(
+  parts: VerifyProbesSummary[],
+  baselinePath?: string,
+): VerifyProbesSummary {
+  const entries = parts.flatMap((part) => part.entries);
+  const total = entries.length;
+  const passed = entries.filter((e) => e.status === "passed").length;
+  const failed = entries.filter((e) => e.status === "failed").length;
+  const allDryRun = total > 0 && entries.every((e) => e.status === "skipped_dry_run");
+  const baselineUpdated = parts.some((part) => part.baselineUpdated === true);
+  return {
+    enabled: true,
+    status: allDryRun ? "skipped_dry_run" : failed === 0 ? "passed" : "failed",
+    total,
+    passed,
+    failed,
+    ...(baselinePath ? { baselinePath } : {}),
+    ...(baselineUpdated ? { baselineUpdated } : {}),
+    entries,
+  };
+}
+
 async function executeSingleTargetVerify(params: {
   server: MobileE2EMcpServer;
   cwd: string;
@@ -357,6 +457,11 @@ async function executeSingleTargetVerify(params: {
   baselineMode?: UiAuditBaselineMode;
   probeConfig?: VerifyProbeConfigFile;
   updateProbeBaseline?: boolean;
+  probeVars?: Record<string, string>;
+  allocateDebugPort?: boolean;
+  lockSimulator?: boolean;
+  cleanSandboxPaths?: string[];
+  provenance?: GitProvenance;
   recordOnFailure: boolean;
   suggestHeal: boolean;
   failFast: boolean;
@@ -392,7 +497,51 @@ async function executeSingleTargetVerify(params: {
     deps,
   } = params;
 
+  const runTargetBody = async (): Promise<VerifySuiteSummary> => {
   mkdirSync(outputDirAbs, { recursive: true });
+
+  if (platform === "ios" && deviceId && appId && !dryRun && (params.cleanSandboxPaths?.length ?? 0) > 0) {
+    const removeFn = deps.removeIosAppSandboxPath ?? removeIosAppSandboxPath;
+    for (const relativePath of params.cleanSandboxPaths ?? []) {
+      await removeFn({ udid: deviceId, bundleId: appId, relativePath, repoRoot: cwd });
+    }
+  }
+
+  let allocatedPort: number | undefined;
+  if (params.allocateDebugPort && !dryRun) {
+    allocatedPort = await (deps.allocateFreeLocalPort ?? allocateFreeLocalPort)();
+  }
+  const effectiveLaunchEnv =
+    allocatedPort !== undefined
+      ? { ...(params.launchEnv ?? {}), DEBUG_HTTP_PORT: String(allocatedPort) }
+      : params.launchEnv;
+  const effectiveProbeVars: Record<string, string> = {
+    ...(params.probeVars ?? {}),
+    ...(allocatedPort !== undefined
+      ? { debugPort: String(allocatedPort), DEBUG_PORT: String(allocatedPort) }
+      : {}),
+    ...(deviceId ? { deviceId } : {}),
+  };
+
+  const hasPreflightProbes = Boolean(probeConfig?.probes.some((p) => p.phase === "preflight"));
+  const hasTeardownProbes = Boolean(probeConfig?.probes.some((p) => p.phase === "teardown"));
+  const usesPhasedProbes = hasPreflightProbes || hasTeardownProbes;
+  const probeStageSummaries: VerifyProbesSummary[] = [];
+
+  if (probeConfig && hasPreflightProbes) {
+    probeStageSummaries.push(
+      await executeVerifyProbes({
+        config: probeConfig,
+        cwd,
+        outputDirAbs,
+        dryRun,
+        updateBaseline: false,
+        fetchProbe: deps.fetchProbe,
+        phase: "preflight",
+        variables: effectiveProbeVars,
+      }),
+    );
+  }
 
   // Stage 1: Flows
   const flowEntries: VerifyFlowEntry[] = [];
@@ -533,7 +682,7 @@ async function executeSingleTargetVerify(params: {
         mode: params.exploreMode ?? "smoke",
         maxDepth: params.exploreMaxDepth,
         timeoutMs: params.exploreTimeoutMs,
-        launchEnv: params.launchEnv,
+        launchEnv: effectiveLaunchEnv,
         reportDir: exploreReportDir,
         runId,
         skipInterview: true,
@@ -561,14 +710,50 @@ async function executeSingleTargetVerify(params: {
   // Stage 4: Custom HTTP Telemetry Probes & Performance Ratchets
   let probesSummary: VerifyProbesSummary | undefined;
   if (probeConfig) {
-    probesSummary = await executeVerifyProbes({
-      config: probeConfig,
-      cwd,
-      outputDirAbs,
-      dryRun,
-      updateBaseline: updateProbeBaseline,
-      fetchProbe: deps.fetchProbe,
-    });
+    if (!usesPhasedProbes) {
+      probesSummary = await executeVerifyProbes({
+        config: probeConfig,
+        cwd,
+        outputDirAbs,
+        dryRun,
+        updateBaseline: updateProbeBaseline,
+        fetchProbe: deps.fetchProbe,
+        variables: effectiveProbeVars,
+      });
+    } else {
+      const hasVerifyProbes = probeConfig.probes.some(
+        (p) => !p.phase || p.phase === "verify" || p.phase === "all",
+      );
+      if (hasVerifyProbes) {
+        probeStageSummaries.push(
+          await executeVerifyProbes({
+            config: probeConfig,
+            cwd,
+            outputDirAbs,
+            dryRun,
+            updateBaseline: updateProbeBaseline,
+            fetchProbe: deps.fetchProbe,
+            phase: "verify",
+            variables: effectiveProbeVars,
+          }),
+        );
+      }
+      if (hasTeardownProbes) {
+        probeStageSummaries.push(
+          await executeVerifyProbes({
+            config: probeConfig,
+            cwd,
+            outputDirAbs,
+            dryRun,
+            updateBaseline: false,
+            fetchProbe: deps.fetchProbe,
+            phase: "teardown",
+            variables: effectiveProbeVars,
+          }),
+        );
+      }
+      probesSummary = mergeVerifyProbeSummaries(probeStageSummaries, probeConfig.baselinePath);
+    }
   }
 
   const completedAtMs = Date.now();
@@ -607,6 +792,7 @@ async function executeSingleTargetVerify(params: {
     completedAt: new Date(completedAtMs).toISOString(),
     durationMs: completedAtMs - startedAtMs,
     outputDir: outputDirAbs,
+    ...(params.provenance ? { provenance: params.provenance } : {}),
     flows: {
       enabled: expandedFlows.length > 0,
       total: flowEntries.length,
@@ -636,6 +822,15 @@ async function executeSingleTargetVerify(params: {
   writeFileSync(reportHtmlPath, formatVerifyHtml(summary), "utf-8");
 
   return summary;
+  };
+
+  if (platform === "ios" && deviceId && params.lockSimulator === true && !dryRun) {
+    return (deps.withSimulatorLock ?? withSimulatorLock)(deviceId, runTargetBody, {
+      reason: `verify:${runId}`,
+      repoRoot: cwd,
+    });
+  }
+  return runTargetBody();
 }
 
 export async function executeVerify(
@@ -664,7 +859,7 @@ export async function executeVerify(
 
   const verifyCfg = projectConfig?.verify;
   const platform: Platform = options.platform ?? projectConfig?.platform ?? "android";
-  const deviceId = options.deviceId ?? projectConfig?.deviceId;
+  let deviceId = options.deviceId ?? projectConfig?.deviceId;
   const appId = options.appId ?? projectConfig?.appId;
   const runnerProfile = options.runnerProfile ?? projectConfig?.runnerProfile;
   const policyProfile = options.policyProfile ?? projectConfig?.policyProfile;
@@ -746,10 +941,38 @@ export async function executeVerify(
 
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();
+  const provenance = collectGitProvenance(cwd);
   const runId = defaultVerifyRunId();
   const outputRelOrRaw = options.output ?? verifyCfg?.output ?? path.join("output", "e2e-verify", runId);
-  const outputDirAbs = resolve(cwd, outputRelOrRaw);
+  const outputBaseDir = resolveArtifactBaseDir(cwd, options.sharedArtifacts);
+  const outputDirAbs = path.isAbsolute(outputRelOrRaw)
+    ? outputRelOrRaw
+    : resolve(outputBaseDir, outputRelOrRaw);
   const resolvedDeps: VerifyCommandDependencies = { ...defaultDeps, ...deps };
+
+  if (
+    matrixTargets.length === 0 &&
+    platform === "ios" &&
+    !deviceId &&
+    !options.dryRun &&
+    (options.deviceFamily || options.slotPrefix)
+  ) {
+    const devRes = await server.invoke(TOOL_NAMES.listDevices, { includeUnavailable: false });
+    const iosDevices = devRes.status === "success" ? (devRes.data?.ios ?? []) : [];
+    const pick = await (resolvedDeps.selectUnlockedIosSimulator ?? selectUnlockedIosSimulator)(iosDevices, {
+      deviceFamily: options.deviceFamily,
+      worktreeSlotPrefix: options.slotPrefix,
+      installedBundleId: appId,
+      repoRoot: cwd,
+    });
+    if (!pick.selected) {
+      console.error(
+        `No unlocked iOS simulator matched selection criteria (family=${options.deviceFamily ?? "any"}, skippedLocked=${pick.skippedLockedCount}).`,
+      );
+      return 1;
+    }
+    deviceId = pick.selected.id;
+  }
 
   let summary: VerifySuiteSummary;
   if (matrixTargets.length === 0) {
@@ -777,6 +1000,11 @@ export async function executeVerify(
       baselineMode: options.baselineMode ?? projectConfig?.audit?.baselineMode,
       probeConfig: defaultProbeConfig,
       updateProbeBaseline: options.updateProbeBaseline,
+      probeVars: options.probeVars,
+      allocateDebugPort: options.allocateDebugPort,
+      lockSimulator: options.lockSimulator,
+      cleanSandboxPaths: options.cleanSandboxPaths,
+      provenance,
       recordOnFailure,
       suggestHeal,
       failFast,
@@ -815,6 +1043,11 @@ export async function executeVerify(
         baselineMode: options.baselineMode ?? projectConfig?.audit?.baselineMode,
         probeConfig: probeConfigByTarget.get(target.label),
         updateProbeBaseline: options.updateProbeBaseline,
+        probeVars: options.probeVars,
+        allocateDebugPort: options.allocateDebugPort,
+        lockSimulator: options.lockSimulator,
+        cleanSandboxPaths: options.cleanSandboxPaths,
+        provenance,
         recordOnFailure,
         suggestHeal,
         failFast,
@@ -869,6 +1102,7 @@ export async function executeVerify(
       completedAt: new Date(completedAtMs).toISOString(),
       durationMs: completedAtMs - startedAtMs,
       outputDir: outputDirAbs,
+      provenance,
       flows: {
         enabled: expandedFlows.length > 0,
         total: totalFlows,

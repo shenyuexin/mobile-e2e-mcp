@@ -1,11 +1,20 @@
+import {
+  ensureIosSimulatorEnglishKeyboardFirst,
+  type IosSimulatorKeyboardReorderResult,
+} from "@mobile-e2e-mcp/adapter-maestro";
 import { TOOL_NAMES, type DoctorData, type DoctorInput, type ToolResult } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 
 export interface DoctorCommandOptions {
   json: boolean;
   includeUnavailable: boolean;
+  fixKeyboard: boolean;
   help: boolean;
   error?: string;
+}
+
+export interface DoctorCommandDependencies {
+  fixIosKeyboard?: (repoRoot: string, deviceId: string) => Promise<IosSimulatorKeyboardReorderResult>;
 }
 
 /** Minimum AXe version required for perform_gesture and `axe serve`. */
@@ -48,6 +57,7 @@ Check local Android/iOS toolchains, booted devices, and host readiness.
 Options:
   --json                 Print raw structured JSON result
   --include-unavailable  Include unavailable / offline devices in output
+  --fix-keyboard         Reorder booted iOS simulator AppleKeyboards so en_* sits first
   --help, -h             Show this help message`);
 }
 
@@ -55,6 +65,7 @@ export function parseDoctorArgs(argv: string[]): DoctorCommandOptions {
   const options: DoctorCommandOptions = {
     json: false,
     includeUnavailable: false,
+    fixKeyboard: false,
     help: false,
   };
   for (const arg of argv) {
@@ -62,6 +73,8 @@ export function parseDoctorArgs(argv: string[]): DoctorCommandOptions {
       options.json = true;
     } else if (arg === "--include-unavailable") {
       options.includeUnavailable = true;
+    } else if (arg === "--fix-keyboard") {
+      options.fixKeyboard = true;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -135,6 +148,7 @@ export function formatDoctorReport(result: ToolResult<DoctorData>): string {
 export async function executeDoctor(
   server: MobileE2EMcpServer,
   argv: string[],
+  deps: DoctorCommandDependencies = {},
 ): Promise<number> {
   const options = parseDoctorArgs(argv);
   if (options.help) {
@@ -146,19 +160,53 @@ export async function executeDoctor(
     return 2;
   }
 
-  const result = await server.invoke(TOOL_NAMES.doctor, {
+  let result = await server.invoke(TOOL_NAMES.doctor, {
     includeUnavailable: options.includeUnavailable,
   } satisfies DoctorInput);
+
+  let keyboardFixes: IosSimulatorKeyboardReorderResult[] | undefined;
+  if (options.fixKeyboard) {
+    const fixFn = deps.fixIosKeyboard ?? ensureIosSimulatorEnglishKeyboardFirst;
+    const bootedSims = (result.data.devices?.ios ?? []).filter(
+      (device) => device.available && device.state?.toLowerCase() === "booted",
+    );
+    keyboardFixes = [];
+    for (const sim of bootedSims) {
+      keyboardFixes.push(await fixFn(process.cwd(), sim.id));
+    }
+    if (keyboardFixes.some((item) => item.changed)) {
+      result = await server.invoke(TOOL_NAMES.doctor, {
+        includeUnavailable: options.includeUnavailable,
+      } satisfies DoctorInput);
+    }
+  }
 
   if (options.json) {
     const versionWarnings = buildVersionWarnings(result);
     console.log(JSON.stringify(
-      versionWarnings.length > 0 ? { ...result, versionWarnings } : result,
+      {
+        ...result,
+        ...(versionWarnings.length > 0 ? { versionWarnings } : {}),
+        ...(keyboardFixes ? { keyboardFixes } : {}),
+      },
       null,
       2,
     ));
   } else {
     console.log(formatDoctorReport(result));
+    if (keyboardFixes && keyboardFixes.length > 0) {
+      console.log("");
+      console.log("Keyboard fixes applied:");
+      for (const fix of keyboardFixes) {
+        if (fix.error) {
+          console.log(`  - [ERR] ${fix.deviceId}: ${fix.error}`);
+        } else if (fix.changed) {
+          console.log(`  - [FIXED] ${fix.deviceId}: promoted ${fix.keyboards[0]} (was ${fix.previousPrimary ?? "unknown"})`);
+        } else {
+          console.log(`  - [OK] ${fix.deviceId}: ${fix.keyboards[0] ?? "unchanged"}`);
+        }
+      }
+    }
   }
 
   return result.status === "failed" ? 1 : 0;

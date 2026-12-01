@@ -19,7 +19,7 @@ test("server supports external workspace via M2E_WORK_DIR and iOS launchEnv dry-
       sessionId,
       platform: "ios",
       deviceId: "FB1859DD-41E1-4DAC-8031-6E831DC5CB04",
-      appId: "com.timeone.linknotes",
+      appId: "com.example.demo",
       profile: "native_ios",
       policyProfile: "interactive",
     });
@@ -31,10 +31,10 @@ test("server supports external workspace via M2E_WORK_DIR and iOS launchEnv dry-
       sessionId,
       platform: "ios",
       deviceId: "FB1859DD-41E1-4DAC-8031-6E831DC5CB04",
-      appId: "com.timeone.linknotes",
+      appId: "com.example.demo",
       launchEnv: {
-        LINKNOTES_UI_TESTING: "1",
-        LINKNOTES_TEST_SESSION_TOKEN: "secret-tok",
+        DEMO_UI_TESTING: "1",
+        DEMO_TEST_SESSION_TOKEN: "secret-tok",
       },
       launchArgs: ["-UITestMode"],
       dryRun: true,
@@ -43,11 +43,11 @@ test("server supports external workspace via M2E_WORK_DIR and iOS launchEnv dry-
     assert.equal(launchResult.status, "success");
     assert.equal(launchResult.data.runnerProfile, "native_ios");
     assert.equal(launchResult.data.launchCommand.includes("--terminate-running-process"), true);
-    assert.equal(launchResult.data.launchCommand.includes("com.timeone.linknotes"), true);
+    assert.equal(launchResult.data.launchCommand.includes("com.example.demo"), true);
     assert.equal(launchResult.data.launchCommand.includes("-UITestMode"), true);
     assert.deepEqual(launchResult.data.launchEnvKeys, [
-      "LINKNOTES_TEST_SESSION_TOKEN",
-      "LINKNOTES_UI_TESTING",
+      "DEMO_TEST_SESSION_TOKEN",
+      "DEMO_UI_TESTING",
     ]);
     assert.equal(JSON.stringify(launchResult).includes("secret-tok"), false);
 
@@ -55,7 +55,7 @@ test("server supports external workspace via M2E_WORK_DIR and iOS launchEnv dry-
       sessionId,
       platform: "ios",
       deviceId: "FB1859DD-41E1-4DAC-8031-6E831DC5CB04",
-      appId: "com.timeone.linknotes",
+      appId: "com.example.demo",
       launchEnv: {
         "BAD-KEY": "1",
       },

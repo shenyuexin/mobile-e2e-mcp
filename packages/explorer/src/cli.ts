@@ -34,6 +34,8 @@ export interface ExploreFlags {
   deviceId?: string;
   launchEnv?: Record<string, string>;
   exportFlows?: string;
+  redact?: boolean;
+  redactPatterns?: string[];
   error?: string;
 }
 
@@ -58,6 +60,8 @@ Options:
   --run-id <id>             Explicit single-segment run ID subdirectory under --output
   --compare <runId>         Run ID to compare against
   --export-flows <dir>      Export deterministic Maestro smoke flows for reachable paths
+  --redact                  Redact PII, tokens, UUIDs/UDIDs, and local paths in generated reports
+  --redact-pattern <regex>  Additional regex pattern to redact as [REDACTED:CUSTOM] (repeatable)
   --json                    Print structured JSON result summary
   --help, -h                Show this help message
 
@@ -197,6 +201,24 @@ export function parseExploreFlags(argv: string[]): ExploreFlags {
       }
       flags.exportFlows = next;
       i++;
+    } else if (arg === "--redact") {
+      flags.redact = true;
+    } else if (arg === "--redact-pattern") {
+      const missing = requireFlagValue(arg, next, true);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      try {
+        // Validate regex eagerly so malformed patterns fail fast with exit code 2.
+        void new RegExp(next!, "g");
+      } catch (err) {
+        flags.error = `Error: Invalid --redact-pattern "${next}": ${err instanceof Error ? err.message : String(err)}`;
+        return flags;
+      }
+      flags.redactPatterns = [...(flags.redactPatterns ?? []), next!];
+      flags.redact = true;
+      i++;
     } else if (arg === "--device-id") {
       const missing = requireFlagValue(arg, next);
       if (missing) {
@@ -262,6 +284,12 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
   if (flags.output) overrides.reportDir = flags.output;
   if (flags.compare !== undefined) overrides.compareWith = flags.compare;
   if (flags.deviceId) overrides.deviceId = flags.deviceId;
+  if (flags.redact) {
+    overrides.redaction = {
+      enabled: true,
+      ...(flags.redactPatterns && flags.redactPatterns.length > 0 ? { patterns: flags.redactPatterns } : {}),
+    };
+  }
 
   // Try to load saved config
   const savedConfig = loadConfig(flags.configPath);
@@ -303,6 +331,7 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
     skipInterview: flags.noPrompt,
     exportFlows: flags.exportFlows,
     runId: flags.runId,
+    ...(overrides.redaction ? { redaction: overrides.redaction } : {}),
     quiet: flags.json,
   });
 

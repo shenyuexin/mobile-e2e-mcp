@@ -1,6 +1,8 @@
 import type {
+	InspectUiCompactNode,
 	InspectUiData,
 	InspectUiInput,
+	InspectUiNode,
 	InspectUiSummary,
 	ToolResult,
 } from "@mobile-e2e-mcp/contracts";
@@ -22,7 +24,10 @@ import {
 	toRelativePath,
 } from "./runtime-shared.js";
 import {
+	filterCompactInspectNodes,
+	parseAndroidUiHierarchyNodes,
 	parseInspectUiSummary,
+	parseIosInspectNodes,
 	parseIosInspectSummary,
 } from "./ui-model.js";
 import {
@@ -108,6 +113,17 @@ export async function inspectUiWithMaestroTool(
 	);
 	const deviceId =
 		input.deviceId ?? selection.deviceId ?? buildDefaultDeviceId(platform);
+	const compactRequested = Boolean(
+		input.compact ||
+			input.interactiveOnly ||
+			(input.idPrefix && input.idPrefix.trim().length > 0) ||
+			input.maxNodes !== undefined,
+	);
+	const compactFilterOptions = {
+		interactiveOnly: input.interactiveOnly,
+		idPrefix: input.idPrefix,
+		maxNodes: input.maxNodes,
+	};
 	const relativeOutputPath = buildPlatformUiDumpOutputPath({
 		sessionId: input.sessionId,
 		runnerProfile,
@@ -189,6 +205,13 @@ export async function inspectUiWithMaestroTool(
 			};
 		}
 
+		const parsedIosNodes: InspectUiNode[] | undefined =
+			snapshot.execution.exitCode === 0 && compactRequested
+				? parseIosInspectNodes(snapshot.execution.stdout)
+				: undefined;
+		const compactNodes: InspectUiCompactNode[] | undefined = parsedIosNodes
+			? filterCompactInspectNodes(parsedIosNodes, compactFilterOptions)
+			: undefined;
 		const summary =
 			snapshot.execution.exitCode === 0
 				? summarizeIos(snapshot.execution.stdout)
@@ -239,11 +262,18 @@ export async function inspectUiWithMaestroTool(
 				platformSupportNote:
 					"iOS inspect_ui can capture hierarchy artifacts, but downstream query/action tooling is still partial compared with Android.",
 				content:
-					snapshot.execution.exitCode === 0
+					snapshot.execution.exitCode === 0 && !input.compact
 						? snapshot.execution.stdout
 						: undefined,
 				pageContext: detectedPageContext?.pageContext,
 				summary,
+				...(compactNodes
+					? {
+							compactNodes,
+							totalNodeCount: parsedIosNodes?.length ?? compactNodes.length,
+							returnedNodeCount: compactNodes.length,
+						}
+					: {}),
 			},
 			nextSuggestions:
 				snapshot.execution.exitCode === 0
@@ -325,6 +355,13 @@ export async function inspectUiWithMaestroTool(
 		};
 	}
 
+	const parsedAndroidNodes: InspectUiNode[] | undefined =
+		snapshot.readExecution.exitCode === 0 && compactRequested
+			? parseAndroidUiHierarchyNodes(snapshot.readExecution.stdout)
+			: undefined;
+	const compactNodes: InspectUiCompactNode[] | undefined = parsedAndroidNodes
+		? filterCompactInspectNodes(parsedAndroidNodes, compactFilterOptions)
+		: undefined;
 	const summary =
 		snapshot.readExecution.exitCode === 0
 			? summarizeAndroid(snapshot.readExecution.stdout)
@@ -376,11 +413,18 @@ export async function inspectUiWithMaestroTool(
 						]
 					: undefined,
 			content:
-				snapshot.readExecution.exitCode === 0
+				snapshot.readExecution.exitCode === 0 && !input.compact
 					? snapshot.readExecution.stdout
 					: undefined,
 			pageContext: detectedPageContext?.pageContext,
 			summary,
+			...(compactNodes
+				? {
+						compactNodes,
+						totalNodeCount: parsedAndroidNodes?.length ?? compactNodes.length,
+						returnedNodeCount: compactNodes.length,
+					}
+				: {}),
 		},
 		nextSuggestions:
 			snapshot.readExecution.exitCode === 0

@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -7,6 +8,7 @@ import type { InspectUiNode } from "@mobile-e2e-mcp/contracts";
 import {
   buildUiAuditBaselineSurface,
   diffUiAuditAgainstBaseline,
+  evaluateUiAuditBaselineCompatibility,
   mergeUiAuditBaselineFile,
   normalizeDynamicTokens,
   parseUiAuditBaselineFile,
@@ -333,4 +335,92 @@ test("auditUiNodes exempts zero-size UIKit scrollbar sliders labeled '0 pages' w
 
   assert.equal(report.zeroSize.length, 1);
   assert.equal(report.zeroSize[0]?.resourceId, "volume.slider");
+});
+
+test("ui audit baseline metadata gating skips mismatched device/appearance diffs and writes atomically", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "m2e-audit-meta-"));
+  const baselinePath = path.join(tmpDir, "ui-baseline.json");
+  try {
+    const baseNodes: InspectUiNode[] = [
+      { className: "Application", clickable: false, enabled: true, scrollable: false, depth: 0, bounds: "[0,0][390,844]" },
+      { className: "Button", contentDesc: "Close", clickable: true, enabled: true, scrollable: false, depth: 1, bounds: "[20,40][50,70]" },
+    ];
+    const headNodes: InspectUiNode[] = [
+      { className: "Application", clickable: false, enabled: true, scrollable: false, depth: 0, bounds: "[0,0][390,844]" },
+      { className: "Button", contentDesc: "Close", clickable: true, enabled: true, scrollable: false, depth: 1, bounds: "[20,40][50,70]" },
+      { className: "Button", contentDesc: "Extra", clickable: true, enabled: true, scrollable: false, depth: 1, bounds: "[60,40][80,60]" },
+    ];
+
+    const updated = await auditUiSurfaceWithMaestroTool({
+      sessionId: "audit-meta-1",
+      platform: "ios",
+      surfaceName: "library",
+      screenWidth: 390,
+      screenHeight: 844,
+      nodes: baseNodes,
+      baselinePath,
+      baselineMode: "update",
+      baselineMetadata: {
+        deviceName: "iPhone 16 Pro",
+        appearance: "light",
+        iosVersion: "18.2",
+        appBuild: "100",
+      },
+    });
+    assert.equal(updated.status, "success");
+    assert.equal(updated.data.baselineDiff?.baselineUpdated, true);
+
+    const files = await readdir(tmpDir);
+    assert.equal(files.some((name) => name.includes(".tmp.")), false, "atomic rename should leave no temp files");
+    assert.equal(existsSync(baselinePath), true);
+
+    const rawParsed = parseUiAuditBaselineFile(await readFile(baselinePath, "utf8"));
+    assert.equal(rawParsed?.surfaces.library?.metadata?.deviceName, "iPhone 16 Pro");
+    assert.equal(rawParsed?.surfaces.library?.metadata?.appearance, "light");
+
+    const skipped = await auditUiSurfaceWithMaestroTool({
+      sessionId: "audit-meta-2",
+      platform: "ios",
+      surfaceName: "library",
+      screenWidth: 390,
+      screenHeight: 844,
+      nodes: headNodes,
+      baselinePath,
+      baselineMode: "compare",
+      baselineMetadata: {
+        deviceName: "iPhone SE (3rd generation)",
+        appearance: "dark",
+        iosVersion: "18.2",
+        appBuild: "100",
+      },
+    });
+    assert.equal(skipped.status, "success");
+    assert.match(skipped.data.baselineDiff?.skippedReason ?? "", /deviceName.*appearance/);
+    assert.equal(skipped.data.baselineDiff?.newIssueCounts.total, 0);
+    assert.equal(skipped.data.baselineDiff?.newRegressions.length, 0);
+    assert.ok(skipped.nextSuggestions.some((item) => item.includes("Baseline metadata mismatch")));
+
+    const forced = await auditUiSurfaceWithMaestroTool({
+      sessionId: "audit-meta-3",
+      platform: "ios",
+      surfaceName: "library",
+      screenWidth: 390,
+      screenHeight: 844,
+      nodes: headNodes,
+      baselinePath,
+      baselineMode: "compare",
+      ignoreBaselineMetadataMismatch: true,
+      baselineMetadata: {
+        deviceName: "iPhone SE (3rd generation)",
+        appearance: "dark",
+      },
+    });
+    assert.equal(forced.data.baselineDiff?.skippedReason, undefined);
+    assert.ok((forced.data.baselineDiff?.newIssueCounts.total ?? 0) > 0);
+
+    const compatLegacy = evaluateUiAuditBaselineCompatibility(undefined, { deviceName: "iPhone 16 Pro" });
+    assert.equal(compatLegacy.compatible, true);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });

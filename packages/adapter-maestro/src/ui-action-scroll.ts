@@ -40,6 +40,7 @@ import {
   isIosUiSnapshotFailure,
   runUiScrollResolveLoop,
 } from "./ui-runtime.js";
+import { executeWithAxeInputStoppedRetry } from "./ios-axe-input.js";
 import { resolveUiRuntimePlatformHooks } from "./ui-runtime-platform.js";
 import { buildFailureReason, toRelativePath } from "./runtime-shared.js";
 import {
@@ -259,11 +260,13 @@ export async function scrollAndResolveUiTargetWithMaestroTool(
         buildScrollSwipeCoordinates(nodes, swipeDirection, swipeDurationMs),
       ),
     executeSwipeCommand: async (command) => {
-      const execution = await executeUiActionCommand({
-        repoRoot,
-        command,
-        requiresProbe: false,
-      });
+      const { result: execution } = await executeWithAxeInputStoppedRetry(command, () =>
+        executeUiActionCommand({
+          repoRoot,
+          command,
+          requiresProbe: false,
+        }),
+      );
       return execution.execution ?? { exitCode: null, stdout: "", stderr: "" };
     },
     scrollFailureMessage:
@@ -652,6 +655,7 @@ export async function scrollOnlyWithMaestroTool(
   // Execution loop
   const commandHistory: string[][] = [];
   let swipesPerformed = 0;
+  let totalAttempts = 1;
   let lastExitCode: number | null = null;
 
   // Capture current UI hierarchy to get correct viewport bounds for scroll coordinates.
@@ -683,11 +687,16 @@ export async function scrollOnlyWithMaestroTool(
     );
     const swipeCommand = runtimeHooks.buildSwipeCommand(deviceId, swipe);
 
-    const execution = await executeUiActionCommand({
-      repoRoot,
-      command: swipeCommand,
-      requiresProbe: false,
-    });
+    const { result: execution, retried } = await executeWithAxeInputStoppedRetry(swipeCommand, () =>
+      executeUiActionCommand({
+        repoRoot,
+        command: swipeCommand,
+        requiresProbe: false,
+      }),
+    );
+    if (retried) {
+      totalAttempts += 1;
+    }
 
     if (execution.execution?.exitCode !== 0) {
       lastExitCode = execution.execution?.exitCode ?? null;
@@ -708,7 +717,7 @@ export async function scrollOnlyWithMaestroTool(
     reasonCode: lastExitCode === 0 ? REASON_CODES.ok : REASON_CODES.actionScrollFailed,
     sessionId: input.sessionId,
     durationMs: Date.now() - startTime,
-    attempts: 1,
+    attempts: totalAttempts,
     artifacts: [],
     data: {
       dryRun: false,

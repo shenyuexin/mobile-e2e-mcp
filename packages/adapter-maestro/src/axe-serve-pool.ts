@@ -1,5 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
+  appendAxeSelectedScreenArgs,
+  type AxeSelectedScreen,
+  clearAxeSelectedScreenCache,
+  extractAxeCommandUdid,
+  isAxeSelectedScreenEligibleCommand,
+  isAxeSelectedScreenUnsupportedError,
+  markAxeSelectedScreenUnsupported,
+  resolveAxeSelectedScreen,
+} from "./ios-axe-input.js";
+import {
   type CommandExecution,
   type CommandExecutionOptions,
   executeRunnerWithTestHooks,
@@ -61,6 +71,11 @@ export interface AxeServePoolOptions {
     env: NodeJS.ProcessEnv,
     options?: CommandExecutionOptions,
   ) => Promise<CommandExecution>;
+  selectedScreenResolver?: (
+    deviceId: string,
+    repoRoot: string,
+    env: NodeJS.ProcessEnv,
+  ) => Promise<AxeSelectedScreen | undefined>;
 }
 
 /**
@@ -619,6 +634,11 @@ export class AxeServePool {
     env: NodeJS.ProcessEnv,
     options?: CommandExecutionOptions,
   ) => Promise<CommandExecution>;
+  private readonly selectedScreenResolver?: (
+    deviceId: string,
+    repoRoot: string,
+    env: NodeJS.ProcessEnv,
+  ) => Promise<AxeSelectedScreen | undefined>;
   private serveUnsupported = false;
 
   constructor(options: AxeServePoolOptions = {}) {
@@ -632,6 +652,7 @@ export class AxeServePool {
       options.spawnFn ??
       ((cmd, args, spawnOpts) => spawn(cmd, args, spawnOpts));
     this.fallbackRunner = options.fallbackRunner ?? executeRunnerWithTestHooks;
+    this.selectedScreenResolver = options.selectedScreenResolver;
   }
 
   get activeWorkerCount(): number {
@@ -677,34 +698,77 @@ export class AxeServePool {
     return worker;
   }
 
+  private async executeOneShotCommand(
+    command: string[],
+    repoRoot: string,
+    env: NodeJS.ProcessEnv,
+    options: CommandExecutionOptions,
+    allowTransientRetry: boolean = true,
+  ): Promise<CommandExecution> {
+    let effectiveCommand = command;
+    const shouldResolveSelectedScreen =
+      command[0] === "axe" &&
+      isAxeSelectedScreenEligibleCommand(command) &&
+      (this.selectedScreenResolver !== undefined ||
+        this.fallbackRunner === executeRunnerWithTestHooks);
+    if (shouldResolveSelectedScreen) {
+      const udid = extractAxeCommandUdid(command);
+      if (udid) {
+        const useDirectRunnerForDisplays =
+          this.serveUnsupported || isAxeServeDisabledByEnv(env);
+        const selectedScreen = this.selectedScreenResolver
+          ? await this.selectedScreenResolver(udid, repoRoot, env)
+          : await resolveAxeSelectedScreen(udid, repoRoot, {
+              env,
+              execute: (cmd, root, e, opts) =>
+                useDirectRunnerForDisplays
+                  ? this.fallbackRunner(cmd, root, e ?? env, opts)
+                  : this.execute(cmd, root, e, opts),
+            });
+        effectiveCommand = appendAxeSelectedScreenArgs(command, selectedScreen);
+      }
+    }
+
+    let fallbackResult = await this.fallbackRunner(effectiveCommand, repoRoot, env, options);
+    if (
+      effectiveCommand !== command &&
+      fallbackResult.exitCode !== 0 &&
+      isAxeSelectedScreenUnsupportedError(`${fallbackResult.stderr}\n${fallbackResult.stdout}`)
+    ) {
+      markAxeSelectedScreenUnsupported();
+      effectiveCommand = command;
+      fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
+    }
+    if (
+      allowTransientRetry &&
+      command[0] === "axe" &&
+      fallbackResult.exitCode !== 0 &&
+      isTransientAxeTransportError(fallbackResult.stderr)
+    ) {
+      if (this.transientRetryDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, this.transientRetryDelayMs * 2));
+      }
+      fallbackResult = await this.fallbackRunner(effectiveCommand, repoRoot, env, options);
+    }
+    return fallbackResult;
+  }
+
   async execute(
     command: string[],
     repoRoot: string,
     env: NodeJS.ProcessEnv = process.env,
     options: CommandExecutionOptions = {},
   ): Promise<CommandExecution> {
-    if (
-      hasExecuteRunnerTestOverride() ||
-      this.serveUnsupported ||
-      isAxeServeDisabledByEnv(env)
-    ) {
+    if (hasExecuteRunnerTestOverride()) {
       return this.fallbackRunner(command, repoRoot, env, options);
+    }
+    if (this.serveUnsupported || isAxeServeDisabledByEnv(env)) {
+      return this.executeOneShotCommand(command, repoRoot, env, options, true);
     }
 
     const parsed = parseAxeServeCommand(command);
     if (!parsed) {
-      let fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
-      if (
-        command[0] === "axe" &&
-        fallbackResult.exitCode !== 0 &&
-        isTransientAxeTransportError(fallbackResult.stderr)
-      ) {
-        if (this.transientRetryDelayMs > 0) {
-          await new Promise((r) => setTimeout(r, this.transientRetryDelayMs * 2));
-        }
-        fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
-      }
-      return fallbackResult;
+      return this.executeOneShotCommand(command, repoRoot, env, options, true);
     }
 
     const timeoutMs = Math.min(
@@ -726,18 +790,13 @@ export class AxeServePool {
         }
       }
       // Transient transport error, unsupported subcommand, or malformed response: fall back cleanly.
-      let fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
-      if (
-        outcome.evictWorker &&
-        fallbackResult.exitCode !== 0 &&
-        isTransientAxeTransportError(fallbackResult.stderr)
-      ) {
-        if (this.transientRetryDelayMs > 0) {
-          await new Promise((r) => setTimeout(r, this.transientRetryDelayMs * 2));
-        }
-        fallbackResult = await this.fallbackRunner(command, repoRoot, env, options);
-      }
-      return fallbackResult;
+      return this.executeOneShotCommand(
+        command,
+        repoRoot,
+        env,
+        options,
+        Boolean(outcome.evictWorker),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const lower = `${message} ${worker.recentStderr}`.toLowerCase();
@@ -750,11 +809,12 @@ export class AxeServePool {
         this.serveUnsupported = true;
       }
       worker.close();
-      return this.fallbackRunner(command, repoRoot, env, options);
+      return this.executeOneShotCommand(command, repoRoot, env, options, false);
     }
   }
 
   closeDevice(deviceId: string): void {
+    clearAxeSelectedScreenCache(deviceId);
     const worker = this.workers.get(deviceId);
     if (worker) {
       this.workers.delete(deviceId);
@@ -766,6 +826,7 @@ export class AxeServePool {
   }
 
   closeAll(): void {
+    clearAxeSelectedScreenCache();
     const all = [...this.workers.values()];
     this.workers.clear();
     for (const worker of all) {

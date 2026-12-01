@@ -412,7 +412,7 @@ Planned slices:
 - [x] Explorer PR summary — consume existing summary/failure-review artifacts and emit a compact review artifact with page count, failures, rule decisions, skipped/gated pages, and next actions.
 - [x] Explorer coverage diff — compare two runs and report added/removed pages, changed paths, changed failures, and changed rule decisions (`mobile-e2e-mcp diff`).
 - [x] Explorer replay-path extraction — turn discovered state-graph paths into candidate deterministic flows or replay checkpoints (`explore --export-flows`).
-- [ ] Explorer evidence redaction/curation — protect account/device/app text in large real-device runs before promoting output into public showcase evidence.
+- [x] Explorer evidence redaction/curation — protect account/device/app text in large real-device runs before promoting output into public showcase evidence (`explore --redact` / `--redact-pattern`).
 
 ## Phase 72: Production Hardening, Unified Verify Suite & iOS Depth Parity
 

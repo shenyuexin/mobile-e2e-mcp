@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   AuditUiSurfaceData,
@@ -67,18 +67,35 @@ async function applyUiAuditBaseline(
     }
   }
 
+  const currentMetadata = {
+    ...(input.platform ? { platform: input.platform } : {}),
+    ...(audit.screenBounds.width > 0 ? { screenWidth: audit.screenBounds.width } : {}),
+    ...(audit.screenBounds.height > 0 ? { screenHeight: audit.screenBounds.height } : {}),
+    ...(input.deviceId ? { deviceId: input.deviceId } : {}),
+    ...(input.baselineMetadata ?? {}),
+  };
+
   const baselineUpdated = mode === "update" && !input.dryRun;
   const baselineDiff = diffUiAuditAgainstBaseline(audit, existingFile, {
     baselinePath: baselinePathRaw,
     mode,
     baselineUpdated,
+    currentMetadata,
+    ignoreMetadataMismatch: input.ignoreBaselineMetadataMismatch,
   });
 
   if (baselineUpdated) {
-    const entry = buildUiAuditBaselineSurface(audit);
+    const entry = buildUiAuditBaselineSurface(audit, currentMetadata);
     const merged = mergeUiAuditBaselineFile(existingFile, audit.surfaceName, entry);
     await mkdir(path.dirname(absPath), { recursive: true });
-    await writeFile(absPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+    const tmpPath = `${absPath}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      await writeFile(tmpPath, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+      await rename(tmpPath, absPath);
+    } catch (err) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      throw err;
+    }
   }
 
   return { baselineDiff };

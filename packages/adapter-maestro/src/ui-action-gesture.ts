@@ -18,6 +18,11 @@ import {
   executeUiActionCommand,
   isIosUiSnapshotFailure,
 } from "./ui-runtime.js";
+import {
+  executeWithAxeInputStoppedRetry,
+  isAxeQuarantinedError,
+  resolveAxeSelectedScreen,
+} from "./ios-axe-input.js";
 import { resolveUiRuntimePlatformHooks } from "./ui-runtime-platform.js";
 import { buildMissingPlatformSuggestion } from "./ui-tool-shared.js";
 import {
@@ -28,22 +33,7 @@ import {
   resolveGestureCoordinates,
 } from "./ui-gesture-model.js";
 
-const AXE_INPUT_STOPPED_RETRY_DELAY_MS = 250;
 const MAX_FAILED_STDERR_SUMMARY_CHARS = 240;
-
-function isTransientAxeInputStopped(
-  command: string[],
-  execution: { exitCode: number | null; stderr?: string; stdout?: string } | undefined,
-): boolean {
-  if (command[0] !== "axe" || !execution || execution.exitCode === 0) {
-    return false;
-  }
-  const combined = `${execution.stderr ?? ""}\n${execution.stdout ?? ""}`;
-  if (/quarantined|rejectedBeforeInput/i.test(combined)) {
-    return false;
-  }
-  return /input stopped/i.test(combined);
-}
 
 function formatGestureSubcommandLabel(command: string[]): string {
   if (command[0] === "axe") {
@@ -197,6 +187,12 @@ export async function performGestureWithMaestroTool(
         viewportBounds = { width: detected.width, height: detected.height };
       }
     }
+    if (!viewportBounds) {
+      const screen = await resolveAxeSelectedScreen(deviceId, repoRoot);
+      if (screen?.width && screen.height && screen.width > 0 && screen.height > 0) {
+        viewportBounds = { width: screen.width, height: screen.height };
+      }
+    }
   }
 
   const { resolved, resolvedPoints, coordinateScope } = resolveGestureCoordinates(normalized, viewportBounds);
@@ -273,35 +269,33 @@ export async function performGestureWithMaestroTool(
   let failedCommandIndex: number | undefined;
   let failedSubcommand: string | undefined;
   let stderrSummary: string | undefined;
+  let quarantined = false;
 
   for (let i = 0; i < plan.commands.length; i += 1) {
     const command = plan.commands[i];
     if (!command) continue;
 
-    let execution = await executeUiActionCommand({
-      repoRoot,
+    const { result: execution, retried } = await executeWithAxeInputStoppedRetry(
       command,
-      requiresProbe: false,
-      timeoutMs: plan.commandTimeoutMs,
-    });
-    commandHistory.push([...command]);
-
-    if (isTransientAxeInputStopped(command, execution.execution)) {
+      async () => {
+        commandHistory.push([...command]);
+        return executeUiActionCommand({
+          repoRoot,
+          command,
+          requiresProbe: false,
+          timeoutMs: plan.commandTimeoutMs,
+        });
+      },
+    );
+    if (retried) {
       retryCount += 1;
-      await new Promise((r) => setTimeout(r, AXE_INPUT_STOPPED_RETRY_DELAY_MS));
-      execution = await executeUiActionCommand({
-        repoRoot,
-        command,
-        requiresProbe: false,
-        timeoutMs: plan.commandTimeoutMs,
-      });
-      commandHistory.push([...command]);
     }
 
     lastExitCode = execution.execution?.exitCode ?? null;
     if (lastExitCode !== 0) {
       failedCommandIndex = i;
       failedSubcommand = formatGestureSubcommandLabel(command);
+      quarantined = isAxeQuarantinedError(execution.execution);
       stderrSummary = summarizeCommandFailureOutput(
         execution.execution?.stderr ?? "",
         execution.execution?.stdout ?? "",
@@ -361,6 +355,11 @@ export async function performGestureWithMaestroTool(
           ]
         : [
             `Gesture ${resolved.type} failed${failureLocation} (exitCode=${String(lastExitCode)})${failureDetail}. Check screen bounds, device orientation, and backend readiness.`,
+            ...(quarantined
+              ? [
+                  "AXe HID input stream was quarantined by the iOS Simulator (likely >0.5s gesture stall). Keep drag/draw duration <= 240ms or reboot the simulator before retrying.",
+                ]
+              : []),
           ],
   };
 }

@@ -382,7 +382,7 @@ test("runUiScrollResolveLoop keeps a barely visible single match in off_screen s
 
 test("captureIosUiSnapshot returns configurationError when no backend available", async () => {
 	const result = await captureIosUiSnapshot(
-		"/Users/linan/Documents/mobile-e2e-mcp",
+		"/workspace/mobile-e2e-mcp",
 		"nonexistent-device-udid",
 		"test-session",
 		"test-profile",

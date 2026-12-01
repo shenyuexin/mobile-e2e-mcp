@@ -3,6 +3,7 @@ import type {
   UiAuditBaselineCategoryCounts,
   UiAuditBaselineDiff,
   UiAuditBaselineFile,
+  UiAuditBaselineMetadata,
   UiAuditBaselineMode,
   UiAuditBaselineRegressionItem,
   UiAuditBaselineSurfaceEntry,
@@ -98,8 +99,81 @@ function incrementFingerprint(bucket: Record<string, number>, fp: string): void 
   bucket[fp] = (bucket[fp] ?? 0) + 1;
 }
 
+function sanitizeBaselineMetadata(
+  metadata?: UiAuditBaselineMetadata,
+): UiAuditBaselineMetadata | undefined {
+  if (!metadata) return undefined;
+  const cleaned: UiAuditBaselineMetadata = {};
+  if (typeof metadata.deviceName === "string" && metadata.deviceName.trim().length > 0) {
+    cleaned.deviceName = metadata.deviceName.trim();
+  }
+  if (typeof metadata.deviceId === "string" && metadata.deviceId.trim().length > 0) {
+    cleaned.deviceId = metadata.deviceId.trim();
+  }
+  if (metadata.appearance === "light" || metadata.appearance === "dark" || metadata.appearance === "unknown") {
+    cleaned.appearance = metadata.appearance;
+  }
+  if (typeof metadata.iosVersion === "string" && metadata.iosVersion.trim().length > 0) {
+    cleaned.iosVersion = metadata.iosVersion.trim();
+  }
+  if (typeof metadata.appBuild === "string" && metadata.appBuild.trim().length > 0) {
+    cleaned.appBuild = metadata.appBuild.trim();
+  }
+  if (typeof metadata.screenWidth === "number" && Number.isFinite(metadata.screenWidth) && metadata.screenWidth > 0) {
+    cleaned.screenWidth = Math.round(metadata.screenWidth);
+  }
+  if (typeof metadata.screenHeight === "number" && Number.isFinite(metadata.screenHeight) && metadata.screenHeight > 0) {
+    cleaned.screenHeight = Math.round(metadata.screenHeight);
+  }
+  if (metadata.platform === "ios" || metadata.platform === "android") {
+    cleaned.platform = metadata.platform;
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
+/**
+ * Compares baseline surface metadata against current audit environment metadata.
+ * Only keys present on both sides are compared so legacy baselines remain compatible.
+ */
+export function evaluateUiAuditBaselineCompatibility(
+  baselineMetadata?: UiAuditBaselineMetadata,
+  currentMetadata?: UiAuditBaselineMetadata,
+): { compatible: boolean; skippedReason?: string } {
+  if (!baselineMetadata || !currentMetadata) {
+    return { compatible: true };
+  }
+  const mismatches: string[] = [];
+  const checkField = (key: keyof UiAuditBaselineMetadata) => {
+    const baseVal = baselineMetadata[key];
+    const currVal = currentMetadata[key];
+    if (baseVal === undefined || currVal === undefined) return;
+    if (baseVal === "unknown" || currVal === "unknown") return;
+    if (baseVal !== currVal) {
+      mismatches.push(`${key} (baseline=${JSON.stringify(baseVal)}, current=${JSON.stringify(currVal)})`);
+    }
+  };
+  checkField("platform");
+  checkField("deviceName");
+  checkField("appearance");
+  checkField("iosVersion");
+  checkField("appBuild");
+  checkField("screenWidth");
+  checkField("screenHeight");
+
+  if (mismatches.length === 0) {
+    return { compatible: true };
+  }
+  return {
+    compatible: false,
+    skippedReason: `Baseline metadata mismatch: ${mismatches.join("; ")}`,
+  };
+}
+
 /** Extracts a deterministic, UUID-normalized multiset baseline entry from a surface audit result. */
-export function buildUiAuditBaselineSurface(audit: UiNodesAuditCoreResult): UiAuditBaselineSurfaceEntry {
+export function buildUiAuditBaselineSurface(
+  audit: UiNodesAuditCoreResult,
+  metadata?: UiAuditBaselineMetadata,
+): UiAuditBaselineSurfaceEntry {
   const fingerprints = createEmptyFingerprintRecord();
 
   for (const finding of audit.edgeClipping) {
@@ -137,6 +211,7 @@ export function buildUiAuditBaselineSurface(audit: UiNodesAuditCoreResult): UiAu
     fingerprints[cat] = sortFingerprintMap(fingerprints[cat]);
   }
 
+  const cleanMetadata = sanitizeBaselineMetadata(metadata);
   return {
     counts: {
       edgeClipping: audit.edgeClipping.length,
@@ -148,6 +223,7 @@ export function buildUiAuditBaselineSurface(audit: UiNodesAuditCoreResult): UiAu
       zeroSize: audit.zeroSize.length,
     },
     fingerprints,
+    ...(cleanMetadata ? { metadata: cleanMetadata } : {}),
   };
 }
 
@@ -159,12 +235,42 @@ export function diffUiAuditAgainstBaseline(
     baselinePath: string;
     mode: UiAuditBaselineMode;
     baselineUpdated?: boolean;
+    currentMetadata?: UiAuditBaselineMetadata;
+    ignoreMetadataMismatch?: boolean;
   },
 ): UiAuditBaselineDiff {
   const baselineFound = baselineFile !== null;
   const baselineSurface = baselineFile?.surfaces?.[audit.surfaceName];
   const matchedSurface = Boolean(baselineSurface);
-  const currentEntry = buildUiAuditBaselineSurface(audit);
+  const cleanCurrentMetadata = sanitizeBaselineMetadata(options.currentMetadata);
+  const cleanBaselineMetadata = sanitizeBaselineMetadata(baselineSurface?.metadata);
+
+  if (
+    options.mode !== "update" &&
+    baselineSurface &&
+    !options.ignoreMetadataMismatch
+  ) {
+    const compatibility = evaluateUiAuditBaselineCompatibility(cleanBaselineMetadata, cleanCurrentMetadata);
+    if (!compatibility.compatible) {
+      return {
+        baselinePath: options.baselinePath,
+        mode: options.mode,
+        baselineFound,
+        matchedSurface,
+        baselineUpdated: Boolean(options.baselineUpdated),
+        skippedReason: compatibility.skippedReason,
+        ...(cleanBaselineMetadata ? { baselineMetadata: cleanBaselineMetadata } : {}),
+        ...(cleanCurrentMetadata ? { currentMetadata: cleanCurrentMetadata } : {}),
+        newIssueCounts: createEmptyCategoryCounts(),
+        preExistingIssueCounts: createEmptyCategoryCounts(),
+        resolvedIssueCounts: createEmptyCategoryCounts(),
+        newRegressions: [],
+        resolvedItems: [],
+      };
+    }
+  }
+
+  const currentEntry = buildUiAuditBaselineSurface(audit, cleanCurrentMetadata);
 
   const newIssueCounts = createEmptyCategoryCounts();
   const preExistingIssueCounts = createEmptyCategoryCounts();
@@ -225,6 +331,8 @@ export function diffUiAuditAgainstBaseline(
     baselineFound,
     matchedSurface,
     baselineUpdated: Boolean(options.baselineUpdated),
+    ...(cleanBaselineMetadata ? { baselineMetadata: cleanBaselineMetadata } : {}),
+    ...(cleanCurrentMetadata ? { currentMetadata: cleanCurrentMetadata } : {}),
     newIssueCounts,
     preExistingIssueCounts,
     resolvedIssueCounts,
@@ -261,6 +369,9 @@ export function parseUiAuditBaselineFile(raw: string): UiAuditBaselineFile | nul
         }
         fingerprints[cat] = sortFingerprintMap(normalizedBucket);
       }
+      const parsedMetadata = isPlainObject(rawEntry.metadata)
+        ? sanitizeBaselineMetadata(rawEntry.metadata as UiAuditBaselineMetadata)
+        : undefined;
       surfaces[surfaceName] = {
         counts: {
           edgeClipping: Object.values(fingerprints.edgeClipping).reduce((sum, n) => sum + n, 0),
@@ -272,6 +383,7 @@ export function parseUiAuditBaselineFile(raw: string): UiAuditBaselineFile | nul
           zeroSize: Object.values(fingerprints.zeroSize).reduce((sum, n) => sum + n, 0),
         },
         fingerprints,
+        ...(parsedMetadata ? { metadata: parsedMetadata } : {}),
       };
     }
     return {

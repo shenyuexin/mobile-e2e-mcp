@@ -25,6 +25,13 @@ import { generateHtmlReport } from './html-report.js';
 import { updateIndex } from './index-manager.js';
 import { generateMarkdown } from './markdown.js';
 import { inferModules } from './modules.js';
+import {
+  createRedactionSummary,
+  redactJsonValue,
+  redactText,
+  type ExplorerRedactionConfig,
+  type ExplorerRedactionSummary,
+} from './redaction.js';
 import { generateSummaryJson, resolveRunId, type RunIndexEntry } from './summary.js';
 
 /** Options for report generation. */
@@ -97,11 +104,36 @@ export async function generateReport(
   config: ExplorerConfig,
   opts: ReportOpts,
 ): Promise<GeneratedReportPaths> {
-  const modules = inferModules(pages);
+  const redactionConfig = config.redaction;
+  const redactEnabled = Boolean(redactionConfig?.enabled);
+  const redactionCounts: Record<string, number> = {};
+
+  const effectivePages = redactEnabled
+    ? redactJsonValue(pages, redactionConfig, redactionCounts)
+    : pages;
+  const effectiveFailures = redactEnabled
+    ? redactJsonValue(failures, redactionConfig, redactionCounts)
+    : failures;
+  const effectiveConfig = redactEnabled
+    ? redactJsonValue(config, redactionConfig, redactionCounts)
+    : config;
+  const effectiveOpts = redactEnabled
+    ? {
+        ...opts,
+        ...(opts.abortReason !== undefined
+          ? { abortReason: redactText(opts.abortReason, redactionConfig, redactionCounts) }
+          : {}),
+        ...(opts.sampling !== undefined
+          ? { sampling: redactJsonValue(opts.sampling, redactionConfig, redactionCounts) }
+          : {}),
+      }
+    : opts;
+
+  const modules = inferModules(effectivePages);
   const reportDir = config.reportDir;
   const runId = resolveRunId({
-    runId: opts.runId,
-    startedAt: opts.startedAt,
+    runId: effectiveOpts.runId,
+    startedAt: effectiveOpts.startedAt,
     envRunId: process.env.EXPLORER_RUN_ID,
   });
   const runDir = join(reportDir, runId);
@@ -110,24 +142,28 @@ export async function generateReport(
   mkdirSync(runDir, { recursive: true });
 
   // Generate summary.json
-  const summary = generateSummaryJson(pages, failures, modules, config, {
-    ...opts,
+  const summary = generateSummaryJson(effectivePages, effectiveFailures, modules, effectiveConfig, {
+    ...effectiveOpts,
     runId,
   });
-  writeFileSync(join(runDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
 
   // Generate report.md
-  const markdown = generateMarkdown(pages, failures, modules, config, opts);
+  const markdown = generateMarkdown(effectivePages, effectiveFailures, modules, effectiveConfig, effectiveOpts);
   writeFileSync(join(runDir, 'report.md'), markdown, 'utf-8');
 
   // Generate failure-review artifacts as diagnostic companions to report.md.
   const logPath = join(runDir, 'log.txt');
-  const failureReview = generateFailureReviewJson(pages, failures, config, {
-    ...opts,
+  const rawLogText = existsSync(logPath) ? readFileSync(logPath, 'utf-8') : undefined;
+  const effectiveLogText =
+    rawLogText !== undefined && redactEnabled
+      ? redactText(rawLogText, redactionConfig, redactionCounts)
+      : rawLogText;
+  const failureReview = generateFailureReviewJson(effectivePages, effectiveFailures, effectiveConfig, {
+    ...effectiveOpts,
     runDir,
-    ...(existsSync(logPath) ? { logText: readFileSync(logPath, 'utf-8') } : {}),
+    ...(effectiveLogText !== undefined ? { logText: effectiveLogText } : {}),
   });
-  await attachFailureReviewVisualBaselineComparisons(failureReview, pages, config, {
+  await attachFailureReviewVisualBaselineComparisons(failureReview, effectivePages, effectiveConfig, {
     runDir,
   });
   writeFileSync(join(runDir, 'failure-review.json'), JSON.stringify(failureReview, null, 2), 'utf-8');
@@ -135,13 +171,16 @@ export async function generateReport(
 
   // Generate report.html as a self-contained companion to report.md. It reuses
   // the same diff/report renderer as the `diff` CLI with an empty baseline.
-  const audit = loadRunArtifacts(runDir).audit;
+  const rawAudit = loadRunArtifacts(runDir).audit;
+  const effectiveAudit = redactEnabled && rawAudit
+    ? redactJsonValue(rawAudit, redactionConfig, redactionCounts)
+    : rawAudit;
   const comparison = createRunComparison({
     runId,
-    pages,
-    failures,
+    pages: effectivePages,
+    failures: effectiveFailures,
     failureReview,
-    audit,
+    audit: effectiveAudit,
     dir: runDir,
   });
   writeFileSync(
@@ -154,32 +193,37 @@ export async function generateReport(
   );
 
   // Generate tree.txt
-  const asciiTree = generateAsciiTree(pages, opts.sampling?.details);
+  const asciiTree = generateAsciiTree(effectivePages, effectiveOpts.sampling?.details);
   writeFileSync(join(runDir, 'tree.txt'), asciiTree, 'utf-8');
 
   // Save config snapshot
-  writeFileSync(join(runDir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');
+  writeFileSync(join(runDir, 'config.json'), JSON.stringify(effectiveConfig, null, 2), 'utf-8');
+
+  if (redactEnabled) {
+    summary.redaction = createRedactionSummary(true, redactionCounts);
+  }
+  writeFileSync(join(runDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
 
   // Update index.json
-  const maxDepth = pages.length > 0
-    ? pages.reduce((max, p) => Math.max(max, p.depth), 0)
+  const maxDepth = effectivePages.length > 0
+    ? effectivePages.reduce((max, p) => Math.max(max, p.depth), 0)
     : 0;
 
   const indexEntry: RunIndexEntry = {
     id: runId,
-    appId: config.appId,
+    appId: effectiveConfig.appId,
     appVersion: 'unknown',
-    platform: config.platform,
-    mode: config.mode,
-    pageCount: pages.length,
-    failureCount: failures.length,
-    durationMs: opts.durationMs,
+    platform: effectiveConfig.platform,
+    mode: effectiveConfig.mode,
+    pageCount: effectivePages.length,
+    failureCount: effectiveFailures.length,
+    durationMs: effectiveOpts.durationMs,
     maxDepthReached: maxDepth,
     configPath: join(runId, 'config.json'),
     summaryPath: join(runId, 'summary.json'),
     htmlReportPath: join(runId, 'report.html'),
-    status: opts.partial ? 'partial' : 'complete',
-    ...(opts.partial ? { aborted: true, abortReason: opts.abortReason } : {}),
+    status: effectiveOpts.partial ? 'partial' : 'complete',
+    ...(effectiveOpts.partial ? { aborted: true, abortReason: effectiveOpts.abortReason } : {}),
   };
 
   updateIndex(reportDir, indexEntry);
@@ -230,6 +274,13 @@ export async function generateReport(
   };
 }
 
+export {
+  createRedactionSummary,
+  redactJsonValue,
+  redactText,
+  type ExplorerRedactionConfig,
+  type ExplorerRedactionSummary,
+} from './redaction.js';
 export { inferModules } from './modules.js';
 export type { ModuleGroup } from './modules.js';
 export { generateSummaryJson, generateRunId, validateRunId, countUniquePaths } from './summary.js';

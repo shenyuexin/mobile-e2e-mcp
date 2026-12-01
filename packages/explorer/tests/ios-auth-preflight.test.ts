@@ -56,9 +56,9 @@ describe("checkAuth iOS safety", () => {
     const result = await checkAuth(
       {
         auth: { type: "already-logged-in" },
-        appId: "com.timeone.linknotes",
+        appId: "com.example.demo",
         platform: "ios-simulator",
-        launchEnv: { LINKNOTES_UI_TESTING: "1" },
+        launchEnv: { DEMO_UI_TESTING: "1" },
       },
       mcp,
     );
@@ -69,8 +69,8 @@ describe("checkAuth iOS safety", () => {
     assert.deepEqual(calls[1], {
       method: "launchApp",
       args: {
-        appId: "com.timeone.linknotes",
-        launchEnv: { LINKNOTES_UI_TESTING: "1" },
+        appId: "com.example.demo",
+        launchEnv: { DEMO_UI_TESTING: "1" },
         terminateRunning: true,
       },
     });
@@ -109,7 +109,7 @@ describe("checkAuth iOS safety", () => {
           attempts: 1,
           artifacts: [],
           data: {
-            content: [{ type: "Application", AXLabel: "LinkNotes", children: [] }],
+            content: [{ type: "Application", AXLabel: "DemoApp", children: [] }],
           } as any,
           nextSuggestions: [],
         });
@@ -119,7 +119,7 @@ describe("checkAuth iOS safety", () => {
     const result = await checkAuth(
       {
         auth: { type: "already-logged-in" },
-        appId: "com.timeone.linknotes",
+        appId: "com.example.demo",
         platform: "ios-simulator",
       },
       mcp,
@@ -139,7 +139,7 @@ describe("checkAuth iOS safety", () => {
       inspectUi: (args) => {
         calls.push({ method: "inspectUi", args });
         inspectCount += 1;
-        const appLabel = inspectCount === 1 ? "SpringBoard" : "LinkNotes";
+        const appLabel = inspectCount === 1 ? "SpringBoard" : "DemoApp";
         return Promise.resolve({
           status: "success" as const,
           reasonCode: "OK" as const,
@@ -158,7 +158,7 @@ describe("checkAuth iOS safety", () => {
     const result = await checkAuth(
       {
         auth: { type: "already-logged-in" },
-        appId: "com.timeone.linknotes",
+        appId: "com.example.demo",
         platform: "ios-simulator",
       },
       mcp,
@@ -196,7 +196,7 @@ describe("checkAuth iOS safety", () => {
     const result = await checkAuth(
       {
         auth: { type: "already-logged-in" },
-        appId: "com.timeone.linknotes",
+        appId: "com.example.demo",
         platform: "ios-simulator",
       },
       mcp,
@@ -206,6 +206,6 @@ describe("checkAuth iOS safety", () => {
     assert.equal(result.success, false);
     assert.equal(inspectCount, 3);
     assert.match(result.reason ?? "", /DockFolderViewService/);
-    assert.match(result.reason ?? "", /com\.timeone\.linknotes/);
+    assert.match(result.reason ?? "", /com\.example\.demo/);
   });
 });

@@ -127,6 +127,13 @@ export { normalizeScrollState } from "./types.js";
 // Report
 export { generateReport, type GeneratedReportPaths, type ReportOpts } from "./report.js";
 export {
+  createRedactionSummary,
+  redactJsonValue,
+  redactText,
+  type ExplorerRedactionConfig,
+  type ExplorerRedactionSummary,
+} from "./report/redaction.js";
+export {
   compareRunArtifacts,
   computeRunDiff,
   createRunComparison,

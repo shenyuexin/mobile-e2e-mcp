@@ -7,6 +7,7 @@
 
 import type { PageContext, ScrollOnlyContainerBounds } from "@mobile-e2e-mcp/contracts";
 import type { ExplorerRuleAction, ExplorerRuleCategory, ExplorerRuleConfig, ExplorerRuleSource, ExplorerRuleSupportLevel } from "./rules/rule-types.js";
+import type { ExplorerRedactionConfig } from "./report/redaction.js";
 
 // ---------------------------------------------------------------------------
 // §3.1 Configuration Schema
@@ -172,6 +173,8 @@ export interface ExplorerConfig {
 	skipElements?: SkipElementRule[];
 	/** Rule registry configuration for explainable traversal policy. */
 	rules?: ExplorerRuleConfig;
+	/** Opt-in PII/secret redaction applied across generated report artifacts. */
+	redaction?: ExplorerRedactionConfig;
 }
 
 // ---------------------------------------------------------------------------

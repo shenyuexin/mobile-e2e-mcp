@@ -39,10 +39,10 @@ By default, the MCP stdio server exposes the **`core` toolset (20 high-frequency
 
 ### Unified CLI Commands
 
-The single package entrypoint supports both MCP stdio serving and local CLI workflows (`stdio`, `doctor`, `init`, `explore`, `run`, `audit`, `diff`, `verify`, `setup-agent`):
+The single package entrypoint supports both MCP stdio serving and local CLI workflows (`stdio`, `doctor`, `init`, `explore`, `run`, `capture`, `audit`, `diff`, `verify`, `prune`, `setup-agent`) as well as an in-process TypeScript SDK (`@shenyuexin/mobile-e2e-mcp/sdk`):
 
 ```bash
-# Check Android/iOS host tools and connected devices
+# Check Android/iOS host tools and connected devices (optional --fix-keyboard promotions)
 npx -y @shenyuexin/mobile-e2e-mcp@latest doctor
 
 # Auto-detect Android / iOS / RN / Expo / Flutter and scaffold a starter smoke flow
@@ -51,23 +51,30 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest init --no-prompt --with-smoke-flow
 # One-command MCP + workflow setup for an AI client (claude|cursor|opencode|codex)
 npx -y @shenyuexin/mobile-e2e-mcp@latest setup-agent --target claude --toolset core
 
+# Directed UI capture (screenshots, UI trees, ax-audit.json, visual-proof.md) with appearance/status-bar restoration
+npx -y @shenyuexin/mobile-e2e-mcp@latest capture --platform ios --device-family ipad --appearance dark --showcase-status-bar --lock-simulator --steps "tap:btn.open,capture:home"
+
 # Run a deterministic flow or a sorted directory of flows inside a governed session
 npx -y @shenyuexin/mobile-e2e-mcp@latest run flows/smoke.yaml --dry-run
 npx -y @shenyuexin/mobile-e2e-mcp@latest run flows/ --output artifacts/run --record-on-failure --suggest-heal
 
-# Governed UI-surface audit with baseline ratcheting; gate a PR on regressions
+# Governed UI-surface audit with baseline ratcheting and metadata guards; gate a PR on regressions
 npx -y @shenyuexin/mobile-e2e-mcp@latest audit \
   --baseline-path .e2e/ui-baseline.json --fail-on-regression
 
-# Diff two Explorer runs into PR Markdown + a self-contained HTML report
+# Diff two Explorer, capture, or matrix runs (or package screenshots/videos via `diff export`)
 npx -y @shenyuexin/mobile-e2e-mcp@latest diff ./explore-report/base ./explore-report/head \
   --markdown diff.md --html diff.html --fail-on-regression
+npx -y @shenyuexin/mobile-e2e-mcp@latest diff export ./run1 ./run2 --out ./media-bundle --flat
 
-# Project-level acceptance suite: flows + UI audit + bounded Explorer + unified HTML/MD/JSON report
-npx -y @shenyuexin/mobile-e2e-mcp@latest verify --fail-on-regression
+# Project-level acceptance suite: flows + UI audit + bounded Explorer + phased probes + unified HTML/MD/JSON report
+npx -y @shenyuexin/mobile-e2e-mcp@latest verify --fail-on-regression --lock-simulator --allocate-debug-port
+
+# Prune stale run artifacts while preserving latest N runs and baseline files
+npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 --dry-run
 ```
 
-`verify` orchestrates configured/passed Maestro flows (files or directories), `audit_ui_surface`, bounded `explore`, and optional `--probe-config` / `--target` / `--matrix-config` HTTP telemetry & multi-device gates into `<output>/summary.json`, `report.md`, self-contained `report.html`, and `<output>/failure-packet.json` on failure (linking per-flow failure videos and nested Explorer reports; under `--dry-run`, live recording, Explorer, and live HTTP probes are skipped). `audit` wraps `audit_ui_surface` in `start_session` → `audit_ui_surface` → `end_session`, inherits defaults from `.e2e/config.yaml` (including an `audit:` section), and exits non-zero on a detected regression when `--fail-on-regression` is set. `diff` reads `summary.json`, `failure-review.json`, and optional `audit*.json` from both run directories; add `--fail-on-regression` for a zero-script CI quality gate.
+`verify` orchestrates configured/passed Maestro flows (files or directories), `audit_ui_surface`, bounded `explore`, and optional `--probe-config` (phased `preflight`/`verify`/`teardown`, loopback/LAN proxy bypass, `${debugPort}` templates, dual-bound `max_of` perf ratchets + atomic `e2e-perf-baseline/v1` persistence, `--allocate-debug-port`, `--probe-var`, `--lock-simulator`, `--device-family`/`--slot-prefix` idle simulator allocation, `--clean-sandbox-path`, `--shared-artifacts`) / `--target` / `--matrix-config` HTTP telemetry & multi-device gates into `<output>/summary.json`, `report.md`, self-contained `report.html`, and `<output>/failure-packet.json` on failure with git provenance (linking per-flow failure videos and nested Explorer reports; under `--dry-run`, live recording, Explorer, and live HTTP probes are skipped). `capture` wraps UI environment toggling (`--appearance`, `--showcase-status-bar`, `--ensure-english-keyboard`), optional `--lock-simulator` / `--device-family` / `--slot-prefix` / `--clean-sandbox-path` / `--shared-artifacts`, step DSL / `--recipe`, and proxy-bypassed `httpPost` with guaranteed cleanup on exit. `audit` wraps `audit_ui_surface` in `start_session` → `audit_ui_surface` → `end_session`, inherits defaults from `.e2e/config.yaml` (including an `audit:` section), records baseline metadata (`--device-name`, `--appearance`, `--ignore-baseline-mismatch`), and exits non-zero on a detected regression when `--fail-on-regression` is set. `diff` auto-detects `explorer`, `visual`, and `matrix` directories, computes dual-layer AX + status-bar-masked pixel diffs (`--mode`, `--only-changed`, `--diff-dir`, `--strip-dir`, optional ffmpeg `--wipe-video`/`--wipe-dir`/`--wipe-duration`/`--hold-duration` MP4 clips + reel) with interactive Curtain Wipe / Blink / Wipe Video HTML controls, supports `diff export <runDir...> --out <dir> [--flat]` for `manifest.json` media bundling, and exits non-zero when `--fail-on-regression` triggers. `explore --redact` (`--redact-pattern`) scrubs emails, tokens/JWTs, UUIDs/UDIDs, local paths, phones, and IPs across Explorer report artifacts. `prune` inventories runs (`--list`, `--warn-over-mb`), freezes verified baselines (`--freeze --version`), and reclaims old run directories safely (`--artifacts-dir`, `--keep-last`, `--max-age-days`, `--shared-artifacts`, `--dry-run`, `--json`), while `inspect_ui` also supports token-efficient `compact` / `interactiveOnly` / `idPrefix` / `maxNodes` filtering. Programmatic callers can import `createMobileE2EClient`, `waitForVisible`/`waitForGone`, `pollUntil`/`tapUntil`, `withSimulatorLock`, `selectUnlockedIosSimulator`, `resolveWorktreeSimulatorSlot`, `removeIosAppSandboxPath`, `withIosSimulatorUiEnvironment`, `compareImagesWithMask`, `allocateFreeLocalPort`, `evaluatePerfRatchet`/`buildPerfBaselineDocument`, `exportMediaBundle`/`generateWipeComparisonVideo`, `collectGitProvenance`, `freezeReleaseBaseline`, and `redactText` from `@shenyuexin/mobile-e2e-mcp/sdk`.
 
 `run` accepts either a single YAML file or a directory of YAML flows (executed in sorted order, with optional `--fail-fast` and `--output <dir>` to write `summary.json`), rejecting unknown options with exit code `2`. `run --record-on-failure` starts `record_screen` before `run_flow` and stops it in a `finally` block: the video is discarded on pass and preserved on failure (reported as a path in text and `--json`). Live recording is skipped under `--dry-run`. `run --suggest-heal` combines `explain_last_failure`, `suggest_known_remediation`, and read-only `inspect_ui` into a structured proposal plus a unified diff snippet on failure — it is strictly proposal-only and never edits flow YAML files.
 

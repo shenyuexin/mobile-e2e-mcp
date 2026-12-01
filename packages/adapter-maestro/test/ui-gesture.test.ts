@@ -358,6 +358,33 @@ test("performGestureWithMaestroTool retries transient AXe Input stopped once and
     assert.match(seqFailed.nextSuggestions[0] ?? "", /command 2\/3 \(axe gesture pinch\)/);
     assert.match(seqFailed.nextSuggestions[0] ?? "", /exitCode=1/);
     assert.match(seqFailed.nextSuggestions[0] ?? "", /Error: Step 1 failed \[gesture\] pinch rejected/);
+
+    let quarantinedCalls = 0;
+    setExecuteRunnerForTesting(async () => {
+      quarantinedCalls += 1;
+      return { exitCode: 1, stdout: "", stderr: "Input stopped (quarantined due to >0.5s stall)" };
+    });
+
+    const quarantinedRes = await performGestureWithMaestroTool({
+      sessionId: "gesture-quarantined",
+      platform: "ios",
+      deviceId: "FB1859DD-41E1-4DAC-8031-6E831DC5CB04",
+      settleDelayMs: 0,
+      gesture: {
+        type: "drag",
+        coordinateMode: "absolute",
+        start: { x: 100, y: 200 },
+        end: { x: 200, y: 300 },
+        durationMs: 600,
+      },
+    });
+    assert.equal(quarantinedCalls, 1, "quarantined error must not be retried");
+    assert.equal(quarantinedRes.status, "failed");
+    assert.equal(quarantinedRes.attempts, 1);
+    assert.ok(
+      quarantinedRes.nextSuggestions.some((s) => s.includes("quarantined") && s.includes("240ms")),
+      "quarantined failure should surface duration guidance",
+    );
   } finally {
     setExecuteRunnerForTesting(null);
   }

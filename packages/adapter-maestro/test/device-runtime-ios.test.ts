@@ -362,7 +362,7 @@ test("createIosDeviceRuntimeHooks adds --terminate-running-process and launchArg
   const command = hooks.buildLaunchCommand({
     runnerProfile: "native_ios",
     deviceId: "7FAAF425-69B6-49B6-8CC4-297FA9DAEA88",
-    appId: "com.timeone.linknotes",
+    appId: "com.example.demo",
     hasLaunchEnv: true,
     launchArgs: ["-AppleLanguages", "(en)"],
   });
@@ -373,7 +373,7 @@ test("createIosDeviceRuntimeHooks adds --terminate-running-process and launchArg
     "launch",
     "--terminate-running-process",
     "7FAAF425-69B6-49B6-8CC4-297FA9DAEA88",
-    "com.timeone.linknotes",
+    "com.example.demo",
     "-AppleLanguages",
     "(en)",
   ]);
@@ -385,22 +385,22 @@ test("createIosDeviceRuntimeHooks buildLaunchProcessEnv prefixes SIMCTL_CHILD_ f
 
   const simPlan = hooks.buildLaunchProcessEnv({
     deviceId: "7FAAF425-69B6-49B6-8CC4-297FA9DAEA88",
-    launchEnv: { LINKNOTES_UI_TESTING: "1", LINKNOTES_DEBUG_PORT: "8199" },
+    launchEnv: { DEMO_UI_TESTING: "1", DEMO_DEBUG_PORT: "8199" },
     baseEnv: { PATH: "/usr/bin" },
   });
-  assert.deepEqual(simPlan.appliedKeys, ["LINKNOTES_DEBUG_PORT", "LINKNOTES_UI_TESTING"]);
-  assert.equal(simPlan.env.SIMCTL_CHILD_LINKNOTES_UI_TESTING, "1");
-  assert.equal(simPlan.env.SIMCTL_CHILD_LINKNOTES_DEBUG_PORT, "8199");
-  assert.equal(simPlan.env.DEVICECTL_CHILD_LINKNOTES_UI_TESTING, undefined);
+  assert.deepEqual(simPlan.appliedKeys, ["DEMO_DEBUG_PORT", "DEMO_UI_TESTING"]);
+  assert.equal(simPlan.env.SIMCTL_CHILD_DEMO_UI_TESTING, "1");
+  assert.equal(simPlan.env.SIMCTL_CHILD_DEMO_DEBUG_PORT, "8199");
+  assert.equal(simPlan.env.DEVICECTL_CHILD_DEMO_UI_TESTING, undefined);
 
   const physicalPlan = hooks.buildLaunchProcessEnv({
     deviceId: "00008101-000D482C1E78001E",
-    launchEnv: { LINKNOTES_UI_TESTING: "1" },
+    launchEnv: { DEMO_UI_TESTING: "1" },
     baseEnv: { PATH: "/usr/bin" },
   });
-  assert.deepEqual(physicalPlan.appliedKeys, ["LINKNOTES_UI_TESTING"]);
-  assert.equal(physicalPlan.env.DEVICECTL_CHILD_LINKNOTES_UI_TESTING, "1");
-  assert.equal(physicalPlan.env.SIMCTL_CHILD_LINKNOTES_UI_TESTING, undefined);
+  assert.deepEqual(physicalPlan.appliedKeys, ["DEMO_UI_TESTING"]);
+  assert.equal(physicalPlan.env.DEVICECTL_CHILD_DEMO_UI_TESTING, "1");
+  assert.equal(physicalPlan.env.SIMCTL_CHILD_DEMO_UI_TESTING, undefined);
 });
 
 test("createIosDeviceRuntimeHooks provides axe screenshot fallback for simulators only", () => {
