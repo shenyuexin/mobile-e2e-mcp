@@ -3,13 +3,17 @@ import test from "node:test";
 import { TOOL_NAMES } from "@mobile-e2e-mcp/contracts";
 import {
   buildPerfBaselineDocument,
+  clampAxeSafeGestureDuration,
   collectGitProvenance,
   compareIosRuntimeDesc,
   concatWipeVideos,
   createMobileE2EClient,
+  encodeAsciiToAxeHidSteps,
   evaluatePerfRatchet,
   exportMediaBundle,
+  findVisibleIosSoftwareKeyboard,
   generateWipeComparisonVideo,
+  getScopedWorkDir,
   loadPerfBaseline,
   matchesIosDeviceFamily,
   pollUntil,
@@ -17,6 +21,7 @@ import {
   readPngDimensions,
   redactText,
   removeIosAppSandboxPath,
+  resolveChromeIgnoreRects,
   resolveWorktreeSimulatorSlot,
   tapUntil,
   writePerfBaselineAtomic,
@@ -96,5 +101,55 @@ test("createMobileE2EClient wraps server invocation, wait helpers, and utility e
   assert.equal(typeof generateWipeComparisonVideo, "function");
   assert.equal(typeof concatWipeVideos, "function");
   assert.equal(typeof readPngDimensions, "function");
+  assert.equal(typeof clampAxeSafeGestureDuration, "function");
+  assert.equal(typeof encodeAsciiToAxeHidSteps, "function");
+  assert.equal(typeof findVisibleIosSoftwareKeyboard, "function");
+  assert.equal(typeof resolveChromeIgnoreRects, "function");
   await client.close();
+});
+
+test("createMobileE2EClient isolates per-client workDir via AsyncLocalStorage without mutating process.env", async () => {
+  const prevWorkDir = process.env.M2E_WORK_DIR;
+  delete process.env.M2E_WORK_DIR;
+  const observedWorkDirs: Record<string, string | undefined> = {};
+  const makeFakeServer = (tag: string, delayMs: number) =>
+    ({
+      listTools: () => [],
+      invoke: async () => {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        observedWorkDirs[tag] = getScopedWorkDir();
+        return {
+          status: "success",
+          reasonCode: "OK",
+          sessionId: tag,
+          durationMs: 1,
+          attempts: 1,
+          artifacts: [],
+          data: {},
+          nextSuggestions: [],
+        };
+      },
+    }) as never;
+
+  const clientA = createMobileE2EClient({ server: makeFakeServer("A", 15), workDir: "/tmp/m2e-scope-a" });
+  const clientB = createMobileE2EClient({ server: makeFakeServer("B", 5), workDir: "/tmp/m2e-scope-b" });
+
+  await Promise.all([
+    clientA.tap({ sessionId: "s-a", platform: "ios", x: 1, y: 2, dryRun: true }),
+    clientB.tap({ sessionId: "s-b", platform: "ios", x: 3, y: 4, dryRun: true }),
+  ]);
+
+  assert.equal(observedWorkDirs.A, "/tmp/m2e-scope-a");
+  assert.equal(observedWorkDirs.B, "/tmp/m2e-scope-b");
+  assert.equal(process.env.M2E_WORK_DIR, undefined);
+
+  await clientA.close();
+  // Closing clientA while clientB is still open must leave clientB functional.
+  await clientB.tap({ sessionId: "s-b2", platform: "ios", x: 5, y: 6, dryRun: true });
+  assert.equal(observedWorkDirs.B, "/tmp/m2e-scope-b");
+  await clientB.close();
+
+  if (prevWorkDir !== undefined) {
+    process.env.M2E_WORK_DIR = prevWorkDir;
+  }
 });

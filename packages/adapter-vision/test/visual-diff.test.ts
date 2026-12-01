@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Jimp } from "jimp";
-import { compareImagesWithMask, resolveTopIgnoreHeightPx } from "../src/visual-diff.js";
+import { compareImagesWithMask, resolveChromeIgnoreRects, resolveTopIgnoreHeightPx } from "../src/visual-diff.js";
 
 async function writeSolidPng(
   filePath: string,
@@ -94,6 +94,72 @@ test("compareImagesWithMask masks status-bar changes, detects body changes, emit
     assert.equal(mismatchRes.dimensionMismatch, true);
     assert.equal(mismatchRes.beforeWidth, 120);
     assert.equal(mismatchRes.afterWidth, 100);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveChromeIgnoreRects and compareImagesWithMask ignore foldable portrait rail, bottom band, and arbitrary ignoreRects", async () => {
+  const mask = resolveChromeIgnoreRects({
+    target: "duo",
+    width: 1398,
+    height: 2034,
+    scale: "@3x",
+    ignoreStatusBar: true,
+  });
+  assert.equal(mask.ignoreTopPx, 108);
+  assert.equal(mask.rects.some((r) => r.label === "duoRightStatusRail" && r.x >= 1150), true);
+  assert.equal(mask.rects.some((r) => r.label === "homeIndicator" && r.y + r.height === 2034), true);
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-vision-rects-"));
+  try {
+    const beforePng = path.join(dir, "before.png");
+    const afterRectOnlyPng = path.join(dir, "after-rect-only.png");
+    const afterBodyPng = path.join(dir, "after-body.png");
+
+    await writeSolidPng(beforePng, 200, 420, 0x203040ff);
+    await writeSolidPng(afterRectOnlyPng, 200, 420, 0x203040ff, (img) => {
+      // Modify inside arbitrary rect and bottom strip
+      for (let y = 100; y < 140; y += 1) {
+        for (let x = 140; x < 190; x += 1) {
+          img.setPixelColor(0xffffffff, x, y);
+        }
+      }
+      for (let y = 395; y < 420; y += 1) {
+        for (let x = 0; x < 200; x += 1) {
+          img.setPixelColor(0x00ff00ff, x, y);
+        }
+      }
+    });
+    await writeSolidPng(afterBodyPng, 200, 420, 0x203040ff, (img) => {
+      for (let y = 200; y < 220; y += 1) {
+        for (let x = 20; x < 50; x += 1) {
+          img.setPixelColor(0xff0000ff, x, y);
+        }
+      }
+    });
+
+    const maskedRes = await compareImagesWithMask({
+      beforePath: beforePng,
+      afterPath: afterRectOnlyPng,
+      ignoreStatusBar: false,
+      ignoreBottomPx: 30,
+      ignoreRects: [{ x: 140, y: 100, width: 50, height: 40, label: "dynamicBadge" }],
+    });
+    assert.equal(maskedRes.ignoreBottomPx, 30);
+    assert.equal(maskedRes.diffPixels, 0);
+    assert.equal(maskedRes.diffPercent, 0);
+    assert.equal((maskedRes.maskedPixels ?? 0) + maskedRes.comparedPixels, 200 * 420);
+
+    const bodyRes = await compareImagesWithMask({
+      beforePath: beforePng,
+      afterPath: afterBodyPng,
+      ignoreStatusBar: false,
+      ignoreBottomPx: 30,
+      ignoreRects: [{ x: 140, y: 100, width: 50, height: 40, label: "dynamicBadge" }],
+    });
+    assert.equal(bodyRes.diffPixels, 20 * 30);
+    assert.ok((bodyRes.meanAbsDiff ?? 0) > 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -78,6 +78,20 @@ async function computeStructuralDiff(
   return { addedElements, removedElements, changedText };
 }
 
+export interface IgnoreRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+}
+
+export interface ChromeIgnoreMaskResult {
+  ignoreTopPx: number;
+  ignoreBottomPx: number;
+  rects: IgnoreRect[];
+}
+
 export interface MaskedPixelDiffResult {
   width: number;
   height: number;
@@ -87,6 +101,10 @@ export interface MaskedPixelDiffResult {
   afterHeight: number;
   dimensionMismatch: boolean;
   topIgnorePx: number;
+  ignoreBottomPx?: number;
+  ignoreRects?: IgnoreRect[];
+  maskedPixels?: number;
+  meanAbsDiff?: number;
   threshold: number;
   comparedPixels: number;
   diffPixels: number;
@@ -145,8 +163,141 @@ export function resolveTopIgnoreHeightPx({
   return Math.max(0, Math.min(height, rawPx));
 }
 
+function parseNumericScale(scale: string | number | undefined, target?: string | null): number {
+  const scaleMatch = String(scale ?? "").match(/(\d+(?:\.\d+)?)/);
+  const parsedScale = scaleMatch ? Number(scaleMatch[1]) : NaN;
+  if (Number.isFinite(parsedScale) && parsedScale > 0) {
+    return parsedScale;
+  }
+  return target === "iphone" || target === "duo" ? 3 : 2;
+}
+
+function clampRectToBounds(rect: IgnoreRect, width: number, height: number): IgnoreRect | null {
+  const x0 = Math.max(0, Math.min(width, Math.trunc(rect.x ?? 0)));
+  const y0 = Math.max(0, Math.min(height, Math.trunc(rect.y ?? 0)));
+  const x1 = Math.max(x0, Math.min(width, Math.trunc((rect.x ?? 0) + (rect.width ?? 0))));
+  const y1 = Math.max(y0, Math.min(height, Math.trunc((rect.y ?? 0) + (rect.height ?? 0))));
+  if (x1 <= x0 || y1 <= y0) return null;
+  return {
+    x: x0,
+    y: y0,
+    width: x1 - x0,
+    height: y1 - y0,
+    ...(rect.label ? { label: rect.label } : {}),
+  };
+}
+
+function mergeXIntervals(spans: Array<[number, number]>): Array<[number, number]> {
+  if (spans.length <= 1) return spans;
+  const sorted = [...spans].sort((a, b) => a[0] - b[0]);
+  const first = sorted[0];
+  if (!first) return [];
+  const merged: Array<[number, number]> = [[first[0], first[1]]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = merged[merged.length - 1]!;
+    const cur = sorted[i]!;
+    if (cur[0] <= prev[1]) {
+      prev[1] = Math.max(prev[1], cur[1]);
+    } else {
+      merged.push([cur[0], cur[1]]);
+    }
+  }
+  return merged;
+}
+
 /**
- * Compares two PNG images using an optional status-bar ignore mask and per-channel RGB threshold,
+ * Resolves OS chrome ignore masks (top status bar, explicit bottom band, and foldable
+ * portrait right-rail status clock + bottom Home Indicator) without masking app content.
+ */
+export function resolveChromeIgnoreRects({
+  target = null,
+  width = 0,
+  height = 0,
+  scale = "",
+  ignoreTopPx = undefined,
+  ignoreBottomPx = undefined,
+  ignoreStatusBar = true,
+}: {
+  target?: string | null;
+  width?: number;
+  height?: number;
+  scale?: string | number;
+  ignoreTopPx?: number;
+  ignoreBottomPx?: number;
+  ignoreStatusBar?: boolean;
+} = {}): ChromeIgnoreMaskResult {
+  const resolvedTopPx = resolveTopIgnoreHeightPx({
+    target,
+    width,
+    height,
+    scale,
+    ignoreTopPx,
+    ignoreStatusBar,
+  });
+  const explicitBottomPx =
+    typeof ignoreBottomPx === "number" && Number.isInteger(ignoreBottomPx) && ignoreBottomPx >= 0
+      ? Math.min(height, ignoreBottomPx)
+      : 0;
+
+  const rects: IgnoreRect[] = [];
+  if (resolvedTopPx > 0 && width > 0 && height > 0) {
+    const r = clampRectToBounds({ x: 0, y: 0, width, height: resolvedTopPx, label: "statusBarTop" }, width, height);
+    if (r) rects.push(r);
+  }
+  if (explicitBottomPx > 0 && width > 0 && height > 0) {
+    const r = clampRectToBounds(
+      { x: 0, y: height - explicitBottomPx, width, height: explicitBottomPx, label: "bottomOverride" },
+      width,
+      height,
+    );
+    if (r) rects.push(r);
+  }
+
+  if (ignoreStatusBar !== false && ignoreTopPx === undefined && target === "duo" && width > 0 && height >= 400) {
+    const numericScale = parseNumericScale(scale, target);
+    if (width < height) {
+      // Foldable portrait layout renders live clock + signal in the upper-right system rail (x >= 384pt).
+      const railX = Math.min(width, Math.round(384 * numericScale));
+      const railRect = clampRectToBounds(
+        {
+          x: railX,
+          y: Math.round(76 * numericScale),
+          width: width - railX,
+          height: Math.round(84 * numericScale),
+          label: "duoRightStatusRail",
+        },
+        width,
+        height,
+      );
+      if (railRect) rects.push(railRect);
+    }
+    if (explicitBottomPx === 0) {
+      const homeH = Math.round(16 * numericScale);
+      const homeW = Math.round(width * 0.4);
+      const homeRect = clampRectToBounds(
+        {
+          x: Math.round(width * 0.3),
+          y: Math.max(0, height - homeH),
+          width: homeW,
+          height: homeH,
+          label: "homeIndicator",
+        },
+        width,
+        height,
+      );
+      if (homeRect) rects.push(homeRect);
+    }
+  }
+
+  return {
+    ignoreTopPx: resolvedTopPx,
+    ignoreBottomPx: explicitBottomPx,
+    rects,
+  };
+}
+
+/**
+ * Compares two PNG images using status-bar / arbitrary rect ignore masks and per-channel RGB threshold,
  * emitting a 4x-amplified diff PNG when pixel differences exist and `diffOutputPath` is provided.
  */
 export async function compareImagesWithMask(options: {
@@ -156,6 +307,8 @@ export async function compareImagesWithMask(options: {
   stripOutputPath?: string;
   threshold?: number;
   ignoreTopPx?: number;
+  ignoreBottomPx?: number;
+  ignoreRects?: IgnoreRect[];
   ignoreStatusBar?: boolean;
   target?: string | null;
   scale?: string | number;
@@ -172,17 +325,46 @@ export async function compareImagesWithMask(options: {
 
   const width = Math.min(beforeWidth, afterWidth);
   const height = Math.min(beforeHeight, afterHeight);
-  const topIgnorePx = resolveTopIgnoreHeightPx({
+  const chromeMask = resolveChromeIgnoreRects({
     target: options.target,
     width,
     height,
     scale: options.scale,
     ignoreTopPx: options.ignoreTopPx,
+    ignoreBottomPx: options.ignoreBottomPx,
     ignoreStatusBar: options.ignoreStatusBar ?? true,
   });
+  const topIgnorePx = chromeMask.ignoreTopPx;
+  const bottomIgnorePx = chromeMask.ignoreBottomPx;
 
+  const activeRects: IgnoreRect[] = [];
+  if (topIgnorePx > 0) {
+    activeRects.push({ x: 0, y: 0, width, height: topIgnorePx, label: "statusBarTop" });
+  }
+  if (bottomIgnorePx > 0) {
+    activeRects.push({ x: 0, y: Math.max(0, height - bottomIgnorePx), width, height: bottomIgnorePx, label: "bottomOverride" });
+  }
+  const suppliedRects = options.ignoreRects !== undefined ? options.ignoreRects : chromeMask.rects;
+  for (const rect of suppliedRects) {
+    const clamped = clampRectToBounds(rect, width, height);
+    if (clamped) activeRects.push(clamped);
+  }
+
+  const rowMaskSpans: Array<Array<[number, number]> | null> = new Array(height);
+  for (let y = 0; y < height; y += 1) {
+    const spans: Array<[number, number]> = [];
+    for (const r of activeRects) {
+      if (y >= r.y && y < r.y + r.height) {
+        spans.push([r.x, r.x + r.width]);
+      }
+    }
+    rowMaskSpans[y] = spans.length > 0 ? mergeXIntervals(spans) : null;
+  }
+
+  let maskedPixels = 0;
   let comparedPixels = 0;
   let diffPixels = 0;
+  let absSum = 0;
   const needDiffBuffer = Boolean(options.diffOutputPath || options.stripOutputPath);
   const diffImg = needDiffBuffer ? new Jimp({ width, height, color: 0x000000ff }) : null;
   const beforeData = before.bitmap.data;
@@ -190,7 +372,8 @@ export async function compareImagesWithMask(options: {
   const diffData = diffImg?.bitmap.data;
 
   for (let y = 0; y < height; y += 1) {
-    const masked = y < topIgnorePx;
+    const spans = rowMaskSpans[y];
+    let spanIdx = 0;
     for (let x = 0; x < width; x += 1) {
       const idx = ((y * width) + x) * 4;
       const bIdx = ((y * beforeWidth) + x) * 4;
@@ -202,7 +385,18 @@ export async function compareImagesWithMask(options: {
       const g2 = afterData[aIdx + 1] ?? 0;
       const b2 = afterData[aIdx + 2] ?? 0;
 
+      let masked = false;
+      if (spans) {
+        while (spanIdx < spans.length && x >= spans[spanIdx]![1]) {
+          spanIdx += 1;
+        }
+        if (spanIdx < spans.length && x >= spans[spanIdx]![0]) {
+          masked = true;
+        }
+      }
+
       if (masked) {
+        maskedPixels += 1;
         if (diffData) {
           const luma = Math.round((r2 * 0.299 + g2 * 0.587 + b2 * 0.114) * 0.35);
           diffData[idx] = luma;
@@ -214,7 +408,11 @@ export async function compareImagesWithMask(options: {
       }
 
       comparedPixels += 1;
-      const delta = Math.max(Math.abs(r1 - r2), Math.abs(g1 - g2), Math.abs(b1 - b2));
+      const dr = Math.abs(r1 - r2);
+      const dg = Math.abs(g1 - g2);
+      const db = Math.abs(b1 - b2);
+      absSum += dr + dg + db;
+      const delta = Math.max(dr, dg, db);
       if (delta > threshold) {
         diffPixels += 1;
         if (diffData) {
@@ -276,6 +474,8 @@ export async function compareImagesWithMask(options: {
 
   const diffPercent =
     comparedPixels > 0 ? Math.round((diffPixels / comparedPixels) * 100000) / 1000 : 0;
+  const meanAbsDiff =
+    comparedPixels > 0 ? Math.round((absSum / (comparedPixels * 3)) * 100) / 100 : 0;
 
   return {
     width,
@@ -286,6 +486,10 @@ export async function compareImagesWithMask(options: {
     afterHeight,
     dimensionMismatch,
     topIgnorePx,
+    ignoreBottomPx: bottomIgnorePx,
+    ignoreRects: activeRects,
+    maskedPixels,
+    meanAbsDiff,
     threshold,
     comparedPixels,
     diffPixels,

@@ -917,4 +917,23 @@ export {
   DEFAULT_COMPACT_INSPECT_MAX_NODES,
   filterCompactInspectNodes,
 };
+export { getScopedWorkDir, runWithWorkDir } from "./harness-config.js";
+export {
+  AXE_SAFE_DRAG_MAX_DURATION_MS,
+  AXE_SAFE_DRAG_MAX_STEPS,
+  AXE_SAFE_DRAG_MIN_DURATION_MS,
+  AXE_SAFE_DRAW_MAX_DURATION_MS,
+  DEFAULT_AXE_INPUT_STOPPED_RETRY_DELAYS_MS,
+  buildAxeSelectedScreenArgs,
+  clampAxeSafeGestureDuration,
+  encodeAsciiToAxeHidCommands,
+  encodeAsciiToAxeHidSteps,
+  isAxeQuarantinedError,
+  isAxeRejectedBeforeInputError,
+  isTransientAxeInputStopped,
+  resolveAxeSelectedScreen,
+  type AxeHidStep,
+  type AxeSelectedScreen,
+} from "./ios-axe-input.js";
+export { findVisibleIosSoftwareKeyboard } from "./ui-runtime-ios.js";
 export { OUTPUT_ROOT, EVIDENCE_ROOT, REPORTS_ROOT, TMP_ROOT, LEGACY_ARTIFACTS_ROOT, LEGACY_REPORTS_ROOT, evidencePaths, reportPaths, tmpPaths } from "./artifact-paths.js";

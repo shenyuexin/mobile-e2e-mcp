@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  AXE_SAFE_DRAG_MAX_DURATION_MS,
+  AXE_SAFE_DRAG_MIN_DURATION_MS,
+  AXE_SAFE_DRAW_MAX_DURATION_MS,
   appendAxeSelectedScreenArgs,
   buildAxeClearFieldCommands,
   buildAxeEnhancedTypeCommand,
   buildAxeSelectedScreenArgs,
+  clampAxeSafeGestureDuration,
   encodeAsciiToAxeHidCommands,
   encodeAsciiToAxeHidSteps,
   extractAxeCommandUdid,
@@ -313,4 +317,91 @@ test("typeIntoElementWithMaestroTool supports clearBeforeType and recovers from 
     result.data.commands.some((cmd) => cmd[1] === "key-sequence"),
     "HID fallback should send key-sequence",
   );
+});
+
+test("tapWithMaestroTool retries transient AXe Input stopped up to 2 times and clampAxeSafeGestureDuration bounds delays", async () => {
+  process.env.M2E_TEST_FAST_RETRY = "1";
+  let tapCalls = 0;
+  setExecuteRunnerForTesting(async (command) => {
+    if (command[0] === "axe" && command[1] === "tap") {
+      tapCalls += 1;
+      if (tapCalls <= 2) {
+        return { exitCode: 1, stdout: "", stderr: "Input stopped. Some input may have been sent" };
+      }
+      return { exitCode: 0, stdout: "ok", stderr: "" };
+    }
+    return { exitCode: 0, stdout: "", stderr: "" };
+  });
+
+  const tapRes = await tapWithMaestroTool({
+    sessionId: "tap-retry-2x",
+    platform: "ios",
+    deviceId: SIM_UDID,
+    x: 42,
+    y: 84,
+  });
+  assert.equal(tapRes.status, "success");
+  assert.equal(tapRes.attempts, 3);
+  assert.equal(tapCalls, 3);
+
+  assert.equal(clampAxeSafeGestureDuration("drag", 650), AXE_SAFE_DRAG_MAX_DURATION_MS);
+  assert.equal(clampAxeSafeGestureDuration("drag", 50), AXE_SAFE_DRAG_MIN_DURATION_MS);
+  assert.equal(clampAxeSafeGestureDuration("draw", 600), AXE_SAFE_DRAW_MAX_DURATION_MS);
+});
+
+test("typeIntoElementWithMaestroTool supports preferHid=true directly via USB HID without calling axe type", async () => {
+  process.env.M2E_TEST_FAST_RETRY = "1";
+  const recordedCommands: string[][] = [];
+  let hidDelivered = false;
+
+  setExecuteRunnerForTesting(async (command) => {
+    recordedCommands.push(command);
+    const joined = command.join(" ");
+    if (joined.includes("defaults read -g AppleKeyboards")) {
+      return { exitCode: 0, stdout: '(\n "en_US@sw=QWERTY;hw=Automatic"\n)\n', stderr: "" };
+    }
+    if (joined.includes("describe-ui")) {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify([
+          {
+            type: "Application",
+            frame: { x: 0, y: 0, width: 390, height: 844 },
+            children: [
+              {
+                type: "TextArea",
+                AXUniqueId: "pageObject.text.editor",
+                AXValue: hidDelivered ? "Ab" : "",
+                frame: { x: 20, y: 120, width: 300, height: 120 },
+              },
+            ],
+          },
+        ]),
+        stderr: "",
+      };
+    }
+    if (command[0] === "axe" && command[1] === "type") {
+      throw new Error("Should not call axe type when preferHid=true succeeds on ASCII input");
+    }
+    if (command[0] === "axe" && (command[1] === "key-combo" || command[1] === "key-sequence")) {
+      hidDelivered = true;
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    return { exitCode: 0, stdout: "ok", stderr: "" };
+  });
+
+  const result = await typeIntoElementWithMaestroTool({
+    sessionId: "ios-prefer-hid",
+    platform: "ios",
+    deviceId: SIM_UDID,
+    resourceId: "pageObject.text.editor",
+    value: "Ab",
+    preferHid: true,
+    focusSettleDelayMs: 0,
+  });
+
+  assert.equal(result.status, "success");
+  assert.equal(result.data.typingStrategy, "axe_hid_keycodes");
+  assert.equal(Boolean(result.data.fallbackUsed), false);
+  assert.equal(recordedCommands.some((cmd) => cmd[0] === "axe" && cmd[1] === "type"), false);
 });

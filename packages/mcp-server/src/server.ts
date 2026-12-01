@@ -1,3 +1,4 @@
+import { runWithWorkDir } from "@mobile-e2e-mcp/adapter-maestro";
 import type {
 	AuditUiSurfaceData,
 	AuditUiSurfaceInput,
@@ -321,8 +322,20 @@ export type MobileE2EMcpToolRegistry = {
 	[TName in MobileE2EMcpToolName]: ToolHandler<TName>;
 };
 
+export interface CreateServerOptions {
+	workDir?: string;
+}
+
 export class MobileE2EMcpServer {
-	constructor(private readonly tools: MobileE2EMcpToolRegistry) {}
+	private readonly workDir?: string;
+
+	constructor(
+		private readonly tools: MobileE2EMcpToolRegistry,
+		options?: CreateServerOptions,
+	) {
+		const trimmed = options?.workDir?.trim();
+		this.workDir = trimmed ? trimmed : undefined;
+	}
 
 	listTools(): MobileE2EMcpToolName[] {
 		return Object.keys(this.tools) as MobileE2EMcpToolName[];
@@ -332,6 +345,6 @@ export class MobileE2EMcpServer {
 		toolName: TName,
 		input: ToolInput<TName>,
 	): Promise<ToolResult<ToolOutputData<TName>>> {
-		return this.tools[toolName](input);
+		return runWithWorkDir(this.workDir, () => this.tools[toolName](input));
 	}
 }

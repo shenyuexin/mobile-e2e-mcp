@@ -1,9 +1,29 @@
 import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+
+const scopedWorkDirStorage = new AsyncLocalStorage<string>();
+
+/** Returns the active AsyncLocalStorage-scoped workDir override for in-process callers, if set. */
+export function getScopedWorkDir(): string | undefined {
+  return scopedWorkDirStorage.getStore();
+}
+
+/**
+ * Executes `fn` inside an isolated async workDir context so concurrent SDK clients
+ * resolve per-instance artifact/evidence roots without mutating `process.env`.
+ */
+export function runWithWorkDir<T>(workDir: string | undefined, fn: () => T): T {
+  const trimmed = workDir?.trim();
+  if (!trimmed) {
+    return fn();
+  }
+  return scopedWorkDirStorage.run(path.resolve(trimmed), fn);
+}
 
 export interface ArtifactDirectory {
   absolutePath: string;
@@ -220,6 +240,10 @@ function resolveDefaultModuleDir(): string {
 
 export function resolveRepoPath(startPath?: string): string {
   if (!startPath) {
+    const scopedWorkDir = scopedWorkDirStorage.getStore();
+    if (scopedWorkDir) {
+      return scopedWorkDir;
+    }
     const workDir = process.env.M2E_WORK_DIR?.trim() || process.env.MCP_EVIDENCE_DIR?.trim();
     if (workDir) {
       return path.resolve(workDir);

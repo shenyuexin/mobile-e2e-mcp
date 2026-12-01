@@ -1826,6 +1826,7 @@ export interface TypeIntoElementInput extends InspectUiQueryInput {
   value: string;
   focusSettleDelayMs?: number;
   clearBeforeType?: boolean;
+  preferHid?: boolean;
 }
 export type TypeIntoElementTypingStrategy =
   | "default"

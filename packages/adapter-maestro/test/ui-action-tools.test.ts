@@ -24,6 +24,7 @@ import {
 	buildIosPhysicalActionExecutionPlan,
 	classifyIosKeyboardStateFromNodes,
 	detectIosImeInputMismatch,
+	findVisibleIosSoftwareKeyboard,
 	isIosSimulatorOnlyIdbActionError,
 	verifyTypedIosPostconditionWithHooks,
 } from "../src/ui-runtime-ios.ts";
@@ -1287,4 +1288,48 @@ test("typeIntoElementWithMaestroTool records iOS keyboardState and IME focusCaus
 		"zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=Automatic",
 	);
 	assert.equal(result.data.keyboardState?.focusCause, "ios_non_latin_ime_interference");
+});
+
+test("classifyIosKeyboardStateFromNodes and findVisibleIosSoftwareKeyboard ignore off-screen UIKeyboardLayout nodes", () => {
+	const offscreenNodes = [
+		{ className: "Application", bounds: "[0,0][402,874]", clickable: false, enabled: true, scrollable: false, depth: 0 },
+		{
+			className: "Group",
+			resourceId: "UIKeyboardLayoutStar Preview",
+			bounds: "[0,918][402,1144]",
+			clickable: false,
+			enabled: true,
+			scrollable: false,
+		},
+	];
+	assert.equal(findVisibleIosSoftwareKeyboard(offscreenNodes, 874), null);
+	assert.deepEqual(
+		classifyIosKeyboardStateFromNodes(offscreenNodes, "en_US@sw=QWERTY"),
+		{
+			visibility: "hidden",
+			reason: "ios_keyboard_hierarchy_hidden",
+			imeType: "en_US@sw=QWERTY",
+		},
+	);
+
+	const onscreenNodes = [
+		{ className: "Application", bounds: "[0,0][402,874]", clickable: false, enabled: true, scrollable: false, depth: 0 },
+		{
+			className: "Group",
+			resourceId: "UIKeyboardLayoutStar Preview",
+			bounds: "[0,590][402,816]",
+			clickable: false,
+			enabled: true,
+			scrollable: false,
+		},
+	];
+	assert.equal(findVisibleIosSoftwareKeyboard(onscreenNodes)?.resourceId, "UIKeyboardLayoutStar Preview");
+	assert.deepEqual(
+		classifyIosKeyboardStateFromNodes(onscreenNodes, "en_US@sw=QWERTY"),
+		{
+			visibility: "visible",
+			reason: "ios_keyboard_hierarchy_visible",
+			imeType: "en_US@sw=QWERTY",
+		},
+	);
 });

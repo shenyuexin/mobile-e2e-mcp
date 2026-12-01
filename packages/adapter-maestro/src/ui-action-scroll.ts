@@ -687,16 +687,14 @@ export async function scrollOnlyWithMaestroTool(
     );
     const swipeCommand = runtimeHooks.buildSwipeCommand(deviceId, swipe);
 
-    const { result: execution, retried } = await executeWithAxeInputStoppedRetry(swipeCommand, () =>
+    const { result: execution, retryCount } = await executeWithAxeInputStoppedRetry(swipeCommand, () =>
       executeUiActionCommand({
         repoRoot,
         command: swipeCommand,
         requiresProbe: false,
       }),
     );
-    if (retried) {
-      totalAttempts += 1;
-    }
+    totalAttempts += retryCount;
 
     if (execution.execution?.exitCode !== 0) {
       lastExitCode = execution.execution?.exitCode ?? null;

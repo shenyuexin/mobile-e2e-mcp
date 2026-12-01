@@ -35,6 +35,7 @@ export interface DiffCommandOptions {
   threshold?: number;
   noiseFloorPct?: number;
   ignoreTopPx?: number;
+  ignoreBottomPx?: number;
   ignoreStatusBar: boolean;
   onlyChanged: boolean;
   diffDir?: string;
@@ -90,6 +91,7 @@ Compare Options:
   --threshold <0..255>                  Per-channel RGB delta threshold (default: 3)
   --noise-floor <pct>                   Layer 2 visual review threshold % (default: 0.2)
   --ignore-top-px <px>                  Override top status-bar mask height in pixels
+  --ignore-bottom-px <px>               Override bottom Home Indicator mask height in pixels
   --no-ignore-status-bar                Disable automatic top status-bar ignore mask
   --only-changed                        Exclude 0%-diff unchanged surfaces
   --diff-dir <dir>                      Write 4x diff PNGs, strips, and diff-summary.json here
@@ -265,6 +267,19 @@ export function parseDiffArgs(argv: string[]): DiffCommandOptions {
       }
       options.ignoreTopPx = val;
       i += 1;
+    } else if (arg === "--ignore-bottom-px") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      const val = Number(next);
+      if (!Number.isInteger(val) || val < 0) {
+        options.error = `Invalid --ignore-bottom-px "${next}". Expected non-negative integer.`;
+        return options;
+      }
+      options.ignoreBottomPx = val;
+      i += 1;
     } else if (arg === "--diff-dir") {
       const missing = requireCliFlagValue(arg, next);
       if (missing) {
@@ -385,6 +400,7 @@ export async function executeDiff(
       threshold: options.threshold,
       noiseFloorPct: options.noiseFloorPct,
       ignoreTopPx: options.ignoreTopPx,
+      ignoreBottomPx: options.ignoreBottomPx,
       ignoreStatusBar: options.ignoreStatusBar,
       onlyChanged: options.onlyChanged,
       diffDir,

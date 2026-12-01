@@ -1,23 +1,34 @@
 import {
+  AXE_SAFE_DRAG_MAX_DURATION_MS,
+  AXE_SAFE_DRAG_MAX_STEPS,
+  AXE_SAFE_DRAG_MIN_DURATION_MS,
+  AXE_SAFE_DRAW_MAX_DURATION_MS,
   acquireSimulatorLock,
   annotateIosSimulatorLocks,
   applyIosSimulatorShowcaseStatusBar,
+  clampAxeSafeGestureDuration,
   clearIosSimulatorShowcaseStatusBar,
   cleanupAllActiveRecordings,
   closeAllAxeServeSessions,
   compareIosRuntimeDesc,
+  encodeAsciiToAxeHidCommands,
+  encodeAsciiToAxeHidSteps,
   ensureIosSimulatorEnglishKeyboardFirst,
+  findVisibleIosSoftwareKeyboard,
   getIosSimulatorAppearance,
+  getScopedWorkDir,
   inspectSimulatorLock,
   matchesIosDeviceFamily,
   posixCksum,
   releaseSimulatorLock,
   removeIosAppSandboxPath,
   resolveWorktreeSimulatorSlot,
+  runWithWorkDir,
   selectUnlockedIosSimulator,
   setIosSimulatorAppearance,
   withIosSimulatorUiEnvironment,
   withSimulatorLock,
+  type AxeHidStep,
   type IosSelectableDevice,
   type IosSimulatorAppearance,
   type IosSimulatorDeviceFamily,
@@ -27,7 +38,13 @@ import {
   type SimulatorLockOptions,
   type SimulatorLockStatus,
 } from "@mobile-e2e-mcp/adapter-maestro";
-import { compareImagesWithMask, resolveTopIgnoreHeightPx } from "@mobile-e2e-mcp/adapter-vision";
+import {
+  compareImagesWithMask,
+  resolveChromeIgnoreRects,
+  resolveTopIgnoreHeightPx,
+  type ChromeIgnoreMaskResult,
+  type IgnoreRect,
+} from "@mobile-e2e-mcp/adapter-vision";
 import {
   allocateFreeLocalPort,
   buildPerfBaselineDocument,
@@ -203,7 +220,11 @@ export async function tapUntil<T>(
 
 export interface MobileE2EClientOptions {
   server?: MobileE2EMcpServer;
+  workDir?: string;
+  evidenceDir?: string;
 }
+
+let activeSdkClientCount = 0;
 
 /**
  * In-process programmatic SDK client wrapping `MobileE2EClientOptions`, Explorer,
@@ -241,49 +262,68 @@ export interface MobileE2EClient {
 
 /** Creates an in-process `MobileE2EClient` backed by `createServer()`. */
 export function createMobileE2EClient(options: MobileE2EClientOptions = {}): MobileE2EClient {
-  const server = options.server ?? createServer();
+  const effectiveWorkDir = options.workDir?.trim() || options.evidenceDir?.trim() || undefined;
+  const server = options.server ?? createServer(effectiveWorkDir ? { workDir: effectiveWorkDir } : undefined);
+  activeSdkClientCount += 1;
+  let closed = false;
+  const invokeScoped: MobileE2EMcpServer["invoke"] = (toolName, input) =>
+    runWithWorkDir(effectiveWorkDir, () => server.invoke(toolName, input));
 
   return {
     server,
-    invoke: server.invoke.bind(server),
+    invoke: invokeScoped,
     listTools: () => server.listTools(),
-    doctor: (input = {}) => server.invoke(TOOL_NAMES.doctor, input),
-    listDevices: (input = {}) => server.invoke(TOOL_NAMES.listDevices, input),
-    startSession: (input) => server.invoke(TOOL_NAMES.startSession, input),
-    endSession: (input) => server.invoke(TOOL_NAMES.endSession, input),
-    launchApp: (input) => server.invoke(TOOL_NAMES.launchApp, input),
-    terminateApp: (input) => server.invoke(TOOL_NAMES.terminateApp, input),
-    inspectUi: (input) => server.invoke(TOOL_NAMES.inspectUi, input),
-    queryUi: (input) => server.invoke(TOOL_NAMES.queryUi, input),
-    waitForUi: (input) => server.invoke(TOOL_NAMES.waitForUi, input),
-    waitForVisible: (input) => server.invoke(TOOL_NAMES.waitForUi, { ...input, waitUntil: "visible" }),
-    waitForGone: (input) => server.invoke(TOOL_NAMES.waitForUi, { ...input, waitUntil: "gone" }),
-    tap: (input) => server.invoke(TOOL_NAMES.tap, input),
-    tapElement: (input) => server.invoke(TOOL_NAMES.tapElement, input),
-    typeText: (input) => server.invoke(TOOL_NAMES.typeText, input),
-    typeIntoElement: (input) => server.invoke(TOOL_NAMES.typeIntoElement, input),
-    performGesture: (input) => server.invoke(TOOL_NAMES.performGesture, input),
-    auditUiSurface: (input) => server.invoke(TOOL_NAMES.auditUiSurface, input),
-    takeScreenshot: (input) => server.invoke(TOOL_NAMES.takeScreenshot, input),
-    recordScreen: (input) => server.invoke(TOOL_NAMES.recordScreen, input),
-    navigateBack: (input) => server.invoke(TOOL_NAMES.navigateBack, input),
-    scrollOnly: (input) => server.invoke(TOOL_NAMES.scrollOnly, input),
-    explore: (args) => explore(args, server as unknown as InvokableServer),
-    runExplore: (input) => runExplore(server as unknown as InvokableServer, input),
+    doctor: (input = {}) => invokeScoped(TOOL_NAMES.doctor, input),
+    listDevices: (input = {}) => invokeScoped(TOOL_NAMES.listDevices, input),
+    startSession: (input) => invokeScoped(TOOL_NAMES.startSession, input),
+    endSession: (input) => invokeScoped(TOOL_NAMES.endSession, input),
+    launchApp: (input) => invokeScoped(TOOL_NAMES.launchApp, input),
+    terminateApp: (input) => invokeScoped(TOOL_NAMES.terminateApp, input),
+    inspectUi: (input) => invokeScoped(TOOL_NAMES.inspectUi, input),
+    queryUi: (input) => invokeScoped(TOOL_NAMES.queryUi, input),
+    waitForUi: (input) => invokeScoped(TOOL_NAMES.waitForUi, input),
+    waitForVisible: (input) => invokeScoped(TOOL_NAMES.waitForUi, { ...input, waitUntil: "visible" }),
+    waitForGone: (input) => invokeScoped(TOOL_NAMES.waitForUi, { ...input, waitUntil: "gone" }),
+    tap: (input) => invokeScoped(TOOL_NAMES.tap, input),
+    tapElement: (input) => invokeScoped(TOOL_NAMES.tapElement, input),
+    typeText: (input) => invokeScoped(TOOL_NAMES.typeText, input),
+    typeIntoElement: (input) => invokeScoped(TOOL_NAMES.typeIntoElement, input),
+    performGesture: (input) => invokeScoped(TOOL_NAMES.performGesture, input),
+    auditUiSurface: (input) => invokeScoped(TOOL_NAMES.auditUiSurface, input),
+    takeScreenshot: (input) => invokeScoped(TOOL_NAMES.takeScreenshot, input),
+    recordScreen: (input) => invokeScoped(TOOL_NAMES.recordScreen, input),
+    navigateBack: (input) => invokeScoped(TOOL_NAMES.navigateBack, input),
+    scrollOnly: (input) => invokeScoped(TOOL_NAMES.scrollOnly, input),
+    explore: (args) =>
+      runWithWorkDir(effectiveWorkDir, () => explore(args, server as unknown as InvokableServer)),
+    runExplore: (input) =>
+      runWithWorkDir(effectiveWorkDir, () => runExplore(server as unknown as InvokableServer, input)),
     close: async () => {
-      await cleanupAllActiveRecordings().catch(() => {});
-      closeAllAxeServeSessions();
+      if (closed) {
+        return;
+      }
+      closed = true;
+      activeSdkClientCount = Math.max(0, activeSdkClientCount - 1);
+      if (activeSdkClientCount === 0) {
+        await cleanupAllActiveRecordings().catch(() => {});
+        closeAllAxeServeSessions();
+      }
     },
   };
 }
 
 export {
+  AXE_SAFE_DRAG_MAX_DURATION_MS,
+  AXE_SAFE_DRAG_MAX_STEPS,
+  AXE_SAFE_DRAG_MIN_DURATION_MS,
+  AXE_SAFE_DRAW_MAX_DURATION_MS,
   acquireSimulatorLock,
   allocateFreeLocalPort,
   annotateIosSimulatorLocks,
   applyIosSimulatorShowcaseStatusBar,
   buildPerfBaselineDocument,
   buildVerifyFailurePacket,
+  clampAxeSafeGestureDuration,
   clearIosSimulatorShowcaseStatusBar,
   collectGitProvenance,
   compareImagesWithMask,
@@ -295,11 +335,14 @@ export {
   createServer,
   detectDiffRunKind,
   directHttpRequest,
+  encodeAsciiToAxeHidCommands,
+  encodeAsciiToAxeHidSteps,
   ensureIosSimulatorEnglishKeyboardFirst,
   evaluatePerfRatchet,
   evaluateProbeAssertions,
   executeVerifyProbes,
   exportMediaBundle,
+  findVisibleIosSoftwareKeyboard,
   formatVerifyHtml,
   formatVerifyMarkdown,
   formatVisualDiffHtml,
@@ -307,6 +350,7 @@ export {
   freezeReleaseBaseline,
   generateWipeComparisonVideo,
   getIosSimulatorAppearance,
+  getScopedWorkDir,
   inspectSimulatorLock,
   isDirectLanOrLoopbackHttp,
   listArtifactInventory,
@@ -321,23 +365,28 @@ export {
   releaseSimulatorLock,
   removeIosAppSandboxPath,
   resolveArtifactBaseDir,
+  resolveChromeIgnoreRects,
   resolveCommonRepoRoot,
   resolveProbeTemplate,
   resolveTopIgnoreHeightPx,
   resolveWorktreeSimulatorSlot,
   resolveWorktreeSlug,
   runPruneArtifacts,
+  runWithWorkDir,
   selectUnlockedIosSimulator,
   setIosSimulatorAppearance,
   withIosSimulatorUiEnvironment,
   withSimulatorLock,
   writePerfBaselineAtomic,
+  type AxeHidStep,
+  type ChromeIgnoreMaskResult,
   type ExplorerRedactionConfig,
   type ExplorerRedactionSummary,
   type ExportMediaBundleItem,
   type ExportMediaBundleManifest,
   type ExportMediaBundleResult,
   type GitProvenance,
+  type IgnoreRect,
   type IosSelectableDevice,
   type IosSimulatorAppearance,
   type IosSimulatorDeviceFamily,

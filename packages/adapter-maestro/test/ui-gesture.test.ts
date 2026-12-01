@@ -317,9 +317,9 @@ test("performGestureWithMaestroTool retries transient AXe Input stopped once and
         durationMs: 200,
       },
     });
-    assert.equal(repeatedCalls, 2);
+    assert.equal(repeatedCalls, 3);
     assert.equal(cappedRetry.status, "failed");
-    assert.equal(cappedRetry.attempts, 2);
+    assert.equal(cappedRetry.attempts, 3);
     assert.equal(cappedRetry.data.failedCommandIndex, 0);
     assert.equal(cappedRetry.data.stderrSummary, "Error: Input stopped persistently");
     assert.match(cappedRetry.nextSuggestions[0] ?? "", /command 1\/1 \(axe draw\)/);

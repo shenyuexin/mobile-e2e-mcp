@@ -275,7 +275,7 @@ export async function performGestureWithMaestroTool(
     const command = plan.commands[i];
     if (!command) continue;
 
-    const { result: execution, retried } = await executeWithAxeInputStoppedRetry(
+    const { result: execution, retryCount: stepRetryCount } = await executeWithAxeInputStoppedRetry(
       command,
       async () => {
         commandHistory.push([...command]);
@@ -287,9 +287,7 @@ export async function performGestureWithMaestroTool(
         });
       },
     );
-    if (retried) {
-      retryCount += 1;
-    }
+    retryCount += stepRetryCount;
 
     lastExitCode = execution.execution?.exitCode ?? null;
     if (lastExitCode !== 0) {

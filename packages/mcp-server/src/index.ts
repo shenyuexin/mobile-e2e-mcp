@@ -27,6 +27,7 @@ import {
 } from "./constants/policy-scopes.js";
 import { enforcePolicyForTool } from "./policy-guard.js";
 import {
+	type CreateServerOptions,
 	MobileE2EMcpServer,
 	type MobileE2EMcpToolContractMap,
 	type MobileE2EMcpToolName,
@@ -1188,7 +1189,7 @@ export {
 	resolveMcpToolset,
 } from "./toolsets.js";
 
-export function createServer(): MobileE2EMcpServer {
+export function createServer(options?: CreateServerOptions): MobileE2EMcpServer {
 	const registry: Record<ToolName, AnyToolHandler> = {} as Record<
 		ToolName,
 		AnyToolHandler
@@ -1203,5 +1204,6 @@ export function createServer(): MobileE2EMcpServer {
 
 	return new MobileE2EMcpServer(
 		registry as unknown as MobileE2EMcpToolRegistry,
+		options,
 	);
 }

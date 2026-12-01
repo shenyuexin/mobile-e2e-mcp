@@ -20,7 +20,19 @@ export type AxeHidStep =
   | { type: "combo"; modifiers: number[]; key: number };
 
 export const DEFAULT_AXE_INPUT_STOPPED_RETRY_DELAY_MS = 250;
+export const DEFAULT_AXE_INPUT_STOPPED_RETRY_DELAYS_MS = [250, 400] as const;
+export const AXE_SAFE_DRAG_MIN_DURATION_MS = 160;
+export const AXE_SAFE_DRAG_MAX_DURATION_MS = 240;
+export const AXE_SAFE_DRAW_MAX_DURATION_MS = 220;
+export const AXE_SAFE_DRAG_MAX_STEPS = 24;
 const AXE_SELECTED_SCREEN_TTL_MS = 30_000;
+
+/** Clamps iOS simulator AXe drag/draw gesture duration (ms) to avoid HID quarantine (>0.5s stalls). */
+export function clampAxeSafeGestureDuration(kind: "drag" | "draw", durationMs: number): number {
+  const maxMs = kind === "draw" ? AXE_SAFE_DRAW_MAX_DURATION_MS : AXE_SAFE_DRAG_MAX_DURATION_MS;
+  const numeric = Number.isFinite(durationMs) ? durationMs : maxMs;
+  return Math.max(AXE_SAFE_DRAG_MIN_DURATION_MS, Math.min(maxMs, Math.round(numeric)));
+}
 const AXE_DISPLAYS_TIMEOUT_MS = 2_500;
 const AXE_SELECTED_SCREEN_SUBCOMMANDS = new Set([
   "tap",
@@ -221,23 +233,26 @@ export function isTransientAxeInputStopped(
   return /input stopped/i.test(`${execution.stderr ?? ""}\n${execution.stdout ?? ""}`);
 }
 
-/** Runs an action executor with a single bounded retry on transient AXe `Input stopped`. */
+/** Runs an action executor with bounded backoff retries on transient AXe `Input stopped`. */
 export async function executeWithAxeInputStoppedRetry<T extends { execution?: CommandExecution }>(
   command: string[],
   runOnce: () => Promise<T>,
-  retryDelayMs: number = process.env.M2E_TEST_FAST_RETRY === "1"
-    ? 0
-    : DEFAULT_AXE_INPUT_STOPPED_RETRY_DELAY_MS,
-): Promise<{ result: T; retried: boolean }> {
-  const first = await runOnce();
-  if (!isTransientAxeInputStopped(command, first.execution)) {
-    return { result: first, retried: false };
+  retryDelays: number | readonly number[] = process.env.M2E_TEST_FAST_RETRY === "1"
+    ? [0, 0]
+    : DEFAULT_AXE_INPUT_STOPPED_RETRY_DELAYS_MS,
+): Promise<{ result: T; retried: boolean; retryCount: number }> {
+  const delays = typeof retryDelays === "number" ? [retryDelays] : retryDelays;
+  let retryCount = 0;
+  let current = await runOnce();
+  while (retryCount < delays.length && isTransientAxeInputStopped(command, current.execution)) {
+    const delayMs = delays[retryCount] ?? 0;
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    retryCount += 1;
+    current = await runOnce();
   }
-  if (retryDelayMs > 0) {
-    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-  }
-  const second = await runOnce();
-  return { result: second, retried: true };
+  return { result: current, retried: retryCount > 0, retryCount };
 }
 
 const ASCII_HID_KEYMAP = (() => {

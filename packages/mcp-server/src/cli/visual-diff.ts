@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } 
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { compareImagesWithMask, type MaskedPixelDiffResult } from "@mobile-e2e-mcp/adapter-vision";
+import { compareImagesWithMask, type IgnoreRect, type MaskedPixelDiffResult } from "@mobile-e2e-mcp/adapter-vision";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_WIPE_DURATION_SEC = 1.2;
@@ -64,6 +64,8 @@ export interface VisualDiffOptions {
   threshold?: number;
   noiseFloorPct?: number;
   ignoreTopPx?: number;
+  ignoreBottomPx?: number;
+  ignoreRects?: IgnoreRect[];
   ignoreStatusBar?: boolean;
   onlyChanged?: boolean;
   diffDir?: string;
@@ -593,6 +595,8 @@ export async function computeVisualDirDiff(
       stripOutputPath: stripPngPath,
       threshold,
       ignoreTopPx: options.ignoreTopPx,
+      ignoreBottomPx: options.ignoreBottomPx,
+      ignoreRects: options.ignoreRects,
       ignoreStatusBar,
       target: options.target,
       scale: options.scale,

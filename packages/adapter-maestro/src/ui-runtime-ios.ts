@@ -6,6 +6,7 @@ import { isIosSimulatorUdid, parseAppleKeyboardsOutput } from "./ios-simulator-e
 import { buildFailureReason, executeRunnerWithTestHooks } from "./runtime-shared.js";
 import {
 	buildIosNativeLocatorCandidate,
+	detectScreenBounds,
 	extractIosEditableNodeValue,
 	isIosEditableNode,
 	parseIosInspectNodes,
@@ -378,9 +379,109 @@ export async function verifyTypedIosPostconditionWithHooks(
 const IOS_KEYBOARD_PROBE_TIMEOUT_MS = 3000;
 const IOS_APPLE_KEYBOARDS_TIMEOUT_MS = 1500;
 
+interface ExtractedRect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+function readNodeRect(node: Record<string, unknown> | InspectUiNode): ExtractedRect | undefined {
+	const rec = node as Record<string, unknown>;
+	if (typeof rec.bounds === "string") {
+		const b = parseUiBounds(rec.bounds);
+		if (b) {
+			return { x: b.left, y: b.top, width: b.width, height: b.height };
+		}
+	}
+	const frame = rec.frame;
+	if (frame && typeof frame === "object") {
+		const f = frame as Record<string, unknown>;
+		const x = Number(f.x ?? f.left ?? 0);
+		const y = Number(f.y ?? f.top ?? 0);
+		const width = Number(
+			f.width ?? (f.right !== undefined && f.left !== undefined ? Number(f.right) - Number(f.left) : 0),
+		);
+		const height = Number(
+			f.height ?? (f.bottom !== undefined && f.top !== undefined ? Number(f.bottom) - Number(f.top) : 0),
+		);
+		if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height)) {
+			return { x, y, width, height };
+		}
+	}
+	return undefined;
+}
+
+function resolveViewportHeightHint(
+	nodes: readonly (Record<string, unknown> | InspectUiNode)[],
+	viewportHeight?: number,
+): number {
+	if (typeof viewportHeight === "number" && Number.isFinite(viewportHeight) && viewportHeight > 0) {
+		return viewportHeight;
+	}
+	const detected = detectScreenBounds(nodes as InspectUiNode[]);
+	if (detected.height > 0 && (detected.top > 0 || detected.bottom > 0) && nodes.some((n) => "bounds" in n && typeof n.bounds === "string")) {
+		return detected.height;
+	}
+	let maxH = 0;
+	for (const node of nodes) {
+		const rec = node as Record<string, unknown>;
+		const typeLower = String(rec.className ?? rec.type ?? rec.role ?? "").toLowerCase();
+		const uid = String(rec.resourceId ?? rec.axUniqueId ?? rec.AXUniqueId ?? rec.identifier ?? "");
+		if (typeLower.includes("keyboard") || uid.startsWith("UIKeyboardLayout")) {
+			continue;
+		}
+		const rect = readNodeRect(node);
+		if (rect && rect.height > maxH && (typeLower.includes("application") || typeLower.includes("window") || rec.depth === 0)) {
+			maxH = rect.height;
+		}
+	}
+	return maxH;
+}
+
+/**
+ * Finds a visible on-screen iOS software keyboard node while ignoring off-screen
+ * `UIKeyboardLayout*` containers parked below the viewport height.
+ */
+export function findVisibleIosSoftwareKeyboard<T extends Record<string, unknown> | InspectUiNode>(
+	nodes: readonly T[],
+	viewportHeight?: number,
+): T | null {
+	if (!Array.isArray(nodes) || nodes.length === 0) {
+		return null;
+	}
+	const displayHeight = resolveViewportHeightHint(nodes, viewportHeight);
+	const maxVisibleY = displayHeight > 0 ? Math.max(40, displayHeight - 20) : Number.POSITIVE_INFINITY;
+	for (const node of nodes) {
+		const rec = node as Record<string, unknown>;
+		const typeStr = String(rec.className ?? rec.type ?? "");
+		const roleStr = String(rec.role ?? "");
+		const uidStr = String(rec.resourceId ?? rec.axUniqueId ?? rec.AXUniqueId ?? rec.identifier ?? "");
+		const isKeyboardCandidate =
+			typeStr.toLowerCase().includes("keyboard") ||
+			roleStr.toLowerCase().includes("keyboard") ||
+			uidStr.startsWith("UIKeyboardLayout");
+		if (!isKeyboardCandidate) {
+			continue;
+		}
+		const rect = readNodeRect(node);
+		if (rect) {
+			if (rect.width <= 40 || rect.height <= 40) {
+				continue;
+			}
+			if (rect.y >= maxVisibleY) {
+				continue;
+			}
+		}
+		return node;
+	}
+	return null;
+}
+
 export function classifyIosKeyboardStateFromNodes(
 	nodes: InspectUiNode[],
 	primaryKeyboard?: string,
+	options?: { viewportHeight?: number },
 ): { visibility: UiKeyboardVisibility; reason: string; imeType?: string } {
 	if (nodes.length === 0) {
 		return {
@@ -390,18 +491,30 @@ export function classifyIosKeyboardStateFromNodes(
 		};
 	}
 
+	const displayHeight = resolveViewportHeightHint(nodes, options?.viewportHeight);
+	const maxVisibleY = displayHeight > 0 ? Math.max(40, displayHeight - 20) : Number.POSITIVE_INFINITY;
+
 	const hasKeyboardNode = nodes.some((node) => {
 		const classLower = (node.className ?? "").toLowerCase();
-		if (classLower.includes("keyboard")) {
-			return true;
-		}
+		const resourceId = node.resourceId ?? "";
 		const labelLower = (node.text ?? node.contentDesc ?? "").trim().toLowerCase();
-		return (
+		const isCandidate =
+			classLower.includes("keyboard") ||
+			resourceId.startsWith("UIKeyboardLayout") ||
 			labelLower === "next keyboard" ||
 			labelLower === "dismiss keyboard" ||
 			labelLower === "dictation" ||
-			labelLower === "emoji"
-		);
+			labelLower === "emoji";
+		if (!isCandidate) {
+			return false;
+		}
+		const rect = readNodeRect(node);
+		if (rect) {
+			if (rect.width <= 0 || rect.height <= 0 || rect.y >= maxVisibleY) {
+				return false;
+			}
+		}
+		return true;
 	});
 
 	if (hasKeyboardNode) {

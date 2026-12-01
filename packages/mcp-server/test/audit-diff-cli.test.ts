@@ -543,10 +543,12 @@ test("diff supports --wipe-video with DI clip/reel hooks, HTML <video> rendering
     await writeRgbaPng(path.join(baseDir, "screenshots", "reader.png"), 60, 80, () => [0x10, 0x10, 0x10, 0xff]);
     await writeRgbaPng(path.join(headDir, "screenshots", "reader.png"), 60, 80, () => [0xff, 0x10, 0x10, 0xff]);
 
-    const parsed = parseDiffArgs([baseDir, headDir, "--wipe-video", "--wipe-duration", "1.5", "--hold-duration", "0.5"]);
+    const parsed = parseDiffArgs([baseDir, headDir, "--wipe-video", "--wipe-duration", "1.5", "--hold-duration", "0.5", "--ignore-bottom-px", "48"]);
     assert.equal(parsed.wipeVideo, true);
     assert.equal(parsed.wipeDurationSec, 1.5);
     assert.equal(parsed.holdDurationSec, 0.5);
+    assert.equal(parsed.ignoreBottomPx, 48);
+    assert.equal(Boolean(parseDiffArgs([baseDir, headDir, "--ignore-bottom-px", "-1"]).error), true);
     assert.equal(Boolean(parseDiffArgs([baseDir, headDir, "--wipe-duration", "0"]).error), true);
 
     const wipeDir = path.join(dir, "wipes");
