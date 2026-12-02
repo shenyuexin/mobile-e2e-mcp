@@ -30,6 +30,8 @@ export interface VerifyMatrixTargetSummary {
   summaryJsonRelPath: string;
   reportHtmlRelPath: string;
   failurePacketRelPath?: string;
+  /** Isolated worker slot used for this target's ports and artifacts dir. */
+  workerIndex?: number;
 }
 
 export interface VerifyMatrixSummary {
@@ -38,9 +40,24 @@ export interface VerifyMatrixSummary {
   passed: number;
   failed: number;
   targets: VerifyMatrixTargetSummary[];
+  /** Effective concurrency used for matrix execution (1..8). */
+  concurrency?: number;
+}
+
+export interface VerifyMatrixConcurrencyOptions {
+  concurrency?: number;
+  claimCeiling?: number;
+}
+
+export interface VerifyMatrixPortRange {
+  startPort: number;
+  endPort: number;
 }
 
 const VALID_LABEL_RE = /^[A-Za-z0-9._-]+$/;
+const MIN_CONCURRENCY = 1;
+const MAX_CONCURRENCY = 8;
+const DEFAULT_CONCURRENCY = 1;
 const VALID_RUNNER_PROFILES = new Set<RunnerProfile>([
   "phase1",
   "native_android",
@@ -154,4 +171,78 @@ export function loadMatrixConfig(configPath: string, cwd: string): VerifyMatrixC
   }
 
   return { targets };
+}
+
+/** Clamps a requested concurrency to the supported `1..8` window. */
+export function clampVerifyConcurrency(value: number | undefined, claimCeiling?: number): number {
+  const requested = Number.isFinite(value) ? Math.floor(value as number) : DEFAULT_CONCURRENCY;
+  const clamped = Math.max(MIN_CONCURRENCY, Math.min(MAX_CONCURRENCY, requested));
+  if (claimCeiling === undefined || !Number.isFinite(claimCeiling)) {
+    return clamped;
+  }
+  return Math.max(MIN_CONCURRENCY, Math.min(clamped, Math.floor(claimCeiling)));
+}
+
+/**
+ * Reserves a disjoint port range for one worker slot. With a fixed `stride`,
+ * two workers never receive overlapping ports.
+ */
+export function reserveMatrixPortRange(
+  workerIndex: number,
+  basePort: number,
+  stride: number,
+): VerifyMatrixPortRange {
+  if (!Number.isInteger(workerIndex) || workerIndex < 0) {
+    throw new Error(`Invalid matrix workerIndex "${workerIndex}". Expected a non-negative integer.`);
+  }
+  if (!Number.isInteger(basePort) || basePort < 1 || basePort > 65535) {
+    throw new Error(`Invalid matrix basePort "${basePort}". Expected 1..65535.`);
+  }
+  if (!Number.isInteger(stride) || stride < 1) {
+    throw new Error(`Invalid matrix port stride "${stride}". Expected a positive integer.`);
+  }
+  const startPort = basePort + workerIndex * stride;
+  const endPort = startPort + stride - 1;
+  if (startPort > 65535 || endPort > 65535) {
+    throw new Error(`Matrix port range for worker ${workerIndex} (${startPort}-${endPort}) exceeds 65535.`);
+  }
+  return { startPort, endPort };
+}
+
+/** Resolves an isolated artifacts/work directory for a target worker slot. */
+export function resolveWorkerWorkDir(baseDir: string, targetName: string, workerIndex: number): string {
+  const safeName = targetName.trim().replace(/[^A-Za-z0-9._-]+/g, "-") || "target";
+  const safeIndex = Number.isInteger(workerIndex) && workerIndex >= 0 ? workerIndex : 0;
+  return path.resolve(baseDir, "targets", safeName, `slot-${safeIndex}`);
+}
+
+/**
+ * Runs matrix items with bounded concurrency. Results always follow the input
+ * order, even when later items finish before earlier ones. Each worker gets a
+ * stable isolated slot index for port/workspace allocation.
+ */
+export async function runConcurrentVerifyMatrix<T, R>(
+  items: readonly T[],
+  workerFn: (item: T, itemIndex: number, workerIndex: number) => Promise<R>,
+  options: VerifyMatrixConcurrencyOptions = {},
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const effectiveWorkers = Math.min(
+    clampVerifyConcurrency(options.concurrency, options.claimCeiling),
+    items.length,
+  );
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  const worker = async (workerIndex: number): Promise<void> => {
+    for (;;) {
+      const itemIndex = nextIndex;
+      nextIndex += 1;
+      if (itemIndex >= items.length) break;
+      results[itemIndex] = await workerFn(items[itemIndex]!, itemIndex, workerIndex);
+    }
+  };
+
+  await Promise.all(Array.from({ length: effectiveWorkers }, (_, index) => worker(index)));
+  return results;
 }

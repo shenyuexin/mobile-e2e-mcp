@@ -52,6 +52,17 @@ function readWdaResponseValue(data: unknown): unknown {
 	return data;
 }
 
+function readWdaSessionId(data: unknown): string | undefined {
+	if (!data || typeof data !== "object") return undefined;
+	const envelope = data as Record<string, unknown>;
+	const value =
+		envelope.value && typeof envelope.value === "object"
+			? (envelope.value as Record<string, unknown>)
+			: undefined;
+	const candidate = value?.sessionId ?? envelope.sessionId;
+	return typeof candidate === "string" && candidate.length > 0 ? candidate : undefined;
+}
+
 export { resolveIdbCliPath, resolveIdbCompanionPath };
 
 export interface AndroidUiSnapshot {
@@ -442,7 +453,50 @@ export async function executeUiActionCommand(options: {
 		}
 
 		try {
-			const response = await fetch(`${baseUrl}${wdaPath}`, {
+			let resolvedWdaPath = wdaPath;
+			if (resolvedWdaPath.includes("__auto__")) {
+				const statusResponse = await fetch(`${baseUrl}/status`, {
+					method: "GET",
+					signal: AbortSignal.timeout(10000),
+				});
+				if (!statusResponse.ok) {
+					result.execution = {
+						exitCode: 1,
+						stdout: "",
+						stderr: `WDA /status returned ${statusResponse.status}`,
+					};
+					return result;
+				}
+				let sessionId = readWdaSessionId(await statusResponse.json());
+				if (!sessionId) {
+					const sessionResponse = await fetch(`${baseUrl}/session`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ capabilities: {} }),
+						signal: AbortSignal.timeout(10000),
+					});
+					if (!sessionResponse.ok) {
+						result.execution = {
+							exitCode: 1,
+							stdout: "",
+							stderr: `WDA session creation returned ${sessionResponse.status}`,
+						};
+						return result;
+					}
+					sessionId = readWdaSessionId(await sessionResponse.json());
+				}
+				if (!sessionId) {
+					result.execution = {
+						exitCode: 1,
+						stdout: "",
+						stderr: "Unable to resolve an active WDA session id for __auto__ route.",
+					};
+					return result;
+				}
+				resolvedWdaPath = resolvedWdaPath.replace("__auto__", encodeURIComponent(sessionId));
+			}
+
+			const response = await fetch(`${baseUrl}${resolvedWdaPath}`, {
 				method,
 				headers:
 					method === "POST"

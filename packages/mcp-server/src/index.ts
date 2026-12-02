@@ -1154,7 +1154,7 @@ const TOOL_DESCRIPTORS: ReadonlyArray<ToolDescriptor> = [
 	defineToolDescriptor({
 		name: TOOL_NAMES.auditUiSurface,
 		description:
-			"Run deterministic structural, HIG/Material touch-target, overlap, edge-clipping, accessibility-ID, and raw i18n key audits on the current screen or provided UI nodes.",
+			"Run deterministic structural, HIG/Material touch-target, hit-target bite, floating-chrome occlusion, containment, text-truncation, overlap, edge-clipping, accessibility-ID, and raw i18n key audits on the current screen or provided UI nodes.",
 		handler: auditUiSurface,
 		policy: { enforced: true, requiredScopes: ["read"] },
 		session: { required: true, requireResolvedSessionContext: true },

@@ -67,7 +67,7 @@ function looksLikeSettingsHome(texts: string[]): boolean {
  * Run auth pre-flight checks.
  */
 export async function checkAuth(
-  config: Pick<ExplorerConfig, "auth" | "appId" | "platform" | "launchEnv">,
+  config: Pick<ExplorerConfig, "auth" | "appId" | "platform" | "launchEnv" | "seedUrl">,
   mcp: McpToolInterface,
   options: { iosForegroundPollAttempts?: number; iosForegroundPollDelayMs?: number } = {},
 ): Promise<{ success: boolean; reason?: string }> {
@@ -99,6 +99,7 @@ export async function checkAuth(
     const launchResult = await mcp.launchApp({
       appId: config.appId,
       ...(config.launchEnv ? { launchEnv: config.launchEnv } : {}),
+      ...(config.seedUrl ? { launchUrl: config.seedUrl } : {}),
       ...(isIos ? { terminateRunning: true } : {}),
     });
     if (launchResult.status !== "success" && launchResult.status !== "partial") {

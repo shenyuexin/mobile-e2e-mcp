@@ -3,6 +3,10 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
+import type {
+  VerifyStepProbeCheck,
+  VerifyStepProbeSpec as WatchdogStepProbeSpec,
+} from "./verify-watchdog.js";
 
 export type VerifyProbeOp = "lte" | "lt" | "gte" | "gt" | "eq" | "neq" | "exists";
 export type VerifyProbePhase = "preflight" | "verify" | "teardown" | "all";
@@ -101,6 +105,8 @@ export interface VerifyProbeConfigFile {
   baselineMetadata?: PerfBaselineMetadata;
   forbiddenFields?: string[];
   probes: VerifyProbeDefinition[];
+  /** Step-phase watchdog specs. Backwards compatible: absent when unused. */
+  stepProbes?: WatchdogStepProbeSpec[];
 }
 
 export interface VerifyProbeResultEntry {
@@ -147,6 +153,13 @@ const VALID_PROBE_PHASES = new Set<VerifyProbePhase>(["preflight", "verify", "te
 const VALID_PROBE_METHODS = new Set<VerifyProbeMethod>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]);
 const VALID_AGGREGATE_MODES = new Set<VerifyProbeAggregateMode>(["last", "median", "max", "min", "p90"]);
 const VALID_RATCHET_MODES = new Set<VerifyProbeRatchetMode>(["additive", "max_of"]);
+const VALID_STEP_PROBE_CHECKS = new Set<VerifyStepProbeCheck>([
+  "ui-tree",
+  "logcat",
+  "syslog",
+  "perf",
+  "hang",
+]);
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 const DEFAULT_POLL_INTERVAL_MS = 350;
 const DEFAULT_SAMPLE_INTERVAL_MS = 200;
@@ -395,6 +408,54 @@ function validateUrlOrTemplate(urlStr: string, probeName: string): void {
   }
 }
 
+/** Parses a single step-watchdog spec from raw probe config JSON. */
+function parseStepProbeSpec(
+  raw: Record<string, unknown>,
+  label: string,
+  configPath: string,
+): WatchdogStepProbeSpec {
+  const checksRaw = raw.checks;
+  if (!Array.isArray(checksRaw) || checksRaw.length === 0) {
+    throw new Error(`Step probe "${label}" in "${configPath}" must specify a non-empty "checks" array.`);
+  }
+  const checks: VerifyStepProbeCheck[] = [];
+  for (const check of checksRaw) {
+    if (typeof check !== "string" || !VALID_STEP_PROBE_CHECKS.has(check as VerifyStepProbeCheck)) {
+      throw new Error(`Step probe "${label}" has invalid check "${String(check)}".`);
+    }
+    checks.push(check as VerifyStepProbeCheck);
+  }
+
+  const readPositive = (key: "settleMs" | "timeoutMs"): number | undefined => {
+    const value = raw[key];
+    if (value === undefined) return undefined;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error(`Step probe "${label}" ${key} must be a non-negative finite number.`);
+    }
+    return Math.floor(value);
+  };
+  const stepIndexRaw = raw.stepIndex;
+  if (
+    stepIndexRaw !== undefined &&
+    (typeof stepIndexRaw !== "number" || !Number.isInteger(stepIndexRaw) || stepIndexRaw < 0)
+  ) {
+    throw new Error(`Step probe "${label}" stepIndex must be a non-negative integer.`);
+  }
+
+  const spec: WatchdogStepProbeSpec = { checks };
+  if (typeof raw.id === "string" && raw.id.trim()) spec.id = raw.id.trim();
+  if (typeof stepIndexRaw === "number") spec.stepIndex = stepIndexRaw;
+  if (typeof raw.stepName === "string" && raw.stepName.trim()) spec.stepName = raw.stepName.trim();
+  if (typeof raw.stepAction === "string" && raw.stepAction.trim()) spec.stepAction = raw.stepAction.trim();
+  const settleMs = readPositive("settleMs");
+  if (settleMs !== undefined) spec.settleMs = settleMs;
+  const timeoutMs = readPositive("timeoutMs");
+  if (timeoutMs !== undefined && timeoutMs > 0) spec.timeoutMs = timeoutMs;
+  if (typeof raw.logPattern === "string" && raw.logPattern.trim()) spec.logPattern = raw.logPattern.trim();
+  spec.phase = "step";
+  return spec;
+}
+
 /** Loads and validates a `verify` custom HTTP probe config JSON file. */
 export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeConfigFile {
   const resolved = path.resolve(cwd, configPath);
@@ -411,8 +472,10 @@ export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeCon
     throw new Error(`Probe config "${resolved}" must be a JSON object.`);
   }
   const obj = parsed as Record<string, unknown>;
-  if (!Array.isArray(obj.probes) || obj.probes.length === 0) {
-    throw new Error(`Probe config "${resolved}" must specify a non-empty "probes" array.`);
+  const hasStepProbesOnly =
+    Array.isArray(obj.stepProbes) && obj.stepProbes.length > 0 && !Array.isArray(obj.probes);
+  if ((!Array.isArray(obj.probes) || obj.probes.length === 0) && !hasStepProbesOnly) {
+    throw new Error(`Probe config "${resolved}" must specify a non-empty "probes" or "stepProbes" array.`);
   }
 
   const rootForbiddenFields = validateStringList(obj.forbiddenFields, `Config "${resolved}" forbiddenFields`);
@@ -437,15 +500,16 @@ export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeCon
   }
 
   const probes: VerifyProbeDefinition[] = [];
+  const stepProbes: WatchdogStepProbeSpec[] = [];
   const seenNames = new Set<string>();
-  for (let i = 0; i < obj.probes.length; i += 1) {
-    const rawProbe = obj.probes[i];
+  const probesRaw: unknown[] = Array.isArray(obj.probes) ? (obj.probes as unknown[]) : [];
+  for (let i = 0; i < probesRaw.length; i += 1) {
+    const rawProbe = probesRaw[i];
     if (!rawProbe || typeof rawProbe !== "object" || Array.isArray(rawProbe)) {
       throw new Error(`Probe entry probes[${i}] in "${resolved}" must be an object.`);
     }
     const probe = rawProbe as Record<string, unknown>;
     const name = typeof probe.name === "string" ? probe.name.trim() : "";
-    const urlStr = typeof probe.url === "string" ? probe.url.trim() : "";
     if (!name) {
       throw new Error(`Probe entry probes[${i}] in "${resolved}" is missing a valid "name".`);
     }
@@ -453,6 +517,21 @@ export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeCon
       throw new Error(`Duplicate probe name "${name}" in "${resolved}".`);
     }
     seenNames.add(name);
+
+    // `phase: "step"`, `step`, or `onStep` mark a step-phase watchdog probe.
+    // These carry no HTTP URL and are parsed into the stepProbes collection,
+    // leaving existing post/preflight/verify/teardown probes untouched.
+    const stepTarget = probe.step ?? probe.onStep;
+    if (probe.phase === "step" || stepTarget !== undefined) {
+      const stepSource =
+        stepTarget && typeof stepTarget === "object" && !Array.isArray(stepTarget)
+          ? { ...(stepTarget as Record<string, unknown>), ...probe }
+          : { ...probe, stepName: typeof stepTarget === "string" ? stepTarget : probe.stepName };
+      stepProbes.push(parseStepProbeSpec(stepSource, name, resolved));
+      continue;
+    }
+
+    const urlStr = typeof probe.url === "string" ? probe.url.trim() : "";
     validateUrlOrTemplate(urlStr, name);
 
     let method: VerifyProbeMethod | undefined;
@@ -604,6 +683,19 @@ export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeCon
     });
   }
 
+  if (Array.isArray(obj.stepProbes)) {
+    for (let i = 0; i < obj.stepProbes.length; i += 1) {
+      const raw = obj.stepProbes[i];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new Error(`Step probe entry stepProbes[${i}] in "${resolved}" must be an object.`);
+      }
+      const stepId = typeof (raw as Record<string, unknown>).id === "string"
+        ? String((raw as Record<string, unknown>).id)
+        : `stepProbes[${i}]`;
+      stepProbes.push(parseStepProbeSpec(raw as Record<string, unknown>, stepId, resolved));
+    }
+  }
+
   return {
     ...(typeof obj.baselinePath === "string" && obj.baselinePath.trim().length > 0
       ? { baselinePath: obj.baselinePath.trim() }
@@ -612,6 +704,7 @@ export function loadProbeConfig(configPath: string, cwd: string): VerifyProbeCon
     ...(baselineMetadata ? { baselineMetadata } : {}),
     ...(rootForbiddenFields ? { forbiddenFields: rootForbiddenFields } : {}),
     probes,
+    ...(stepProbes.length > 0 ? { stepProbes } : {}),
   };
 }
 

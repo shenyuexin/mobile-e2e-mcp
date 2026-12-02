@@ -6,6 +6,7 @@ import {
   type Platform,
   type RunnerProfile,
   type ToolSetName,
+  type UiAuditContainmentRule,
 } from "@mobile-e2e-mcp/contracts";
 
 export const DEFAULT_PROJECT_CONFIG_PATH = ".e2e/config.yaml";
@@ -20,6 +21,11 @@ export interface ProjectE2EExplorerConfig {
   mode?: "smoke" | "scoped" | "full";
   maxDepth?: number;
   output?: string;
+  seedFlow?: string;
+  seedUrl?: string;
+  seedTapIds?: string[];
+  scopeContainerId?: string;
+  scopeBounds?: { x: number; y: number; width: number; height: number };
 }
 
 export interface ProjectE2EAuditConfig {
@@ -27,6 +33,10 @@ export interface ProjectE2EAuditConfig {
   baselineMode?: "compare" | "update";
   output?: string;
   failOnRegression?: boolean;
+  minCenterDistancePt?: number;
+  floatingChromeIds?: string[];
+  containmentRules?: UiAuditContainmentRule[];
+  checkTextTruncation?: boolean;
 }
 
 export interface ProjectE2EVerifyConfig {
@@ -39,6 +49,16 @@ export interface ProjectE2EVerifyConfig {
   output?: string;
   probeConfig?: string;
   matrixConfig?: string;
+  /** Programmatic journey files (`.mjs` / `.js` / `.ts`). */
+  journeys?: string[];
+  /** Directory scanned for `*.journey.*` files. */
+  journeySuite?: string;
+  /** Concurrent matrix workers, clamped to 1..8. */
+  concurrency?: number;
+  /** Optional cap on simultaneously claimed targets/devices. */
+  claimCeiling?: number;
+  /** Changed-file pattern -> flows/journeys mapping for `--plan-from-diff`. */
+  impactMap?: Array<{ pattern: string; flows?: string[]; journeys?: string[] }>;
 }
 
 export interface ProjectE2EConfig {
@@ -135,6 +155,96 @@ function parseKeyValueLine(raw: string): { key: string; value: string } | undefi
   return { key, value };
 }
 
+function parseStringListValue(raw: unknown): string[] | undefined {
+  if (Array.isArray(raw)) {
+    const items = raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0).map((v) => v.trim());
+    return items.length > 0 ? items : undefined;
+  }
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parseStringListValue(parsed);
+        }
+      } catch {
+        // Fall back to comma-separated parsing.
+      }
+    }
+    const items = trimmed.split(",").map((item) => item.trim()).filter(Boolean);
+    return items.length > 0 ? items : undefined;
+  }
+  return undefined;
+}
+
+function parseContainmentRuleToken(token: string): UiAuditContainmentRule | undefined {
+  const parts = token.split(":");
+  const targetIdPrefix = parts[0]?.trim() ?? "";
+  const containerId = parts[1]?.trim() ?? "";
+  const toleranceRaw = parts[2]?.trim();
+  if (!targetIdPrefix || !containerId) {
+    return undefined;
+  }
+  const tolerancePt = toleranceRaw ? Number(toleranceRaw) : undefined;
+  if (toleranceRaw && (!Number.isFinite(tolerancePt) || (tolerancePt ?? 0) < 0)) {
+    return undefined;
+  }
+  return {
+    targetIdPrefix,
+    containerId,
+    ...(tolerancePt !== undefined ? { tolerancePt } : {}),
+  };
+}
+
+function parseContainmentRulesValue(raw: unknown): UiAuditContainmentRule[] | undefined {
+  const candidate =
+    typeof raw === "string" && raw.trim().startsWith("[")
+      ? (() => {
+          try {
+            return JSON.parse(raw);
+          } catch {
+            return raw;
+          }
+        })()
+      : raw;
+  if (Array.isArray(candidate)) {
+    const rules: UiAuditContainmentRule[] = [];
+    for (const item of candidate) {
+      if (typeof item === "string") {
+        const parsed = parseContainmentRuleToken(item);
+        if (parsed) rules.push(parsed);
+      } else if (item && typeof item === "object" && !Array.isArray(item)) {
+        const obj = item as Record<string, unknown>;
+        const targetIdPrefix = typeof obj.targetIdPrefix === "string" ? obj.targetIdPrefix.trim() : "";
+        const containerId = typeof obj.containerId === "string" ? obj.containerId.trim() : "";
+        const toleranceRaw = obj.tolerancePt;
+        const tolerancePt = typeof toleranceRaw === "string" ? Number(toleranceRaw) : toleranceRaw;
+        if (
+          targetIdPrefix &&
+          containerId &&
+          (tolerancePt === undefined || (typeof tolerancePt === "number" && Number.isFinite(tolerancePt) && tolerancePt >= 0))
+        ) {
+          rules.push({
+            targetIdPrefix,
+            containerId,
+            ...(tolerancePt !== undefined ? { tolerancePt } : {}),
+          });
+        }
+      }
+    }
+    return rules.length > 0 ? rules : undefined;
+  }
+  if (typeof candidate === "string" && candidate.trim().length > 0) {
+    const rules = candidate
+      .split(",")
+      .map((token) => parseContainmentRuleToken(token.trim()))
+      .filter((rule): rule is UiAuditContainmentRule => Boolean(rule));
+    return rules.length > 0 ? rules : undefined;
+  }
+  return undefined;
+}
+
 function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
   const config: ProjectE2EConfig = { version: 1 };
   if (typeof rawObj.appId === "string" && rawObj.appId.length > 0) config.appId = rawObj.appId;
@@ -181,6 +291,29 @@ function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
       explorer.maxDepth = Math.floor(expObj.maxDepth);
     }
     if (typeof expObj.output === "string" && expObj.output.length > 0) explorer.output = expObj.output;
+    if (typeof expObj.seedFlow === "string" && expObj.seedFlow.length > 0) explorer.seedFlow = expObj.seedFlow;
+    if (typeof expObj.seedUrl === "string" && expObj.seedUrl.length > 0) explorer.seedUrl = expObj.seedUrl;
+    if (typeof expObj.scopeContainerId === "string" && expObj.scopeContainerId.length > 0) {
+      explorer.scopeContainerId = expObj.scopeContainerId;
+    }
+    if (Array.isArray(expObj.seedTapIds)) {
+      const ids = expObj.seedTapIds.filter((id): id is string => typeof id === "string" && id.length > 0);
+      if (ids.length > 0) explorer.seedTapIds = ids;
+    } else if (typeof expObj.seedTapIds === "string" && expObj.seedTapIds.length > 0) {
+      const ids = expObj.seedTapIds.split(",").map((id) => id.trim()).filter(Boolean);
+      if (ids.length > 0) explorer.seedTapIds = ids;
+    }
+    if (typeof expObj.scopeBounds === "string") {
+      const parts = expObj.scopeBounds.split(",").map((part) => Number(part.trim()));
+      if (
+        parts.length === 4 &&
+        parts.every((part) => Number.isFinite(part)) &&
+        parts[2]! > 0 &&
+        parts[3]! > 0
+      ) {
+        explorer.scopeBounds = { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! };
+      }
+    }
     if (Object.keys(explorer).length > 0) config.explorer = explorer;
   }
 
@@ -200,6 +333,26 @@ function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
       audit.failOnRegression = auditObj.failOnRegression;
     } else if (auditObj.failOnRegression === "true" || auditObj.failOnRegression === "false") {
       audit.failOnRegression = auditObj.failOnRegression === "true";
+    }
+    const rawDistance =
+      typeof auditObj.minCenterDistancePt === "string"
+        ? Number(auditObj.minCenterDistancePt)
+        : auditObj.minCenterDistancePt;
+    if (typeof rawDistance === "number" && Number.isFinite(rawDistance) && rawDistance > 0) {
+      audit.minCenterDistancePt = rawDistance;
+    }
+    const floatingChromeIds = parseStringListValue(auditObj.floatingChromeIds);
+    if (floatingChromeIds) {
+      audit.floatingChromeIds = floatingChromeIds;
+    }
+    const containmentRules = parseContainmentRulesValue(auditObj.containmentRules);
+    if (containmentRules) {
+      audit.containmentRules = containmentRules;
+    }
+    if (typeof auditObj.checkTextTruncation === "boolean") {
+      audit.checkTextTruncation = auditObj.checkTextTruncation;
+    } else if (auditObj.checkTextTruncation === "true" || auditObj.checkTextTruncation === "false") {
+      audit.checkTextTruncation = auditObj.checkTextTruncation === "true";
     }
     if (Object.keys(audit).length > 0) config.audit = audit;
   }
@@ -237,6 +390,46 @@ function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
     }
     if (typeof verifyObj.matrixConfig === "string" && verifyObj.matrixConfig.length > 0) {
       verify.matrixConfig = verifyObj.matrixConfig;
+    }
+    if (Array.isArray(verifyObj.journeys)) {
+      const journeys = verifyObj.journeys
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim());
+      if (journeys.length > 0) verify.journeys = journeys;
+    }
+    if (typeof verifyObj.journeySuite === "string" && verifyObj.journeySuite.length > 0) {
+      verify.journeySuite = verifyObj.journeySuite;
+    }
+    const readPositiveInt = (value: unknown): number | undefined => {
+      const num = typeof value === "string" ? Number(value) : value;
+      return typeof num === "number" && Number.isFinite(num) ? Math.floor(num) : undefined;
+    };
+    const concurrency = readPositiveInt(verifyObj.concurrency);
+    if (concurrency !== undefined) verify.concurrency = Math.max(1, Math.min(8, concurrency));
+    const claimCeiling = readPositiveInt(verifyObj.claimCeiling);
+    if (claimCeiling !== undefined && claimCeiling >= 1) verify.claimCeiling = claimCeiling;
+    const rawImpactMap = typeof verifyObj.impactMap === "string"
+      ? (() => { try { return JSON.parse(verifyObj.impactMap); } catch { return undefined; } })()
+      : verifyObj.impactMap;
+    if (Array.isArray(rawImpactMap)) {
+      const impactMap = rawImpactMap
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry))
+        .map((entry) => {
+          const normalized: { pattern: string; flows?: string[]; journeys?: string[] } = {
+            pattern: typeof entry.pattern === "string" ? entry.pattern.trim() : "",
+          };
+          const readList = (value: unknown): string[] | undefined =>
+            Array.isArray(value)
+              ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim())
+              : undefined;
+          const flows = readList(entry.flows);
+          const journeys = readList(entry.journeys);
+          if (flows) normalized.flows = flows;
+          if (journeys) normalized.journeys = journeys;
+          return normalized;
+        })
+        .filter((entry) => entry.pattern.length > 0);
+      if (impactMap.length > 0) verify.impactMap = impactMap;
     }
     if (Object.keys(verify).length > 0) config.verify = verify;
   }
@@ -287,6 +480,18 @@ export function serializeProjectConfigYaml(config: ProjectE2EConfig): string {
     if (config.explorer.mode) lines.push(`  mode: ${config.explorer.mode}`);
     if (config.explorer.maxDepth !== undefined) lines.push(`  maxDepth: ${config.explorer.maxDepth}`);
     if (config.explorer.output) lines.push(`  output: ${formatYamlScalar(config.explorer.output)}`);
+    if (config.explorer.seedFlow) lines.push(`  seedFlow: ${formatYamlScalar(config.explorer.seedFlow)}`);
+    if (config.explorer.seedUrl) lines.push(`  seedUrl: ${formatYamlScalar(config.explorer.seedUrl)}`);
+    if (config.explorer.seedTapIds?.length) {
+      lines.push(`  seedTapIds: ${formatYamlScalar(config.explorer.seedTapIds.join(","))}`);
+    }
+    if (config.explorer.scopeContainerId) {
+      lines.push(`  scopeContainerId: ${formatYamlScalar(config.explorer.scopeContainerId)}`);
+    }
+    if (config.explorer.scopeBounds) {
+      const b = config.explorer.scopeBounds;
+      lines.push(`  scopeBounds: ${b.x},${b.y},${b.width},${b.height}`);
+    }
   } else {
     lines.push("explorer:");
     lines.push("  mode: scoped");
@@ -300,6 +505,18 @@ export function serializeProjectConfigYaml(config: ProjectE2EConfig): string {
     if (config.audit.output) lines.push(`  output: ${formatYamlScalar(config.audit.output)}`);
     if (config.audit.failOnRegression !== undefined) {
       lines.push(`  failOnRegression: ${config.audit.failOnRegression}`);
+    }
+    if (config.audit.minCenterDistancePt !== undefined) {
+      lines.push(`  minCenterDistancePt: ${config.audit.minCenterDistancePt}`);
+    }
+    if (config.audit.floatingChromeIds && config.audit.floatingChromeIds.length > 0) {
+      lines.push(`  floatingChromeIds: ${formatYamlScalar(config.audit.floatingChromeIds.join(","))}`);
+    }
+    if (config.audit.containmentRules && config.audit.containmentRules.length > 0) {
+      lines.push(`  containmentRules: ${JSON.stringify(config.audit.containmentRules)}`);
+    }
+    if (config.audit.checkTextTruncation !== undefined) {
+      lines.push(`  checkTextTruncation: ${config.audit.checkTextTruncation}`);
     }
   }
 
@@ -319,6 +536,18 @@ export function serializeProjectConfigYaml(config: ProjectE2EConfig): string {
     if (config.verify.output) lines.push(`  output: ${formatYamlScalar(config.verify.output)}`);
     if (config.verify.probeConfig) lines.push(`  probeConfig: ${formatYamlScalar(config.verify.probeConfig)}`);
     if (config.verify.matrixConfig) lines.push(`  matrixConfig: ${formatYamlScalar(config.verify.matrixConfig)}`);
+    if (config.verify.journeys && config.verify.journeys.length > 0) {
+      lines.push("  journeys:");
+      for (const journey of config.verify.journeys) {
+        lines.push(`    - ${formatYamlScalar(journey)}`);
+      }
+    }
+    if (config.verify.journeySuite) lines.push(`  journeySuite: ${formatYamlScalar(config.verify.journeySuite)}`);
+    if (config.verify.concurrency !== undefined) lines.push(`  concurrency: ${config.verify.concurrency}`);
+    if (config.verify.claimCeiling !== undefined) lines.push(`  claimCeiling: ${config.verify.claimCeiling}`);
+    if (config.verify.impactMap && config.verify.impactMap.length > 0) {
+      lines.push(`  impactMap: ${JSON.stringify(config.verify.impactMap)}`);
+    }
   }
 
   lines.push("");
@@ -337,7 +566,7 @@ export function parseProjectConfigYaml(raw: string): ProjectE2EConfig {
 
   const root: Record<string, unknown> = { version: 1 };
   let activeSection: "launchEnv" | "hooks" | "explorer" | "audit" | "verify" | undefined;
-  let activeVerifyList = false;
+  let activeVerifyListKey: "flows" | "journeys" | undefined;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const withoutComment = stripInlineComment(rawLine);
@@ -348,14 +577,16 @@ export function parseProjectConfigYaml(raw: string): ProjectE2EConfig {
     const indent = withoutComment.length - withoutComment.trimStart().length;
     const content = withoutComment.trim();
 
-    if (indent > 0 && activeSection === "verify" && activeVerifyList && content.startsWith("- ")) {
+    if (indent > 0 && activeSection === "verify" && activeVerifyListKey && content.startsWith("- ")) {
       const verifyObj = (root.verify as Record<string, unknown>) ?? {};
-      const list = Array.isArray(verifyObj.flows) ? (verifyObj.flows as string[]) : [];
+      const list = Array.isArray(verifyObj[activeVerifyListKey])
+        ? (verifyObj[activeVerifyListKey] as string[])
+        : [];
       const item = unquoteYamlScalar(content.slice(2));
       if (item.length > 0) {
         list.push(item);
       }
-      verifyObj.flows = list;
+      verifyObj[activeVerifyListKey] = list;
       root.verify = verifyObj;
       continue;
     }
@@ -367,7 +598,7 @@ export function parseProjectConfigYaml(raw: string): ProjectE2EConfig {
 
     if (indent === 0) {
       activeSection = undefined;
-      activeVerifyList = false;
+      activeVerifyListKey = undefined;
       if (kv.value.length === 0) {
         if (
           kv.key === "launchEnv" ||
@@ -395,15 +626,19 @@ export function parseProjectConfigYaml(raw: string): ProjectE2EConfig {
 
     if (indent > 0 && activeSection) {
       const sectionObj = (root[activeSection] as Record<string, unknown>) ?? {};
-      if (activeSection === "verify" && kv.key === "flows" && kv.value.length === 0) {
-        activeVerifyList = true;
-        if (!Array.isArray(sectionObj.flows)) {
-          sectionObj.flows = [];
+      if (
+        activeSection === "verify" &&
+        (kv.key === "flows" || kv.key === "journeys") &&
+        kv.value.length === 0
+      ) {
+        activeVerifyListKey = kv.key;
+        if (!Array.isArray(sectionObj[kv.key])) {
+          sectionObj[kv.key] = [];
         }
         root.verify = sectionObj;
         continue;
       }
-      activeVerifyList = false;
+      activeVerifyListKey = undefined;
       if (kv.value.length > 0) {
         const unquoted = unquoteYamlScalar(kv.value);
         if (activeSection === "explorer" && kv.key === "maxDepth") {
@@ -412,7 +647,8 @@ export function parseProjectConfigYaml(raw: string): ProjectE2EConfig {
             sectionObj.maxDepth = Math.floor(parsedDepth);
           }
         } else if (
-          (activeSection === "audit" && kv.key === "failOnRegression") ||
+          (activeSection === "audit" &&
+            (kv.key === "failOnRegression" || kv.key === "checkTextTruncation")) ||
           (activeSection === "verify" &&
             (kv.key === "audit" ||
               kv.key === "explore" ||

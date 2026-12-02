@@ -80,6 +80,16 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `init` 会自动识别 Android、iOS、React Native / Expo 与 Flutter 工程，预填 `platform`、`appId`、`runnerProfile` 和仅供参考的 `buildCommand`；`--with-smoke-flow` 会生成带启动步骤与显式 settle 等待的 `.e2e/flows/smoke.yaml`。显式 flag 始终优先于自动识别。`setup-agent` 幂等地把 `@shenyuexin/mobile-e2e-mcp@latest` MCP 条目与简洁工作流指引合并进目标客户端配置，并保留无关 MCP server。`doctor` 解析 `axe --version`，当 AXe 低于 v2.2.0（`perform_gesture` 与 `axe serve` 的最低要求）时给出可直接复制的 `brew upgrade cameroncooke/axe/axe` 升级命令。以上都不新增 MCP 工具——注册表仍为 68 个工具 / 20 个核心工具。
 
+### Wave 1–3 能力补充
+
+- `audit_ui_surface` Geometry 2.0 新增 hit-target bite、浮层遮挡、包含关系违规与文本截断四类几何检查。
+- `verify` 新增 `--journeys` / `--journey-suite`（程序化 journey）、`--concurrency` / `--claim-ceiling`（有界并发设备矩阵）与 `--plan-from-diff`（变更文件影响映射）。
+- `capture --emit-contact-sheet [path]` 生成带状态边框的 2x 联系表；`capture --state-stub <json>` 在启动前向 app group / 共享容器写入夹具文件。
+- `doctor --check-selectors --app-source <dir>` 对照静态应用源码审计 flow 选择器。
+- `explore` 新增 `--seed-flow`、`--seed-url`、可重复的 `--seed-tap-id`、`--scope-container-id` 与 `--scope-bounds <x,y,w,h>`，使探索从种子子树开始且不会点击范围外的元素。
+- iOS 真机 `perform_gesture` 使用 WDA W3C Pointer Actions 支持 `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`，包含 `segmentDurationsMs` 与 `coordinateOrigin`。
+- `@shenyuexin/mobile-e2e-mcp/sdk` 导出上述几何、视觉、watchdog/journey/matrix、产物/选择器/变更规划与 iOS 扩展环境等程序化辅助函数；工具数量不变。
+
 ## Explorer：核心产品面
 
 Explorer 是这个仓库最核心的对外产品能力——一个内置于 MCP 服务器的 DFS 自动页面遍历引擎。它不是旁路附加的 crawler，而是把移动端 AI Agent 真正需要的一整套核心能力串成闭环：设备发现、可审计 session、UI inspection、受限 UI action、规则风险门控、中断/恢复处理以及结构化 evidence。
@@ -309,7 +319,7 @@ Source-of-truth 说明：
 
 ### 4）UI 感知、定位与交互
 
-`inspect_ui`、`query_ui`、`resolve_ui_target`、`audit_ui_surface`（支持通过 `baselinePath` / `baselineMode` 做结构基线增量门禁比对）、`scroll_only`、`perform_gesture`（iOS 模拟器通过 AXe v2.2+ 完整支持 `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap` 及单会话 `axe batch` 连发 `sequence`；Android 通过 `adb` 部分支持 `drag` / 两点 `draw` / `double_tap` 及对应 `sequence`）、`scroll_and_resolve_ui_target`、`wait_for_ui`、`wait_for_ui_stable`、`tap`、`tap_element`、`scroll_and_tap_element`、`type_text`、`type_into_element`、`navigate_back`（iOS 模拟器 AXe 只读/采集命令 `describe-ui` / `displays` / `screenshot` / `ping` 默认复用按 UDID 维护的常驻 `axe serve` 传输池，空闲自动释放，支持 `M2E_DISABLE_AXE_SERVE=1` 关闭；HID 输入命令保持单次调用以避免 `dtuhidd` 虚拟 HID 服务泄漏）
+`inspect_ui`、`query_ui`、`resolve_ui_target`、`audit_ui_surface`（支持通过 `baselinePath` / `baselineMode` 做结构基线增量门禁比对）、`scroll_only`、`perform_gesture`（iOS 模拟器通过 AXe v2.2+ 完整支持 `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap` 及单会话 `axe batch` 连发 `sequence`；Android 通过 `adb` 部分支持 `drag` / 两点 `draw` / `double_tap` 及对应 `sequence`；iOS 真机通过 WDA W3C Pointer Actions 支持 `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`，含 `segmentDurationsMs` 与 `coordinateOrigin`）、`scroll_and_resolve_ui_target`、`wait_for_ui`、`wait_for_ui_stable`、`tap`、`tap_element`、`scroll_and_tap_element`、`type_text`、`type_into_element`、`navigate_back`（iOS 模拟器 AXe 只读/采集命令 `describe-ui` / `displays` / `screenshot` / `ping` 默认复用按 UDID 维护的常驻 `axe serve` 传输池，空闲自动释放，支持 `M2E_DISABLE_AXE_SERVE=1` 关闭；HID 输入命令保持单次调用以避免 `dtuhidd` 虚拟 HID 服务泄漏）
 
 ### 5）证据、可观测与诊断
 

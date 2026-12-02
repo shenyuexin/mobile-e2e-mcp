@@ -7,6 +7,7 @@ import {
   type StartSessionInput,
   type ToolResult,
   type UiAuditBaselineMode,
+  type UiAuditContainmentRule,
 } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 import { requireCliFlagValue } from "./cli-args.js";
@@ -21,6 +22,10 @@ export interface AuditCommandOptions {
   baselinePath?: string;
   baselineMode?: UiAuditBaselineMode;
   ignoreBaselineMismatch: boolean;
+  minCenterDistancePt?: number;
+  floatingChromeIds: string[];
+  containmentRules: UiAuditContainmentRule[];
+  checkTextTruncation: boolean;
   output?: string;
   configPath?: string;
   dryRun: boolean;
@@ -45,6 +50,10 @@ Options:
   --baseline-path <path>        UI audit baseline JSON path
   --baseline-mode <compare|update>  Baseline behavior (default: compare)
   --ignore-baseline-mismatch    Compare even if baseline metadata mismatches current device/appearance
+  --min-center-distance <pt>    Flag adjacent interactive controls whose centers are closer than <pt>
+  --floating-chrome-id <id>     Detect cross-subtree occlusion from floating chrome ID/prefix (repeatable)
+  --contain <pref:cont[:tol]>   Require matching target prefix IDs to stay inside containerId bounds (repeatable)
+  --check-truncation            Flag visible ellipsis-truncated or overflowing control labels
   --output <path>               Output path for audit artifacts
   --config <path>               Project config path (default: .e2e/config.yaml)
   --dry-run                     Validate and build the audit command without device side effects
@@ -56,6 +65,9 @@ Options:
 export function parseAuditArgs(argv: string[]): AuditCommandOptions {
   const options: AuditCommandOptions = {
     ignoreBaselineMismatch: false,
+    floatingChromeIds: [],
+    containmentRules: [],
+    checkTextTruncation: false,
     dryRun: false,
     json: false,
     failOnRegression: false,
@@ -76,6 +88,54 @@ export function parseAuditArgs(argv: string[]): AuditCommandOptions {
       options.failOnRegression = true;
     } else if (arg === "--ignore-baseline-mismatch") {
       options.ignoreBaselineMismatch = true;
+    } else if (arg === "--check-truncation") {
+      options.checkTextTruncation = true;
+    } else if (arg === "--min-center-distance") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      const parsed = Number(next);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        options.error = `Invalid --min-center-distance "${next}". Expected a positive number.`;
+        return options;
+      }
+      options.minCenterDistancePt = parsed;
+      i += 1;
+    } else if (arg === "--floating-chrome-id") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.floatingChromeIds.push(next!);
+      i += 1;
+    } else if (arg === "--contain") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      const parts = next!.split(":");
+      const targetIdPrefix = parts[0]?.trim() ?? "";
+      const containerId = parts[1]?.trim() ?? "";
+      const toleranceRaw = parts[2]?.trim();
+      if (!targetIdPrefix || !containerId) {
+        options.error = `Invalid --contain "${next}". Expected <targetIdPrefix>:<containerId>[:tolerancePt].`;
+        return options;
+      }
+      const tolerancePt = toleranceRaw ? Number(toleranceRaw) : undefined;
+      if (toleranceRaw && (!Number.isFinite(tolerancePt) || (tolerancePt ?? 0) < 0)) {
+        options.error = `Invalid tolerance in --contain "${next}". Expected non-negative number.`;
+        return options;
+      }
+      options.containmentRules.push({
+        targetIdPrefix,
+        containerId,
+        ...(tolerancePt !== undefined ? { tolerancePt } : {}),
+      });
+      i += 1;
     } else if (arg === "--appearance") {
       const missing = requireCliFlagValue(arg, next);
       if (missing) {
@@ -241,6 +301,17 @@ export async function executeAudit(
     options.baselineMode ?? projectConfig?.audit?.baselineMode;
   const output = options.output ?? projectConfig?.audit?.output;
   const failOnRegression = options.failOnRegression || projectConfig?.audit?.failOnRegression === true;
+  const minCenterDistancePt = options.minCenterDistancePt ?? projectConfig?.audit?.minCenterDistancePt;
+  const floatingChromeIds =
+    options.floatingChromeIds.length > 0
+      ? options.floatingChromeIds
+      : (projectConfig?.audit?.floatingChromeIds ?? []);
+  const containmentRules =
+    options.containmentRules.length > 0
+      ? options.containmentRules
+      : (projectConfig?.audit?.containmentRules ?? []);
+  const checkTextTruncation =
+    options.checkTextTruncation || projectConfig?.audit?.checkTextTruncation === true;
 
   const startInput: StartSessionInput = {
     platform,
@@ -282,6 +353,10 @@ export async function executeAudit(
       : {}),
     ...(baselineMetadata ? { baselineMetadata } : {}),
     ...(options.ignoreBaselineMismatch ? { ignoreBaselineMetadataMismatch: true } : {}),
+    ...(minCenterDistancePt !== undefined ? { minCenterDistancePt } : {}),
+    ...(floatingChromeIds.length > 0 ? { floatingChromeIds } : {}),
+    ...(containmentRules.length > 0 ? { containmentRules } : {}),
+    ...(checkTextTruncation ? { checkTextTruncation: true } : {}),
     dryRun: options.dryRun,
   };
 

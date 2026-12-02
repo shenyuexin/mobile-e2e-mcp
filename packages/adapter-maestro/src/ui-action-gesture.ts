@@ -12,6 +12,7 @@ import {
   loadHarnessSelection,
   resolveRepoPath,
 } from "./harness-config.js";
+import { isIosSimulatorUdid } from "./ios-simulator-env.js";
 import { detectScreenBounds } from "./ui-model.js";
 import {
   captureIosUiSnapshot,
@@ -36,6 +37,9 @@ import {
 const MAX_FAILED_STDERR_SUMMARY_CHARS = 240;
 
 function formatGestureSubcommandLabel(command: string[]): string {
+  if (command[0] === "__wda_http__") {
+    return `wda ${command[2] ?? ""} ${command[3] ?? ""}`.trim();
+  }
   if (command[0] === "axe") {
     if (command[1] === "gesture" && command[2]) {
       return `axe gesture ${command[2]}`;
@@ -187,7 +191,7 @@ export async function performGestureWithMaestroTool(
         viewportBounds = { width: detected.width, height: detected.height };
       }
     }
-    if (!viewportBounds) {
+    if (!viewportBounds && isIosSimulatorUdid(deviceId)) {
       const screen = await resolveAxeSelectedScreen(deviceId, repoRoot);
       if (screen?.width && screen.height && screen.width > 0 && screen.height > 0) {
         viewportBounds = { width: screen.width, height: screen.height };
@@ -205,6 +209,7 @@ export async function performGestureWithMaestroTool(
       };
 
   const durationMsField = "durationMs" in resolved ? resolved.durationMs : undefined;
+  const segmentDurationsMsField = resolved.type === "draw" ? resolved.segmentDurationsMs : undefined;
   const stepCountField = resolved.type === "sequence" ? resolved.steps.length : undefined;
 
   if (!plan.supported) {
@@ -224,6 +229,7 @@ export async function performGestureWithMaestroTool(
         ...(resolved.containerBounds ? { containerBoundsApplied: resolved.containerBounds } : {}),
         resolvedPoints,
         ...(durationMsField !== undefined ? { durationMs: durationMsField } : {}),
+        ...(segmentDurationsMsField !== undefined ? { segmentDurationsMs: segmentDurationsMsField } : {}),
         ...(stepCountField !== undefined ? { stepCount: stepCountField } : {}),
         commandHistory: [],
         exitCode: null,
@@ -251,6 +257,7 @@ export async function performGestureWithMaestroTool(
         ...(resolved.containerBounds ? { containerBoundsApplied: resolved.containerBounds } : {}),
         resolvedPoints,
         ...(durationMsField !== undefined ? { durationMs: durationMsField } : {}),
+        ...(segmentDurationsMsField !== undefined ? { segmentDurationsMs: segmentDurationsMsField } : {}),
         ...(stepCountField !== undefined ? { stepCount: stepCountField } : {}),
         commandHistory: plan.commands,
         exitCode: 0,
@@ -337,6 +344,7 @@ export async function performGestureWithMaestroTool(
       ...(resolved.containerBounds ? { containerBoundsApplied: resolved.containerBounds } : {}),
       resolvedPoints,
       ...(durationMsField !== undefined ? { durationMs: durationMsField } : {}),
+      ...(segmentDurationsMsField !== undefined ? { segmentDurationsMs: segmentDurationsMsField } : {}),
       ...(stepCountField !== undefined ? { stepCount: stepCountField } : {}),
       commandHistory,
       exitCode: lastExitCode,

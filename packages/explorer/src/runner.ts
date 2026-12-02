@@ -20,6 +20,7 @@ import type {
   ExplorerConfig,
   ExplorerPlatform,
   ExplorationMode,
+  ExplorerScopeBounds,
   FailureStrategy,
 } from "./types.js";
 
@@ -55,6 +56,16 @@ export interface RunnerInput {
   launchEnv?: Record<string, string>;
   /** Export deterministic Maestro smoke flows to this directory. */
   exportFlows?: string;
+  /** Flow path executed once after launch to reach a seeded subtree. */
+  seedFlow?: string;
+  /** Deep link passed to launch_app before exploration. */
+  seedUrl?: string;
+  /** Resource ids tapped in order after launch. */
+  seedTapIds?: string[];
+  /** Restrict clickable elements to the matching UI container. */
+  scopeContainerId?: string;
+  /** Restrict clickable elements to those inside the bounds. */
+  scopeBounds?: ExplorerScopeBounds;
   /** Optional deterministic single-segment run directory name. */
   runId?: string;
   /** Opt-in redaction configuration applied to generated report files. */
@@ -160,7 +171,7 @@ export async function runExplore(
   const mcp = createMcpAdapter(server, sessionCtx);
   try {
     const authResult = await checkAuth(
-      { auth: config.auth, appId: config.appId, platform: config.platform, launchEnv },
+      { auth: config.auth, appId: config.appId, platform: config.platform, launchEnv, seedUrl: config.seedUrl },
       mcp,
     );
     if (!authResult.success) {

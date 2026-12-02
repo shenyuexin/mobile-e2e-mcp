@@ -21,7 +21,16 @@ import type { ExplorerResult, InvokableServer, RunnerInput } from "@mobile-e2e-m
 import type { MobileE2EMcpServer } from "../server.js";
 import { hasUiAuditRegression } from "./audit-command.js";
 import { requireCliFlagValue } from "./cli-args.js";
-import { loadProjectConfig } from "./project-config.js";
+import {
+  collectChangedFilesFromGit,
+  planVerificationFromDiff,
+  type DiffPlanResult,
+} from "./diff-impact-planner.js";
+import {
+  loadProjectConfig,
+  type ProjectE2EAuditConfig,
+  type ProjectE2EExplorerConfig,
+} from "./project-config.js";
 import { collectGitProvenance, resolveArtifactBaseDir, type GitProvenance } from "./provenance.js";
 import { discoverFlowFiles, executeSingleFlow } from "./run-command.js";
 import {
@@ -34,8 +43,17 @@ import {
   type VerifySuiteSummary,
 } from "./verify-report.js";
 import {
+  executeVerifyJourney,
+  resolveJourneyInputs,
+  type VerifyJourneyResult,
+} from "./verify-journeys.js";
+import {
+  clampVerifyConcurrency,
   loadMatrixConfig,
   parseInlineTargetFlag,
+  reserveMatrixPortRange,
+  resolveWorkerWorkDir,
+  runConcurrentVerifyMatrix,
   type VerifyMatrixTargetSpec,
   type VerifyMatrixTargetSummary,
 } from "./verify-matrix.js";
@@ -47,6 +65,12 @@ import {
   type VerifyProbeConfigFile,
   type VerifyProbesSummary,
 } from "./verify-probes.js";
+import {
+  aggregateStepWatchdogResults,
+  runConfiguredStepWatchdogs,
+  type VerifyStepProbeResult,
+  type VerifyStepWatchdogDeps,
+} from "./verify-watchdog.js";
 
 export interface VerifyCommandOptions {
   configPath?: string;
@@ -60,6 +84,10 @@ export interface VerifyCommandOptions {
   policyProfile?: string;
   harnessConfigPath?: string;
   flows: string[];
+  journeys: string[];
+  journeySuite?: string;
+  concurrency?: number;
+  claimCeiling?: number;
   audit?: boolean;
   explore?: boolean;
   exploreTimeoutMs?: number;
@@ -73,6 +101,7 @@ export interface VerifyCommandOptions {
   sharedArtifacts: boolean;
   targets: VerifyMatrixTargetSpec[];
   matrixConfig?: string;
+  planFromDiff?: string;
   recordOnFailure?: boolean;
   suggestHeal?: boolean;
   failFast: boolean;
@@ -91,6 +120,7 @@ export interface VerifyCommandDependencies {
   allocateFreeLocalPort?: typeof allocateFreeLocalPort;
   selectUnlockedIosSimulator?: typeof selectUnlockedIosSimulator;
   removeIosAppSandboxPath?: typeof removeIosAppSandboxPath;
+  stepWatchdogDeps?: VerifyStepWatchdogDeps;
 }
 
 const VALID_RUNNER_PROFILES: readonly RunnerProfile[] = [
@@ -122,6 +152,10 @@ Options:
   --runner-profile <profile>    phase1 | native_android | native_ios | flutter_android
   --policy-profile <profile>    Policy profile override
   --flows <path>                Flow YAML file or directory (repeatable)
+  --journeys <paths>            Programmatic journey .mjs/.js/.ts files (comma-separated or repeatable)
+  --journey-suite <dir>         Directory scanned for *.journey.mjs/.js/.ts files
+  --concurrency <n>             Concurrent matrix workers, clamped to 1..8 (default: 1)
+  --claim-ceiling <n>           Cap on simultaneously claimed targets/devices
   --audit / --no-audit          Enable or disable audit_ui_surface stage
   --explore / --no-explore      Enable or disable bounded Explorer stage
   --explore-timeout-ms <ms>     Explorer timeout override in ms (>= 1000)
@@ -135,6 +169,7 @@ Options:
   --shared-artifacts            Store relative outputs in main git common root across worktrees
   --target <label:plat[:udid]>  Multi-device matrix target override (repeatable)
   --matrix-config <path>        Multi-device matrix JSON config path
+  --plan-from-diff [gitRef]     Select flows/journeys impacted by changed files (default: HEAD)
   --record-on-failure           Record failure-only video per flow (default from config)
   --no-record-on-failure        Disable per-flow video recording
   --suggest-heal                Emit proposal-only heal diffs when a flow fails
@@ -150,6 +185,7 @@ Options:
 export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
   const options: VerifyCommandOptions = {
     flows: [],
+    journeys: [],
     cleanSandboxPaths: [],
     probeVars: {},
     allocateDebugPort: false,
@@ -285,6 +321,40 @@ export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
       }
       options.flows.push(next!);
       i += 1;
+    } else if (arg === "--journeys") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.journeys.push(next!);
+      i += 1;
+    } else if (arg === "--journey-suite") {
+      const missing = requireCliFlagValue(arg, next);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      options.journeySuite = next;
+      i += 1;
+    } else if (arg === "--concurrency" || arg === "--claim-ceiling") {
+      const missing = requireCliFlagValue(arg, next, true);
+      if (missing) {
+        options.error = missing;
+        return options;
+      }
+      const parsed = Number(next);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 8) {
+        options.error = `Invalid ${arg} "${next}". Expected an integer between 1 and 8.`;
+        return options;
+      }
+      if (arg === "--concurrency") options.concurrency = parsed;
+      else options.claimCeiling = parsed;
+      i += 1;
+    } else if (arg === "--plan-from-diff") {
+      const value = argv[i + 1];
+      options.planFromDiff = value && !value.startsWith("-") ? value : "HEAD";
+      if (value && !value.startsWith("-")) i += 1;
     } else if (arg === "--explore-timeout-ms") {
       const missing = requireCliFlagValue(arg, next, true);
       if (missing) {
@@ -447,12 +517,15 @@ async function executeSingleTargetVerify(params: {
   policyProfile?: string;
   harnessConfigPath?: string;
   expandedFlows: string[];
+  journeys?: string[];
   auditEnabled: boolean;
   exploreEnabled: boolean;
   exploreMode?: "smoke" | "scoped" | "full";
   exploreMaxDepth?: number;
   exploreTimeoutMs?: number;
   launchEnv?: Record<string, string>;
+  auditConfig?: ProjectE2EAuditConfig;
+  explorerConfig?: ProjectE2EExplorerConfig;
   baselinePath?: string;
   baselineMode?: UiAuditBaselineMode;
   probeConfig?: VerifyProbeConfigFile;
@@ -594,7 +667,71 @@ async function executeSingleTargetVerify(params: {
     }
   }
 
-  // Stage 2: UI Surface Audit
+  // Stage 2: Programmatic Journeys
+  const journeyResults: VerifyJourneyResult[] = [];
+  for (const journeyPath of params.journeys ?? []) {
+    const journey = await executeVerifyJourney({
+      filePath: journeyPath,
+      platform,
+      target: runId,
+      dryRun,
+      artifactsDir: outputDirAbs,
+      ...(deviceId ? { deviceId } : {}),
+      ...(appId ? { appId } : {}),
+      ...(probeConfig?.stepProbes && probeConfig.stepProbes.length > 0
+        ? {
+            watchdogRunner: async ({ stepIndex, stepName }) => {
+              const res = await runConfiguredStepWatchdogs({
+                specs: probeConfig.stepProbes!,
+                steps: [{ stepIndex, stepName, stepAction: journeyPath }],
+                dryRun,
+                hasDevice: Boolean(deviceId) || platform === "android",
+                deps: deps.stepWatchdogDeps,
+              });
+              return res[0];
+            },
+          }
+        : {}),
+      log: (msg) => console.log(`  [journey] ${msg}`),
+    });
+    journeyResults.push(journey);
+    if (!dryRun && journey.status === "failed" && failFast) {
+      break;
+    }
+  }
+
+  // Stage 3: Step-phase watchdog probes (flow + journey step boundaries)
+  let stepWatchdogs: VerifyStepProbeResult[] | undefined;
+  if (probeConfig?.stepProbes && probeConfig.stepProbes.length > 0) {
+    const inFlightWatchdogs = journeyResults.flatMap((journey) =>
+      journey.steps.flatMap((step) => (step.watchdog ? [step.watchdog] : [])),
+    );
+    const remainingContexts = [
+      ...expandedFlows.map((flowPath, index) => ({ stepIndex: index, stepName: flowPath })),
+      ...journeyResults.flatMap((journey) =>
+        journey.steps
+          .filter((step) => !step.watchdog)
+          .map((step) => ({
+            stepIndex: step.index,
+            stepName: step.name,
+            stepAction: journey.filePath,
+          })),
+      ),
+    ];
+    const postWatchdogs =
+      remainingContexts.length > 0
+        ? await runConfiguredStepWatchdogs({
+            specs: probeConfig.stepProbes,
+            steps: remainingContexts,
+            dryRun,
+            hasDevice: Boolean(deviceId) || platform === "android",
+            deps: deps.stepWatchdogDeps,
+          })
+        : [];
+    stepWatchdogs = [...inFlightWatchdogs, ...postWatchdogs];
+  }
+
+  // Stage 4: UI Surface Audit
   let auditSummary: VerifyAuditSummary = {
     enabled: auditEnabled,
     status: "skipped",
@@ -628,6 +765,16 @@ async function executeSingleTargetVerify(params: {
         ...(appId ? { appId } : {}),
         outputPath: auditJsonPath,
         ...(baselinePath ? { baselinePath, baselineMode: baselineMode ?? "compare" } : {}),
+        ...(params.auditConfig?.minCenterDistancePt !== undefined
+          ? { minCenterDistancePt: params.auditConfig.minCenterDistancePt }
+          : {}),
+        ...(params.auditConfig?.floatingChromeIds?.length
+          ? { floatingChromeIds: params.auditConfig.floatingChromeIds }
+          : {}),
+        ...(params.auditConfig?.containmentRules?.length
+          ? { containmentRules: params.auditConfig.containmentRules }
+          : {}),
+        ...(params.auditConfig?.checkTextTruncation ? { checkTextTruncation: true } : {}),
         dryRun,
       };
       const auditResult = (await server.invoke(
@@ -655,7 +802,7 @@ async function executeSingleTargetVerify(params: {
     }
   }
 
-  // Stage 3: Bounded Explorer
+  // Stage 5: Bounded Explorer
   let explorerSummary: VerifyExplorerSummary = {
     enabled: exploreEnabled,
     status: "skipped",
@@ -683,6 +830,11 @@ async function executeSingleTargetVerify(params: {
         maxDepth: params.exploreMaxDepth,
         timeoutMs: params.exploreTimeoutMs,
         launchEnv: effectiveLaunchEnv,
+        ...(params.explorerConfig?.seedFlow ? { seedFlow: params.explorerConfig.seedFlow } : {}),
+        ...(params.explorerConfig?.seedUrl ? { seedUrl: params.explorerConfig.seedUrl } : {}),
+        ...(params.explorerConfig?.seedTapIds?.length ? { seedTapIds: params.explorerConfig.seedTapIds } : {}),
+        ...(params.explorerConfig?.scopeContainerId ? { scopeContainerId: params.explorerConfig.scopeContainerId } : {}),
+        ...(params.explorerConfig?.scopeBounds ? { scopeBounds: params.explorerConfig.scopeBounds } : {}),
         reportDir: exploreReportDir,
         runId,
         skipInterview: true,
@@ -707,9 +859,9 @@ async function executeSingleTargetVerify(params: {
     }
   }
 
-  // Stage 4: Custom HTTP Telemetry Probes & Performance Ratchets
+  // Stage 6: Custom HTTP Telemetry Probes & Performance Ratchets
   let probesSummary: VerifyProbesSummary | undefined;
-  if (probeConfig) {
+  if (probeConfig && probeConfig.probes.length > 0) {
     if (!usesPhasedProbes) {
       probesSummary = await executeVerifyProbes({
         config: probeConfig,
@@ -763,15 +915,26 @@ async function executeSingleTargetVerify(params: {
   const anyAuditFailed = auditSummary.status === "failed";
   const anyExplorerFailed = explorerSummary.status === "failed";
   const anyProbeFailed = probesSummary?.status === "failed";
+  const anyJourneyFailed = journeyResults.some((journey) => journey.status === "failed");
+  const anyWatchdogFailed = stepWatchdogs?.some((watchdog) => watchdog.status === "fail") ?? false;
   const overallStatus =
-    anyFlowFailed || anyAuditFailed || anyExplorerFailed || anyProbeFailed ? "failed" : "passed";
+    anyFlowFailed || anyAuditFailed || anyExplorerFailed || anyProbeFailed || anyJourneyFailed || anyWatchdogFailed
+      ? "failed"
+      : "passed";
 
+  const watchdogAggregate = stepWatchdogs ? aggregateStepWatchdogResults(stepWatchdogs) : undefined;
   const nextSuggestions = Array.from(
     new Set([
       ...flowEntries.flatMap((e) => e.nextSuggestions),
       ...auditSummary.nextSuggestions,
       ...(explorerSummary.error ? [explorerSummary.error] : []),
       ...(probesSummary?.entries.flatMap((e) => e.failures) ?? []),
+      ...journeyResults.flatMap((journey) =>
+        journey.error ? [`Journey '${journey.filePath}' failed: ${journey.error}`] : [],
+      ),
+      ...(watchdogAggregate && watchdogAggregate.failedSteps > 0
+        ? [`${watchdogAggregate.failedSteps} step watchdog probe(s) failed (crashes=${watchdogAggregate.crashCount}, hangs=${watchdogAggregate.hangCount}).`]
+        : []),
     ]),
   );
 
@@ -803,6 +966,8 @@ async function executeSingleTargetVerify(params: {
     audit: auditSummary,
     explorer: explorerSummary,
     ...(probesSummary ? { probes: probesSummary } : {}),
+    ...(stepWatchdogs ? { stepWatchdogs } : {}),
+    ...(journeyResults.length > 0 ? { journeys: journeyResults } : {}),
     artifacts: {
       summaryJsonPath,
       reportMdPath,
@@ -873,6 +1038,24 @@ export async function executeVerify(
         ? [projectConfig.flowPath]
         : [];
 
+  let expandedJourneys: string[] = [];
+  try {
+    expandedJourneys = resolveJourneyInputs(
+      options.journeys.length > 0 ? options.journeys : (verifyCfg?.journeys ?? []),
+      options.journeySuite ? [options.journeySuite] : (verifyCfg?.journeySuite ? [verifyCfg.journeySuite] : []),
+      cwd,
+    );
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+
+  const concurrency = options.concurrency ?? verifyCfg?.concurrency ?? 1;
+  const claimCeiling = options.claimCeiling ?? verifyCfg?.claimCeiling;
+  const effectiveConcurrency = clampVerifyConcurrency(concurrency, claimCeiling);
+  const portBasePort = 9100;
+  const portStride = 50;
+
   const auditEnabled = options.audit ?? verifyCfg?.audit ?? Boolean(projectConfig?.audit);
   const exploreEnabled = options.explore ?? verifyCfg?.explore ?? false;
   const recordOnFailure = options.recordOnFailure ?? verifyCfg?.recordOnFailure ?? true;
@@ -920,8 +1103,8 @@ export async function executeVerify(
   }
 
   const hasAnyProbe = Boolean(defaultProbeConfig) || Array.from(probeConfigByTarget.values()).some(Boolean);
-  if (configuredFlowInputs.length === 0 && !auditEnabled && !exploreEnabled && !hasAnyProbe) {
-    console.error("Nothing enabled for verify: configure verify.flows / --flows, --audit, --explore, or --probe-config.");
+  if (configuredFlowInputs.length === 0 && expandedJourneys.length === 0 && !auditEnabled && !exploreEnabled && !hasAnyProbe) {
+    console.error("Nothing enabled for verify: configure verify.flows / --flows, --journeys, --audit, --explore, or --probe-config.");
     return 2;
   }
 
@@ -935,6 +1118,24 @@ export async function executeVerify(
     for (const file of discovered.files) {
       if (file && !expandedFlows.includes(file)) {
         expandedFlows.push(file);
+      }
+    }
+  }
+
+  let diffPlan: DiffPlanResult | undefined;
+  if (options.planFromDiff !== undefined) {
+    diffPlan = planVerificationFromDiff({
+      changedFiles: collectChangedFilesFromGit(cwd, options.planFromDiff),
+      availableFlows: expandedFlows,
+      availableJourneys: expandedJourneys,
+      ...(verifyCfg?.impactMap ? { impactMap: verifyCfg.impactMap } : {}),
+    });
+    if (!diffPlan.fullSuiteFallback) {
+      for (let i = expandedFlows.length - 1; i >= 0; i -= 1) {
+        if (!diffPlan.flows.includes(expandedFlows[i]!)) expandedFlows.splice(i, 1);
+      }
+      for (let i = expandedJourneys.length - 1; i >= 0; i -= 1) {
+        if (!diffPlan.journeys.includes(expandedJourneys[i]!)) expandedJourneys.splice(i, 1);
       }
     }
   }
@@ -990,12 +1191,15 @@ export async function executeVerify(
       policyProfile,
       harnessConfigPath,
       expandedFlows,
+      journeys: expandedJourneys,
       auditEnabled,
       exploreEnabled,
       exploreMode: projectConfig?.explorer?.mode,
       exploreMaxDepth: projectConfig?.explorer?.maxDepth,
       exploreTimeoutMs: options.exploreTimeoutMs,
       launchEnv: projectConfig?.launchEnv,
+      auditConfig: projectConfig?.audit,
+      explorerConfig: projectConfig?.explorer,
       baselinePath: options.baselinePath ?? projectConfig?.audit?.baselinePath,
       baselineMode: options.baselineMode ?? projectConfig?.audit?.baselineMode,
       probeConfig: defaultProbeConfig,
@@ -1014,49 +1218,68 @@ export async function executeVerify(
     });
   } else {
     mkdirSync(outputDirAbs, { recursive: true });
-    const targetSummaries: VerifyMatrixTargetSummary[] = [];
-    const targetSuiteResults: VerifySuiteSummary[] = [];
-    for (const target of matrixTargets) {
-      const targetStartMs = Date.now();
-      const targetOutAbs = path.join(outputDirAbs, "targets", target.label);
-      const targetSuite = await executeSingleTargetVerify({
-        server,
-        cwd,
-        runId: `${runId}-${target.label}`,
-        startedAt: new Date(targetStartMs).toISOString(),
-        startedAtMs: targetStartMs,
-        outputDirAbs: targetOutAbs,
-        platform: target.platform,
-        deviceId: target.deviceId ?? deviceId,
-        appId: target.appId ?? appId,
-        runnerProfile: target.runnerProfile ?? runnerProfile,
-        policyProfile,
-        harnessConfigPath,
-        expandedFlows,
-        auditEnabled,
-        exploreEnabled,
-        exploreMode: projectConfig?.explorer?.mode,
-        exploreMaxDepth: projectConfig?.explorer?.maxDepth,
-        exploreTimeoutMs: options.exploreTimeoutMs,
-        launchEnv: projectConfig?.launchEnv,
-        baselinePath: target.baselinePath ?? options.baselinePath ?? projectConfig?.audit?.baselinePath,
-        baselineMode: options.baselineMode ?? projectConfig?.audit?.baselineMode,
-        probeConfig: probeConfigByTarget.get(target.label),
-        updateProbeBaseline: options.updateProbeBaseline,
-        probeVars: options.probeVars,
-        allocateDebugPort: options.allocateDebugPort,
-        lockSimulator: options.lockSimulator,
-        cleanSandboxPaths: options.cleanSandboxPaths,
-        provenance,
-        recordOnFailure,
-        suggestHeal,
-        failFast,
-        failOnRegression,
-        dryRun: options.dryRun,
-        deps: resolvedDeps,
-      });
-      targetSuiteResults.push(targetSuite);
-      targetSummaries.push({
+    const matrixResults = await runConcurrentVerifyMatrix(
+      matrixTargets,
+      async (target, _itemIndex, workerIndex) => {
+        const targetStartMs = Date.now();
+        const portRange = reserveMatrixPortRange(workerIndex, portBasePort, portStride);
+        // Isolated per-worker artifacts dir and reserved port range. No global
+        // process.chdir happens across async workers. Single-worker runs keep
+        // the legacy `targets/<label>` layout for backwards compatibility.
+        const targetOutAbs =
+          effectiveConcurrency > 1
+            ? resolveWorkerWorkDir(outputDirAbs, target.label, workerIndex)
+            : path.join(outputDirAbs, "targets", target.label);
+        const targetSuite = await executeSingleTargetVerify({
+          server,
+          cwd,
+          runId: `${runId}-${target.label}`,
+          startedAt: new Date(targetStartMs).toISOString(),
+          startedAtMs: targetStartMs,
+          outputDirAbs: targetOutAbs,
+          platform: target.platform,
+          deviceId: target.deviceId ?? deviceId,
+          appId: target.appId ?? appId,
+          runnerProfile: target.runnerProfile ?? runnerProfile,
+          policyProfile,
+          harnessConfigPath,
+          expandedFlows,
+          journeys: expandedJourneys,
+          auditEnabled,
+          exploreEnabled,
+          exploreMode: projectConfig?.explorer?.mode,
+          exploreMaxDepth: projectConfig?.explorer?.maxDepth,
+          exploreTimeoutMs: options.exploreTimeoutMs,
+          launchEnv: projectConfig?.launchEnv,
+          auditConfig: projectConfig?.audit,
+          explorerConfig: projectConfig?.explorer,
+          baselinePath: target.baselinePath ?? options.baselinePath ?? projectConfig?.audit?.baselinePath,
+          baselineMode: options.baselineMode ?? projectConfig?.audit?.baselineMode,
+          probeConfig: probeConfigByTarget.get(target.label),
+          updateProbeBaseline: options.updateProbeBaseline,
+          probeVars: {
+            ...options.probeVars,
+            matrixPortBase: String(portRange.startPort),
+            matrixPortEnd: String(portRange.endPort),
+          },
+          allocateDebugPort: options.allocateDebugPort,
+          lockSimulator: options.lockSimulator,
+          cleanSandboxPaths: options.cleanSandboxPaths,
+          provenance,
+          recordOnFailure,
+          suggestHeal,
+          failFast,
+          failOnRegression,
+          dryRun: options.dryRun,
+          deps: resolvedDeps,
+        });
+        return { target, targetSuite, workerIndex };
+      },
+      { concurrency: effectiveConcurrency, claimCeiling },
+    );
+    const targetSuiteResults = matrixResults.map((result) => result.targetSuite);
+    const targetSummaries: VerifyMatrixTargetSummary[] = matrixResults.map(
+      ({ target, targetSuite, workerIndex }) => ({
         label: target.label,
         platform: target.platform,
         ...(targetSuite.deviceId ? { deviceId: targetSuite.deviceId } : {}),
@@ -1072,8 +1295,9 @@ export async function executeVerify(
         ...(targetSuite.artifacts.failurePacketPath
           ? { failurePacketRelPath: toRelOrPosix(outputDirAbs, targetSuite.artifacts.failurePacketPath) }
           : {}),
-      });
-    }
+        workerIndex,
+      }),
+    );
 
     const completedAtMs = Date.now();
     const totalFlows = targetSuiteResults.reduce((acc, s) => acc + s.flows.total, 0);
@@ -1082,6 +1306,8 @@ export async function executeVerify(
     const anyTargetFailed = targetSummaries.some((t) => t.overallStatus === "failed");
     const passedTargets = targetSummaries.filter((t) => t.overallStatus === "passed").length;
     const allFlowEntries = targetSuiteResults.flatMap((s) => s.flows.entries);
+    const allJourneys = targetSuiteResults.flatMap((s) => s.journeys ?? []);
+    const allStepWatchdogs = targetSuiteResults.flatMap((s) => s.stepWatchdogs ?? []);
     const summaryJsonPath = path.join(outputDirAbs, "summary.json");
     const reportMdPath = path.join(outputDirAbs, "report.md");
     const reportHtmlPath = path.join(outputDirAbs, "report.html");
@@ -1125,12 +1351,15 @@ export async function executeVerify(
               ? "failed"
               : "passed",
       },
+      ...(allStepWatchdogs.length > 0 ? { stepWatchdogs: allStepWatchdogs } : {}),
+      ...(allJourneys.length > 0 ? { journeys: allJourneys } : {}),
       matrix: {
         enabled: true,
         total: targetSummaries.length,
         passed: passedTargets,
         failed: targetSummaries.length - passedTargets,
         targets: targetSummaries,
+        concurrency: effectiveConcurrency,
       },
       artifacts: {
         summaryJsonPath,
@@ -1149,6 +1378,8 @@ export async function executeVerify(
     writeFileSync(reportHtmlPath, formatVerifyHtml(summary), "utf-8");
   }
 
+  if (diffPlan) (summary as VerifySuiteSummary & { diffPlan?: DiffPlanResult }).diffPlan = diffPlan;
+
   if (options.json) {
     console.log(JSON.stringify(summary, null, 2));
   } else {
@@ -1165,8 +1396,16 @@ export async function executeVerify(
     if (summary.probes?.enabled) {
       console.log(`  probes:   ${summary.probes.passed}/${summary.probes.total} passed (${summary.probes.status})`);
     }
+    if (summary.stepWatchdogs && summary.stepWatchdogs.length > 0) {
+      const aggregate = aggregateStepWatchdogResults(summary.stepWatchdogs);
+      console.log(`  watchdog: ${aggregate.totalStepsProbed} step(s) probed, ${aggregate.failedSteps} failed`);
+    }
+    if (summary.journeys && summary.journeys.length > 0) {
+      const passed = summary.journeys.filter((journey) => journey.status === "passed").length;
+      console.log(`  journeys: ${passed}/${summary.journeys.length} passed`);
+    }
     if (summary.matrix?.enabled) {
-      console.log(`  matrix:   ${summary.matrix.passed}/${summary.matrix.total} targets passed`);
+      console.log(`  matrix:   ${summary.matrix.passed}/${summary.matrix.total} targets passed (concurrency=${summary.matrix.concurrency ?? 1})`);
     }
     if (summary.artifacts.failurePacketPath) {
       console.log(`  failure:  ${summary.artifacts.failurePacketPath}`);

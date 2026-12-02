@@ -1953,6 +1953,33 @@ export interface UiAuditBaselineDiff {
   newRegressions: UiAuditBaselineRegressionItem[];
   resolvedItems: UiAuditBaselineRegressionItem[];
 }
+export interface UiAuditContainmentRule {
+  targetIdPrefix: string;
+  containerId: string;
+  tolerancePt?: number;
+}
+export interface UiAuditHitTargetBiteFinding {
+  centerDistancePt: number;
+  minRequiredDistancePt: number;
+  overlapRatio: number;
+  a: UiAuditFindingNode;
+  b: UiAuditFindingNode;
+}
+export interface UiAuditFloatingOcclusionFinding {
+  overlapRatio: number;
+  floating: UiAuditFindingNode;
+  occluded: UiAuditFindingNode;
+}
+export interface UiAuditContainmentViolationFinding {
+  ruleContainerId: string;
+  target: UiAuditFindingNode;
+  containerBounds?: UiBounds;
+  reason: "outside_bounds" | "container_missing";
+}
+export interface UiAuditTruncatedTextFinding extends UiAuditFindingNode {
+  label: string;
+  reason: "ellipsis_suffix" | "width_overflow_estimate";
+}
 export interface AuditUiSurfaceInput {
   sessionId: string;
   platform?: Platform;
@@ -1967,6 +1994,10 @@ export interface AuditUiSurfaceInput {
   severeTouchTargetPt?: number;
   maxOverlapRatio?: number;
   minVisibleRatio?: number;
+  minCenterDistancePt?: number;
+  floatingChromeIds?: string[];
+  containmentRules?: UiAuditContainmentRule[];
+  checkTextTruncation?: boolean;
   i18nKeyPrefixes?: string[];
   nodes?: InspectUiNode[];
   baselinePath?: string;
@@ -2021,6 +2052,10 @@ export interface UiSurfaceAuditIssueCounts {
   duplicateA11yIds: number;
   rawI18nKeys: number;
   zeroSize: number;
+  hitTargetBites?: number;
+  floatingOcclusions?: number;
+  containmentViolations?: number;
+  truncatedTexts?: number;
   total: number;
 }
 export interface AuditUiSurfaceData {
@@ -2042,6 +2077,10 @@ export interface AuditUiSurfaceData {
   duplicateA11yIds: UiAuditDuplicateIdFinding[];
   rawI18nKeys: UiAuditRawI18nFinding[];
   zeroSize: UiAuditZeroSizeFinding[];
+  hitTargetBites?: UiAuditHitTargetBiteFinding[];
+  floatingOcclusions?: UiAuditFloatingOcclusionFinding[];
+  containmentViolations?: UiAuditContainmentViolationFinding[];
+  truncatedTexts?: UiAuditTruncatedTextFinding[];
   baselineDiff?: UiAuditBaselineDiff;
 }
 export type WaitForUiMode = "visible" | "gone" | "unique";
@@ -2155,11 +2194,24 @@ export interface ScrollOnlyData {
 /** Supported canvas/multi-touch gesture kinds for `perform_gesture`. */
 export type PerformGestureKind = "draw" | "drag" | "pinch" | "double_tap" | "two_finger_tap" | "sequence";
 export type PerformGestureCoordinateMode = "absolute" | "normalized";
+export type GestureCoordinateOrigin = "top-left" | "bottom-left";
+
+export interface GestureTrajectorySample {
+  x: number;
+  y: number;
+  /** Relative timestamp in milliseconds (monotonic >= 0). */
+  tMs?: number;
+  /** Alternative relative timestamp in seconds (monotonic >= 0). */
+  timeSeconds?: number;
+  pressure?: number;
+}
 
 export interface DrawGestureSpec {
   type: "draw";
-  points: UiPoint[];
+  points?: UiPoint[];
+  samples?: GestureTrajectorySample[];
   coordinateMode?: PerformGestureCoordinateMode;
+  coordinateOrigin?: GestureCoordinateOrigin;
   containerBounds?: ScrollOnlyContainerBounds;
   durationMs?: number;
   close?: boolean;
@@ -2255,6 +2307,7 @@ export interface PerformGestureData {
   coordinateScope: "viewport" | "container";
   containerBoundsApplied?: ScrollOnlyContainerBounds;
   resolvedPoints?: UiPoint[];
+  segmentDurationsMs?: number[];
   durationMs?: number;
   stepCount?: number;
   commandHistory: string[][];

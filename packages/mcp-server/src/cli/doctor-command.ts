@@ -2,13 +2,17 @@ import {
   ensureIosSimulatorEnglishKeyboardFirst,
   type IosSimulatorKeyboardReorderResult,
 } from "@mobile-e2e-mcp/adapter-maestro";
+import path from "node:path";
 import { TOOL_NAMES, type DoctorData, type DoctorInput, type ToolResult } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
+import { auditSelectorContracts } from "./selector-contract-audit.js";
 
 export interface DoctorCommandOptions {
   json: boolean;
   includeUnavailable: boolean;
   fixKeyboard: boolean;
+  checkSelectors?: string;
+  appSource?: string;
   help: boolean;
   error?: string;
 }
@@ -58,6 +62,8 @@ Options:
   --json                 Print raw structured JSON result
   --include-unavailable  Include unavailable / offline devices in output
   --fix-keyboard         Reorder booted iOS simulator AppleKeyboards so en_* sits first
+  --check-selectors [dir]  Audit flow/journey selectors against app source (default: cwd)
+  --app-source <dir>     App source directory used by --check-selectors
   --help, -h             Show this help message`);
 }
 
@@ -68,13 +74,26 @@ export function parseDoctorArgs(argv: string[]): DoctorCommandOptions {
     fixKeyboard: false,
     help: false,
   };
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
     if (arg === "--json") {
       options.json = true;
     } else if (arg === "--include-unavailable") {
       options.includeUnavailable = true;
     } else if (arg === "--fix-keyboard") {
       options.fixKeyboard = true;
+    } else if (arg === "--check-selectors") {
+      const next = argv[i + 1];
+      options.checkSelectors = next && !next.startsWith("-") ? next : process.cwd();
+      if (next && !next.startsWith("-")) i += 1;
+    } else if (arg === "--app-source") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("-")) {
+        options.error = "--app-source requires a directory path.";
+        return options;
+      }
+      options.appSource = next;
+      i += 1;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -181,6 +200,13 @@ export async function executeDoctor(
     }
   }
 
+  const selectorAudit = options.checkSelectors !== undefined
+    ? auditSelectorContracts({
+        flowsDir: path.resolve(process.cwd(), options.checkSelectors),
+        ...(options.appSource ? { appSourceDir: path.resolve(process.cwd(), options.appSource) } : {}),
+      })
+    : undefined;
+
   if (options.json) {
     const versionWarnings = buildVersionWarnings(result);
     console.log(JSON.stringify(
@@ -188,6 +214,7 @@ export async function executeDoctor(
         ...result,
         ...(versionWarnings.length > 0 ? { versionWarnings } : {}),
         ...(keyboardFixes ? { keyboardFixes } : {}),
+        ...(selectorAudit ? { selectorAudit } : {}),
       },
       null,
       2,
@@ -209,5 +236,11 @@ export async function executeDoctor(
     }
   }
 
-  return result.status === "failed" ? 1 : 0;
+  if (selectorAudit && !options.json) {
+    console.log(
+      `Selector audit: ${selectorAudit.matchedSelectors.length}/${selectorAudit.totalSelectorsReferenced} matched, ` +
+        `${selectorAudit.missingInAppSource.length} missing, ${selectorAudit.dynamicSelectorsSkipped.length} dynamic skipped.`,
+    );
+  }
+  return result.status === "failed" || selectorAudit?.passed === false ? 1 : 0;
 }

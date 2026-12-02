@@ -12,6 +12,24 @@ const mcpPkgDir = path.join(repoRoot, "packages/mcp-server");
 const pkgJson = JSON.parse(readFileSync(path.join(mcpPkgDir, "package.json"), "utf-8"));
 const binBundlePath = path.join(mcpPkgDir, "bundle/bin-stdio.cjs");
 
+const SDK_EXPORT_FUNCTIONS = [
+  "createMobileE2EClient",
+  "resolveCommonRepoRoot",
+  "resolveWorktreeSimulatorSlot",
+  "evaluatePerfRatchet",
+  "exportMediaBundle",
+  // Wave 1–3 programmatic helpers
+  "detectHitTargetBites",
+  "inspectPixelRegion",
+  "composeContactSheet",
+  "executeVerifyJourney",
+  "runConcurrentVerifyMatrix",
+  "inspectExportedArtifact",
+  "auditSelectorContracts",
+  "planVerificationFromDiff",
+  "stageFilesIntoIosContainer",
+];
+
 if (!existsSync(binBundlePath)) {
   throw new Error(`Missing bundled CLI binary at ${binBundlePath}. Run "pnpm --filter @shenyuexin/mobile-e2e-mcp run bundle" first.`);
 }
@@ -116,7 +134,7 @@ try {
     [
       "--input-type=module",
       "-e",
-      "import * as m from '@shenyuexin/mobile-e2e-mcp/sdk'; for (const fn of ['createMobileE2EClient', 'resolveCommonRepoRoot', 'resolveWorktreeSimulatorSlot', 'evaluatePerfRatchet', 'exportMediaBundle']) { if (typeof m[fn] !== 'function') { console.error('Missing ESM export:', fn); process.exit(1); } }",
+      `import * as m from '@shenyuexin/mobile-e2e-mcp/sdk'; for (const fn of ${JSON.stringify(SDK_EXPORT_FUNCTIONS)}) { if (typeof m[fn] !== 'function') { console.error('Missing ESM export:', fn); process.exit(1); } }`,
     ],
     { cwd: installDir, encoding: "utf-8" },
   );
@@ -126,7 +144,7 @@ try {
     process.execPath,
     [
       "-e",
-      "const m = require('@shenyuexin/mobile-e2e-mcp/sdk'); for (const fn of ['createMobileE2EClient', 'resolveCommonRepoRoot', 'resolveWorktreeSimulatorSlot', 'evaluatePerfRatchet', 'exportMediaBundle']) { if (typeof m[fn] !== 'function') { console.error('Missing CJS export:', fn); process.exit(1); } }",
+      `const m = require('@shenyuexin/mobile-e2e-mcp/sdk'); for (const fn of ${JSON.stringify(SDK_EXPORT_FUNCTIONS)}) { if (typeof m[fn] !== 'function') { console.error('Missing CJS export:', fn); process.exit(1); } }`,
     ],
     { cwd: installDir, encoding: "utf-8" },
   );

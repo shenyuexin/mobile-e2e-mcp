@@ -20,6 +20,14 @@ import {
 } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 import { requireCliFlagValue } from "./cli-args.js";
+import {
+  applyCaptureStateStub,
+  emitCaptureContactSheet,
+  isCaptureExtraFlag,
+  prepareCaptureStateStub,
+  resolveCaptureExtrasFlags,
+  type CaptureStateStubSummary,
+} from "./capture-extras.js";
 import { loadProjectConfig } from "./project-config.js";
 import { collectGitProvenance, resolveArtifactBaseDir, type GitProvenance } from "./provenance.js";
 
@@ -89,6 +97,10 @@ export interface CaptureCommandOptions {
   rawSteps?: string;
   i18nKeyPrefixes: string[];
   strictUi: boolean;
+  emitContactSheet: boolean;
+  contactSheetPath?: string;
+  contactSheetCols?: number;
+  stateStubRaw?: string;
   outputDir?: string;
   dryRun: boolean;
   json: boolean;
@@ -266,6 +278,9 @@ Options:
                                    sleep:<ms>  capture:<surface>  httpPost:<loopbackUrl>
   --i18n-prefix <p1,p2>          i18n key prefix filter for raw-key audit (repeatable)
   --strict-ui                    Promote advisory AX findings to blocking failures
+  --emit-contact-sheet [path]    Compose captured screenshots into contact-sheet.png
+  --contact-sheet-cols <n>       Contact sheet columns (default: 3)
+  --state-stub <jsonOrPath>      Seed launch env / files / launch URL before capture
   --output <dir>                 Output directory (default: ./output/e2e-capture/<runId>)
   --dry-run                      Print resolved capture plan without device mutations
   --json                         Print structured JSON summary
@@ -273,7 +288,12 @@ Options:
 }
 
 export function parseCaptureArgs(argv: string[]): CaptureCommandOptions {
+  const extras = resolveCaptureExtrasFlags(argv);
   const options: CaptureCommandOptions = {
+    emitContactSheet: extras.flags.emitContactSheet,
+    contactSheetPath: extras.flags.contactSheetPath,
+    contactSheetCols: extras.flags.contactSheetCols,
+    stateStubRaw: extras.flags.stateStubRaw,
     showcaseStatusBar: false,
     ensureEnglishKeyboard: false,
     lockSimulator: false,
@@ -287,11 +307,20 @@ export function parseCaptureArgs(argv: string[]): CaptureCommandOptions {
     json: false,
     help: false,
   };
+  if (extras.error) {
+    options.error = extras.error;
+    return options;
+  }
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? "";
     const next = argv[i + 1];
 
+    if (isCaptureExtraFlag(arg)) {
+      const value = argv[i + 1];
+      if (value !== undefined && !value.startsWith("-")) i += 1;
+      continue;
+    }
     if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else if (arg === "--dry-run") {
@@ -572,6 +601,8 @@ function renderVisualProofMarkdown(payload: {
   surfaces: CaptureSurfaceAuditSummary[];
   stepError?: string;
   visibleIdsAtFailure?: string[];
+  contactSheetPath?: string;
+  stateStub?: CaptureStateStubSummary;
   passed: boolean;
 }): string {
   const lines = [
@@ -584,6 +615,8 @@ function renderVisualProofMarkdown(payload: {
     `- showcaseStatusBar: ${String(payload.showcaseStatusBar)}`,
     `- strictUi: ${String(payload.strictUi)}`,
     `- outputDir: ${payload.outputDir}`,
+    `- contactSheet: ${payload.contactSheetPath ?? "not requested"}`,
+    `- stateStub: ${payload.stateStub?.configured ? `env=[${payload.stateStub.envKeys.join(", ")}] files=${payload.stateStub.filesCopied}/${payload.stateStub.filesPlanned} clearState=${String(payload.stateStub.clearState)}` : "not configured"}`,
     ...(payload.provenance?.branch
       ? [`- git: \`${payload.provenance.branch}@${payload.provenance.commitSha ?? "?"}\` (${payload.provenance.worktreeSlug}${payload.provenance.dirty ? ", dirty" : ""})`]
       : []),
@@ -682,6 +715,10 @@ export async function executeCapture(
     ...(recipe.launchEnv ?? {}),
     ...options.launchEnv,
   };
+  const stubPrep = prepareCaptureStateStub(options.stateStubRaw, cwd, options.dryRun, launchEnv);
+  Object.assign(launchEnv, stubPrep.launchEnv);
+  if (stubPrep.error) { console.error(stubPrep.error); return 2; }
+  const stateStubSummary = stubPrep.summary;
   const provenance = collectGitProvenance(cwd);
   const runId = `capture-${Date.now()}`;
   const outputRelOrRaw = options.outputDir ?? path.join("output", "e2e-capture", runId);
@@ -705,6 +742,7 @@ export async function executeCapture(
       outputDir,
       steps,
       captures,
+      stateStub: stateStubSummary,
       artifacts: [
         "screenshots/<surface>.png",
         "ui_tree/<surface>.json",
@@ -937,6 +975,16 @@ export async function executeCapture(
 
     const totalBlocking = surfaces.reduce((sum, s) => sum + s.blocking, 0);
     const totalAdvisory = surfaces.reduce((sum, s) => sum + s.advisory, 0);
+    const contactSheet = await emitCaptureContactSheet({
+      emitRequested: options.emitContactSheet,
+      imagePaths: surfaces
+        .map((s) => s.screenshotRelPath)
+        .filter((p): p is string => Boolean(p))
+        .map((p) => path.join(outputDir, p)),
+      outputDir,
+      requestedPath: options.contactSheetPath,
+      columns: options.contactSheetCols,
+    });
     const axDoc = {
       platform,
       deviceId: deviceId ?? null,
@@ -949,6 +997,8 @@ export async function executeCapture(
       ...(stepError ? { stepError } : {}),
       ...(visibleIdsAtFailure.length > 0 ? { visibleIdsAtFailure } : {}),
       ...(sandboxCleanups.length > 0 ? { sandboxCleanups } : {}),
+      ...(contactSheet.contactSheetPath ? { contactSheetPath: contactSheet.contactSheetPath } : {}),
+      stateStub: stateStubSummary,
     };
     writeFileSync(path.join(outputDir, "ax-audit.json"), `${JSON.stringify(axDoc, null, 2)}\n`, "utf-8");
     writeFileSync(
@@ -966,6 +1016,7 @@ export async function executeCapture(
         stepError,
         visibleIdsAtFailure,
         passed: axDoc.passed,
+        contactSheetPath: contactSheet.contactSheetPath, stateStub: stateStubSummary,
       }),
       "utf-8",
     );

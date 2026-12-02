@@ -15,6 +15,7 @@ export type {
   StatefulFormPolicy,
   EditorEntryPolicy,
   ExplorerPlatform,
+  ExplorerScopeBounds,
   TestCredentials,
   PageSnapshot,
   UiHierarchy,
@@ -187,6 +188,16 @@ export { runInterview } from "./interview.js";
 
 // Auth pre-flight
 export { checkAuth } from "./auth-preflight.js";
+
+// Seeded subtree entry & container scoping
+export {
+  executeSeedEntry,
+  resolveScopedUiSubtree,
+  isElementWithinScopeBounds,
+  abortFromSeedFailure,
+  SEED_UI_STABLE_TIMEOUT_MS,
+} from "./seed-entry.js";
+export type { SeedEntryResult } from "./seed-entry.js";
 
 // Runner
 export { runExplore } from "./runner.js";

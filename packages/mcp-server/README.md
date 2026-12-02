@@ -76,6 +76,15 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `diff` auto-detects `explorer`, `visual`, and `matrix` directories and adds `--mode`, `--threshold`, `--noise-floor`, `--ignore-top-px`, `--no-ignore-status-bar`, `--only-changed`, `--diff-dir`, `--strip-dir`, and optional ffmpeg `--wipe-video`/`--wipe-dir`/`--wipe-duration`/`--hold-duration` for dual-layer AX + status-bar-masked pixel diffs, 3-panel composite strips, MP4 wipe clips/reels, and interactive Curtain Wipe / Blink / Wipe Video HTML views, plus `diff export <runDir...> --out <dir> [--flat]` for packaging screenshots/videos into `manifest.json`. `prune` adds `--list` (`--warn-over-mb`), `--freeze --version` release baseline snapshots, and `--shared-artifacts` cleanup while protecting baselines/curated/media dirs. None of these commands expand the MCP tool count — the registry stays at 68 tools / 20 core tools, and `@shenyuexin/mobile-e2e-mcp/sdk` exposes `createMobileE2EClient` (with `waitForVisible`/`waitForGone`), `pollUntil`/`tapUntil`, `withSimulatorLock`, `selectUnlockedIosSimulator`, `resolveWorktreeSimulatorSlot`, `removeIosAppSandboxPath`, `withIosSimulatorUiEnvironment`, `compareImagesWithMask`, `allocateFreeLocalPort`, `evaluatePerfRatchet`/`buildPerfBaselineDocument`, `exportMediaBundle`/`generateWipeComparisonVideo`, `collectGitProvenance`, `freezeReleaseBaseline`, and `redactText`.
 
+### Wave 1–3 additions
+
+- `audit` / `verify` Geometry 2.0 checks: hit-target bites, floating-chrome occlusions, containment violations, and text truncation.
+- `verify --journeys` / `--journey-suite`, `--concurrency` / `--claim-ceiling`, and `--plan-from-diff` for programmatic and concurrent acceptance runs.
+- `capture --emit-contact-sheet [path]` and `--state-stub <json>`; `doctor --check-selectors --app-source <dir>`.
+- `explore --seed-flow`, `--seed-url`, repeatable `--seed-tap-id`, `--scope-container-id`, and `--scope-bounds <x,y,w,h>`.
+- iOS physical-device `perform_gesture` via WDA W3C Pointer Actions (`draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`, `segmentDurationsMs`, `coordinateOrigin`).
+- SDK also re-exports `auditUiNodes`, `inspectPixelRegion`, `composeContactSheet`, `executeVerifyJourney`, `runConcurrentVerifyMatrix`, `inspectExportedArtifact`, `auditSelectorContracts`, `planVerificationFromDiff`, and `stageFilesIntoIosContainer`. Tool count stays at 68 total / 20 core.
+
 ## OpenCode MCP config
 
 Default `core` toolset (recommended for low schema overhead):

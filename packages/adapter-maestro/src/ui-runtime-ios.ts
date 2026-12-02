@@ -712,6 +712,9 @@ export function createIosUiRuntimeHooks(): UiRuntimePlatformHooks {
 						commands: [
 							backend.buildDrawCommand(deviceId, {
 								points: gesture.points,
+								...(gesture.segmentDurationsMs
+									? { segmentDurationsMs: gesture.segmentDurationsMs }
+									: {}),
 								durationMs: gesture.durationMs,
 								close: gesture.close,
 								preDelayMs: gesture.preDelayMs,

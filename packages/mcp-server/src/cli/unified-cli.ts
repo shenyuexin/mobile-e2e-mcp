@@ -126,6 +126,24 @@ export function normalizeExploreArgs(
   if (projectConfig.explorer?.output && !hasFlag(normalized, "--output")) {
     normalized.push("--output", projectConfig.explorer.output);
   }
+  if (projectConfig.explorer?.seedFlow && !hasFlag(normalized, "--seed-flow")) {
+    normalized.push("--seed-flow", projectConfig.explorer.seedFlow);
+  }
+  if (projectConfig.explorer?.seedUrl && !hasFlag(normalized, "--seed-url")) {
+    normalized.push("--seed-url", projectConfig.explorer.seedUrl);
+  }
+  if (projectConfig.explorer?.seedTapIds?.length && !hasFlag(normalized, "--seed-tap-id")) {
+    for (const id of projectConfig.explorer.seedTapIds) {
+      normalized.push("--seed-tap-id", id);
+    }
+  }
+  if (projectConfig.explorer?.scopeContainerId && !hasFlag(normalized, "--scope-container-id")) {
+    normalized.push("--scope-container-id", projectConfig.explorer.scopeContainerId);
+  }
+  if (projectConfig.explorer?.scopeBounds && !hasFlag(normalized, "--scope-bounds")) {
+    const b = projectConfig.explorer.scopeBounds;
+    normalized.push("--scope-bounds", `${b.x},${b.y},${b.width},${b.height}`);
+  }
   if (projectConfig.launchEnv && !hasFlag(normalized, "--launch-env")) {
     for (const [key, value] of Object.entries(projectConfig.launchEnv)) {
       normalized.push("--launch-env", `${key}=${value}`);

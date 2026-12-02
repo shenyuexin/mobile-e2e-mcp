@@ -859,6 +859,12 @@ export async function runDoctor(
 export { cropElementScreenshot } from "./element-screenshot.js";
 export { auditUiNodes } from "./ui-audit-model.js";
 export {
+  detectContainmentViolations,
+  detectFloatingChromeOcclusions,
+  detectHitTargetBites,
+  detectTruncatedTextNodes,
+} from "./ui-audit-geometry.js";
+export {
   auditUiSurfaceWithMaestroTool as auditUiSurfaceWithMaestro,
   buildUiAuditBaselineSurface,
   diffUiAuditAgainstBaseline,

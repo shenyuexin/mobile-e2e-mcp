@@ -56,6 +56,7 @@ import {
 } from "./page-context-router.js";
 import { hashUiStructure, PageRegistry } from "./page-registry.js";
 import { generateReport } from "./report.js";
+import { abortFromSeedFailure, executeSeedEntry } from "./seed-entry.js";
 import {
 	evaluateElementRules,
 	evaluatePageRules,
@@ -169,7 +170,7 @@ export async function explore(
 	};
 
 	// --- App launch ---
-	const launchResult = await mcp.launchApp({ appId: config.appId });
+	const launchResult = await mcp.launchApp({ appId: config.appId, ...(config.launchEnv ? { launchEnv: config.launchEnv } : {}), ...(config.seedUrl ? { launchUrl: config.seedUrl } : {}) });
 	if (launchResult.status !== "success" && launchResult.status !== "partial") {
 		failed.record({
 			pageScreenId: "app-launch",
@@ -205,6 +206,11 @@ export async function explore(
 			aborted: true,
 			abortReason: "UI did not stabilize after launch",
 		};
+	}
+
+	const seedRes = await executeSeedEntry(config, mcp);
+	if (!seedRes.ok) {
+		return { visited, failed, ...abortFromSeedFailure(failed, seedRes) };
 	}
 
 	// Initial snapshot

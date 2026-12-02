@@ -3,17 +3,28 @@ import type {
   InspectUiNode,
   Platform,
   UiAuditBaselineDiff,
+  UiAuditContainmentRule,
+  UiAuditContainmentViolationFinding,
   UiAuditDuplicateIdFinding,
   UiAuditEdgeClipFinding,
   UiAuditFindingNode,
+  UiAuditFloatingOcclusionFinding,
+  UiAuditHitTargetBiteFinding,
   UiAuditMissingIdFinding,
   UiAuditOverlapFinding,
   UiAuditRawI18nFinding,
   UiAuditSmallTargetFinding,
+  UiAuditTruncatedTextFinding,
   UiAuditZeroSizeFinding,
   UiBounds,
   UiSurfaceAuditIssueCounts,
 } from "@mobile-e2e-mcp/contracts";
+import {
+  detectContainmentViolations,
+  detectFloatingChromeOcclusions,
+  detectHitTargetBites,
+  detectTruncatedTextNodes,
+} from "./ui-audit-geometry.js";
 import { detectScreenBounds, parseUiBounds } from "./ui-model.js";
 
 const INTERACTIVE_CLASS_NAMES = new Set([
@@ -124,6 +135,10 @@ export interface AuditUiNodesOptions {
   severeTouchTargetPt?: number;
   maxOverlapRatio?: number;
   minVisibleRatio?: number;
+  minCenterDistancePt?: number;
+  floatingChromeIds?: string[];
+  containmentRules?: UiAuditContainmentRule[];
+  checkTextTruncation?: boolean;
   i18nKeyPrefixes?: string[];
 }
 
@@ -141,6 +156,10 @@ export type UiNodesAuditCoreResult = Pick<
   | "duplicateA11yIds"
   | "rawI18nKeys"
   | "zeroSize"
+  | "hitTargetBites"
+  | "floatingOcclusions"
+  | "containmentViolations"
+  | "truncatedTexts"
 >;
 
 function isLikelySfSymbolName(label: string, i18nKeyPrefixes: readonly string[]): boolean {
@@ -409,6 +428,23 @@ export function auditUiNodes(
     }
   }
 
+  const hitTargetBites: UiAuditHitTargetBiteFinding[] | undefined =
+    options.minCenterDistancePt !== undefined && options.minCenterDistancePt > 0
+      ? detectHitTargetBites(visibleInteractive, ancestorSets, options.minCenterDistancePt)
+      : undefined;
+  const floatingOcclusions: UiAuditFloatingOcclusionFinding[] | undefined =
+    options.floatingChromeIds && options.floatingChromeIds.length > 0
+      ? detectFloatingChromeOcclusions(nodes, visibleInteractive, ancestorSets, options.floatingChromeIds)
+      : undefined;
+  const containmentViolations: UiAuditContainmentViolationFinding[] | undefined =
+    options.containmentRules && options.containmentRules.length > 0
+      ? detectContainmentViolations(nodes, options.containmentRules)
+      : undefined;
+  const truncatedTexts: UiAuditTruncatedTextFinding[] | undefined =
+    options.checkTextTruncation === true
+      ? detectTruncatedTextNodes(nodes, screenRect)
+      : undefined;
+
   const severeSmallTargets = smallTargets.filter((item) => item.severity === "severe").length;
   const issueCounts: UiSurfaceAuditIssueCounts = {
     edgeClipping: edgeClipping.length,
@@ -419,6 +455,10 @@ export function auditUiNodes(
     duplicateA11yIds: duplicateA11yIds.length,
     rawI18nKeys: rawI18nKeys.length,
     zeroSize: zeroSize.length,
+    ...(hitTargetBites !== undefined ? { hitTargetBites: hitTargetBites.length } : {}),
+    ...(floatingOcclusions !== undefined ? { floatingOcclusions: floatingOcclusions.length } : {}),
+    ...(containmentViolations !== undefined ? { containmentViolations: containmentViolations.length } : {}),
+    ...(truncatedTexts !== undefined ? { truncatedTexts: truncatedTexts.length } : {}),
     total:
       edgeClipping.length +
       siblingOverlaps.length +
@@ -426,7 +466,11 @@ export function auditUiNodes(
       missingA11yId.length +
       duplicateA11yIds.length +
       rawI18nKeys.length +
-      zeroSize.length,
+      zeroSize.length +
+      (hitTargetBites?.length ?? 0) +
+      (floatingOcclusions?.length ?? 0) +
+      (containmentViolations?.length ?? 0) +
+      (truncatedTexts?.length ?? 0),
   };
 
   return {
@@ -442,6 +486,10 @@ export function auditUiNodes(
     duplicateA11yIds,
     rawI18nKeys,
     zeroSize,
+    ...(hitTargetBites !== undefined ? { hitTargetBites } : {}),
+    ...(floatingOcclusions !== undefined ? { floatingOcclusions } : {}),
+    ...(containmentViolations !== undefined ? { containmentViolations } : {}),
+    ...(truncatedTexts !== undefined ? { truncatedTexts } : {}),
   };
 }
 
@@ -486,6 +534,18 @@ export function buildUiAuditNextSuggestions(
   }
   if (report.missingA11yId.length > 0) {
     suggestions.push(`Add stable accessibilityIdentifier / resourceId to ${report.missingA11yId.length} interactive control(s).`);
+  }
+  if ((report.hitTargetBites?.length ?? 0) > 0) {
+    suggestions.push(`Increase spacing or add nearest-target arbitration for ${report.hitTargetBites!.length} adjacent hit-target bite pair(s).`);
+  }
+  if ((report.floatingOcclusions?.length ?? 0) > 0) {
+    suggestions.push(`Reposition floating chrome or interactive canvas controls for ${report.floatingOcclusions!.length} cross-subtree occlusion(s).`);
+  }
+  if ((report.containmentViolations?.length ?? 0) > 0) {
+    suggestions.push(`Keep ${report.containmentViolations!.length} out-of-bounds control(s) inside their designated container bounds.`);
+  }
+  if ((report.truncatedTexts?.length ?? 0) > 0) {
+    suggestions.push(`Review ${report.truncatedTexts!.length} truncated or overflowing label(s) on '${report.surfaceName}'.`);
   }
   return suggestions;
 }

@@ -1,6 +1,10 @@
 import type {
 	BackendProbeResult,
+	IosDrawGestureParams,
+	IosDragGestureParams,
 	IosExecutionBackend,
+	IosMultiTouchGestureParams,
+	IosSequenceGestureStep,
 } from "./ios-backend-types.js";
 
 // WDA JSON response envelope
@@ -70,6 +74,182 @@ function isClickableWdaType(type: string | undefined): boolean {
 		"SegmentedControl",
 		"Picker",
 	].includes(stripped);
+}
+
+// ---------------------------------------------------------------------------
+// W3C WebDriver Actions payloads (pointer/touch sources)
+// ---------------------------------------------------------------------------
+
+export interface WdaPointerAction {
+	type: "pointerMove" | "pointerDown" | "pointerUp" | "pause";
+	duration?: number;
+	x?: number;
+	y?: number;
+	origin?: string;
+	button?: number;
+}
+
+export interface WdaPointerSource {
+	type: "pointer";
+	id: string;
+	parameters: { pointerType: "touch" };
+	actions: WdaPointerAction[];
+}
+
+export interface WdaActionsPayload {
+	actions: WdaPointerSource[];
+}
+
+function pauseAction(durationMs: number): WdaPointerAction {
+	return { type: "pause", duration: Math.max(1, Math.round(durationMs)) };
+}
+
+function moveAction(
+	x: number,
+	y: number,
+	durationMs: number,
+	origin = "viewport",
+): WdaPointerAction {
+	return {
+		type: "pointerMove",
+		duration: Math.max(0, Math.round(durationMs)),
+		x,
+		y,
+		origin,
+	};
+}
+
+function downAction(): WdaPointerAction {
+	return { type: "pointerDown", button: 0 };
+}
+
+function upAction(): WdaPointerAction {
+	return { type: "pointerUp", button: 0 };
+}
+
+function touchPointer(id: string, actions: WdaPointerAction[]): WdaPointerSource {
+	return { type: "pointer", id, parameters: { pointerType: "touch" }, actions };
+}
+
+function withDelays(
+	actions: WdaPointerAction[],
+	preDelayMs?: number,
+	postDelayMs?: number,
+): WdaPointerAction[] {
+	return [
+		...(typeof preDelayMs === "number" && preDelayMs > 0 ? [pauseAction(preDelayMs)] : []),
+		...actions,
+		...(typeof postDelayMs === "number" && postDelayMs > 0 ? [pauseAction(postDelayMs)] : []),
+	];
+}
+
+/** Build a W3C actions payload for a timestamped draw trajectory. */
+export function buildWdaDrawActionsPayload(draw: IosDrawGestureParams): WdaActionsPayload {
+	const actions: WdaPointerAction[] = [];
+	const points = draw.points;
+	const segmentCount = Math.max(1, points.length - 1 + (draw.close ? 1 : 0));
+	const evenDurationMs = Math.max(1, Math.round(draw.durationMs / segmentCount));
+
+	actions.push(moveAction(points[0]!.x, points[0]!.y, 0));
+	actions.push(downAction());
+	for (let i = 1; i < points.length; i += 1) {
+		const explicit = draw.segmentDurationsMs?.[i - 1];
+		const duration = typeof explicit === "number" && Number.isFinite(explicit)
+			? Math.max(1, Math.round(explicit))
+			: evenDurationMs;
+		actions.push(moveAction(points[i]!.x, points[i]!.y, duration));
+	}
+	if (draw.close && points.length > 1) {
+		const explicit = draw.segmentDurationsMs?.[points.length - 1];
+		const duration = typeof explicit === "number" && Number.isFinite(explicit)
+			? Math.max(1, Math.round(explicit))
+			: evenDurationMs;
+		actions.push(moveAction(points[0]!.x, points[0]!.y, duration));
+	}
+	actions.push(upAction());
+	return {
+		actions: [touchPointer("finger1", withDelays(actions, draw.preDelayMs, draw.postDelayMs))],
+	};
+}
+
+/** Build a W3C actions payload for a drag with optional hold and interpolation. */
+export function buildWdaDragActionsPayload(drag: IosDragGestureParams): WdaActionsPayload {
+	const steps = Math.max(1, Math.floor(drag.steps ?? 10));
+	const perStepMs = Math.max(1, Math.round(drag.durationMs / steps));
+	const actions: WdaPointerAction[] = [moveAction(drag.start.x, drag.start.y, 0), downAction()];
+	if (typeof drag.holdMs === "number" && drag.holdMs > 0) {
+		actions.push(pauseAction(drag.holdMs));
+	}
+	for (let i = 1; i <= steps; i += 1) {
+		const ratio = i / steps;
+		actions.push(moveAction(
+			drag.start.x + (drag.end.x - drag.start.x) * ratio,
+			drag.start.y + (drag.end.y - drag.start.y) * ratio,
+			perStepMs,
+		));
+	}
+	actions.push(upAction());
+	return {
+		actions: [touchPointer("finger1", withDelays(actions, drag.preDelayMs, drag.postDelayMs))],
+	};
+}
+
+/** Build a W3C actions payload for pinch / double-tap / two-finger-tap. */
+export function buildWdaMultiTouchActionsPayload(
+	gesture: IosMultiTouchGestureParams,
+): WdaActionsPayload {
+	if (gesture.type === "pinch") {
+		const center = gesture.center ?? { x: 200, y: 400 };
+		const startRadius = gesture.radius ?? 100;
+		const endRadius = Math.max(10, Math.round(startRadius * gesture.scale));
+		const duration = Math.max(1, Math.round(gesture.durationMs));
+		const makePointer = (id: string, sign: -1 | 1): WdaPointerSource =>
+			touchPointer(id, withDelays([
+				moveAction(center.x + sign * startRadius, center.y, 0),
+				downAction(),
+				moveAction(center.x + sign * endRadius, center.y, duration),
+				upAction(),
+			], gesture.preDelayMs, gesture.postDelayMs));
+		return { actions: [makePointer("finger1", -1), makePointer("finger2", 1)] };
+	}
+
+	if (gesture.type === "double_tap") {
+		const tap = (): WdaPointerAction[] => [
+			moveAction(gesture.point.x, gesture.point.y, 0),
+			downAction(),
+			upAction(),
+		];
+		const actions = [
+			...tap(),
+			pauseAction(gesture.intervalMs ?? 100),
+			...tap(),
+		];
+		return {
+			actions: [touchPointer("finger1", withDelays(actions, gesture.preDelayMs, gesture.postDelayMs))],
+		};
+	}
+
+	const tapAt = (point: { x: number; y: number }): WdaPointerAction[] => [
+		moveAction(point.x, point.y, 0),
+		downAction(),
+		upAction(),
+	];
+	return {
+		actions: [
+			touchPointer("finger1", withDelays(tapAt(gesture.point1), gesture.preDelayMs, gesture.postDelayMs)),
+			touchPointer("finger2", withDelays(tapAt(gesture.point2), gesture.preDelayMs, gesture.postDelayMs)),
+		],
+	};
+}
+
+function wdaActionsCommand(deviceId: string, payload: WdaActionsPayload): string[] {
+	return [
+		"__wda_http__",
+		deviceId,
+		"POST",
+		"/session/__auto__/actions",
+		JSON.stringify(payload),
+	];
 }
 
 export interface WdaExecutionResult {
@@ -183,6 +363,57 @@ export class WdaRealDeviceBackend implements IosExecutionBackend {
 				duration: swipe.durationMs / 1000,
 			}),
 		];
+	}
+
+	buildDrawCommand(deviceId: string, draw: IosDrawGestureParams): string[] {
+		return wdaActionsCommand(deviceId, buildWdaDrawActionsPayload(draw));
+	}
+
+	buildDragCommand(deviceId: string, drag: IosDragGestureParams): string[] {
+		return wdaActionsCommand(deviceId, buildWdaDragActionsPayload(drag));
+	}
+
+	buildMultiTouchGestureCommand(
+		deviceId: string,
+		gesture: IosMultiTouchGestureParams,
+	): string[] {
+		return wdaActionsCommand(deviceId, buildWdaMultiTouchActionsPayload(gesture));
+	}
+
+	buildBatchGestureCommands(
+		deviceId: string,
+		steps: IosSequenceGestureStep[],
+	): { commands: string[][]; stepDelaysMs: number[] } {
+		const commands: string[][] = [];
+		const stepDelaysMs: number[] = [];
+		let pendingDelayMs = 0;
+
+		for (const step of steps) {
+			if (step.type === "sleep") {
+				pendingDelayMs += step.durationMs;
+				continue;
+			}
+			let command: string[];
+			if (step.type === "draw") {
+				command = this.buildDrawCommand(deviceId, step);
+			} else if (step.type === "drag") {
+				command = this.buildDragCommand(deviceId, step);
+			} else {
+				command = this.buildMultiTouchGestureCommand(deviceId, step);
+			}
+			commands.push(command);
+			stepDelaysMs.push(pendingDelayMs);
+			pendingDelayMs = 0;
+		}
+		if (pendingDelayMs > 0) {
+			if (stepDelaysMs.length > 0) {
+				stepDelaysMs[stepDelaysMs.length - 1] =
+					(stepDelaysMs[stepDelaysMs.length - 1] ?? 0) + pendingDelayMs;
+			} else {
+				stepDelaysMs.push(pendingDelayMs);
+			}
+		}
+		return { commands, stepDelaysMs };
 	}
 
 	buildHierarchyCaptureCommand(deviceId: string): string[] {

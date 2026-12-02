@@ -5,7 +5,7 @@
  * Exported as `explore()` for wiring through the mcp-server CLI.
  */
 
-import type { ExplorerConfig, ExplorerPlatform, ExplorationMode, FailureStrategy, DestructiveActionPolicy, AuthConfig } from "./types.js";
+import type { ExplorerConfig, ExplorerPlatform, ExplorationMode, FailureStrategy, DestructiveActionPolicy, AuthConfig, ExplorerScopeBounds } from "./types.js";
 import type { InvokableServer } from "./mcp-adapter.js";
 import { runExplore, type ExplorerResult } from "./runner.js";
 import { runInterview } from "./interview.js";
@@ -34,6 +34,11 @@ export interface ExploreFlags {
   deviceId?: string;
   launchEnv?: Record<string, string>;
   exportFlows?: string;
+  seedFlow?: string;
+  seedUrl?: string;
+  seedTapIds?: string[];
+  scopeContainerId?: string;
+  scopeBounds?: ExplorerScopeBounds;
   redact?: boolean;
   redactPatterns?: string[];
   error?: string;
@@ -60,6 +65,11 @@ Options:
   --run-id <id>             Explicit single-segment run ID subdirectory under --output
   --compare <runId>         Run ID to compare against
   --export-flows <dir>      Export deterministic Maestro smoke flows for reachable paths
+  --seed-flow <path>        Run a flow once after launch to reach a seeded subtree
+  --seed-url <url>          Launch the app with a deep link before exploration
+  --seed-tap-id <id>        Tap a resource id after launch (repeatable)
+  --scope-container-id <id> Restrict clickable elements to the matching UI container
+  --scope-bounds <x,y,w,h>  Restrict clickable elements to those inside the bounds
   --redact                  Redact PII, tokens, UUIDs/UDIDs, and local paths in generated reports
   --redact-pattern <regex>  Additional regex pattern to redact as [REDACTED:CUSTOM] (repeatable)
   --json                    Print structured JSON result summary
@@ -201,6 +211,62 @@ export function parseExploreFlags(argv: string[]): ExploreFlags {
       }
       flags.exportFlows = next;
       i++;
+    } else if (arg === "--seed-flow") {
+      const missing = requireFlagValue(arg, next);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      flags.seedFlow = next;
+      i++;
+    } else if (arg === "--seed-url") {
+      const missing = requireFlagValue(arg, next, true);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      flags.seedUrl = next;
+      i++;
+    } else if (arg === "--seed-tap-id") {
+      const missing = requireFlagValue(arg, next);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      flags.seedTapIds = [...(flags.seedTapIds ?? []), next!];
+      i++;
+    } else if (arg === "--scope-container-id") {
+      const missing = requireFlagValue(arg, next);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      flags.scopeContainerId = next;
+      i++;
+    } else if (arg === "--scope-bounds") {
+      const missing = requireFlagValue(arg, next, true);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      const parts = next!.split(",");
+      const nums = parts.map((part) => part.trim());
+      if (
+        parts.length !== 4 ||
+        nums.some((part) => part.length === 0 || !Number.isFinite(Number(part))) ||
+        Number(nums[2]) <= 0 ||
+        Number(nums[3]) <= 0
+      ) {
+        flags.error = `Error: Invalid --scope-bounds "${next}": expected x,y,w,h with positive width and height`;
+        return flags;
+      }
+      flags.scopeBounds = {
+        x: Number(nums[0]),
+        y: Number(nums[1]),
+        width: Number(nums[2]),
+        height: Number(nums[3]),
+      };
+      i++;
     } else if (arg === "--redact") {
       flags.redact = true;
     } else if (arg === "--redact-pattern") {
@@ -283,6 +349,11 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
   if (flags.timeoutMs !== undefined) overrides.timeoutMs = flags.timeoutMs;
   if (flags.output) overrides.reportDir = flags.output;
   if (flags.compare !== undefined) overrides.compareWith = flags.compare;
+  if (flags.seedFlow) overrides.seedFlow = flags.seedFlow;
+  if (flags.seedUrl) overrides.seedUrl = flags.seedUrl;
+  if (flags.seedTapIds?.length) overrides.seedTapIds = flags.seedTapIds;
+  if (flags.scopeContainerId) overrides.scopeContainerId = flags.scopeContainerId;
+  if (flags.scopeBounds) overrides.scopeBounds = flags.scopeBounds;
   if (flags.deviceId) overrides.deviceId = flags.deviceId;
   if (flags.redact) {
     overrides.redaction = {
@@ -330,6 +401,11 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
     configPath: flags.configPath,
     skipInterview: flags.noPrompt,
     exportFlows: flags.exportFlows,
+    ...(flags.seedFlow ? { seedFlow: flags.seedFlow } : {}),
+    ...(flags.seedUrl ? { seedUrl: flags.seedUrl } : {}),
+    ...(flags.seedTapIds?.length ? { seedTapIds: flags.seedTapIds } : {}),
+    ...(flags.scopeContainerId ? { scopeContainerId: flags.scopeContainerId } : {}),
+    ...(flags.scopeBounds ? { scopeBounds: flags.scopeBounds } : {}),
     runId: flags.runId,
     ...(overrides.redaction ? { redaction: overrides.redaction } : {}),
     quiet: flags.json,

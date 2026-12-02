@@ -19,6 +19,7 @@ import type {
   ResetAppStateData,
   RequestManualHandoffData,
   GetScreenSummaryData,
+  RunFlowData,
   TapData,
   TerminateAppData,
   ScrollOnlyContainerBounds,
@@ -56,6 +57,7 @@ export interface McpToolInterface {
     appId: string;
     launchEnv?: Record<string, string>;
     terminateRunning?: boolean;
+    launchUrl?: string;
   }): Promise<ToolResult<LaunchAppData>>;
   terminateApp?(args: { appId: string }): Promise<ToolResult<TerminateAppData>>;
   waitForUiStable(args: { timeoutMs: number }): Promise<ToolResult<WaitForUiStableData>>;
@@ -76,6 +78,7 @@ export interface McpToolInterface {
   getScreenSummary(): Promise<ToolResult<GetScreenSummaryData>>;
   tap(args: { x: number; y: number }): Promise<ToolResult<TapData>>;
   scrollOnly(args: { direction: "up" | "down" | "left" | "right"; distance?: "short" | "medium" | "long"; containerBounds?: ScrollOnlyContainerBounds }): Promise<ToolResult<ScrollOnlyData>>;
+  runFlow?(args: { flowPath: string; appId?: string }): Promise<ToolResult<RunFlowData>>;
 }
 
 /** Shape of an object that has an invoke method (MobileE2EMcpServer). */
@@ -111,6 +114,7 @@ export function createMcpAdapter(
         ...baseInput(),
         appId: args.appId,
         ...(args.launchEnv ? { launchEnv: args.launchEnv } : {}),
+        ...(args.launchUrl ? { launchUrl: args.launchUrl } : {}),
         ...(args.terminateRunning !== undefined ? { terminateRunning: args.terminateRunning } : {}),
       }) as Promise<ToolResult<LaunchAppData>>,
     terminateApp: (args) =>
@@ -154,6 +158,12 @@ export function createMcpAdapter(
         count: 1,
         settleDelayMs: 2000,
       }) as Promise<ToolResult<ScrollOnlyData>>,
+    runFlow: (args) =>
+      invoke("run_flow", {
+        ...baseInput(),
+        flowPath: args.flowPath,
+        ...(args.appId ? { appId: args.appId } : {}),
+      }) as Promise<ToolResult<RunFlowData>>,
   };
 }
 

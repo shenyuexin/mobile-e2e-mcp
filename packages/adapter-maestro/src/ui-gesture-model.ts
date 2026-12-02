@@ -1,6 +1,8 @@
 import type {
   DragGestureSpec,
   DrawGestureSpec,
+  GestureCoordinateOrigin,
+  GestureTrajectorySample,
   DoubleTapGestureSpec,
   PerformGestureAtomicSpec,
   PerformGestureCoordinateMode,
@@ -28,8 +30,10 @@ export type NormalizedAtomicGesture =
   | {
       type: "draw";
       coordinateMode: PerformGestureCoordinateMode;
+      coordinateOrigin?: GestureCoordinateOrigin;
       containerBounds?: ScrollOnlyContainerBounds;
       points: UiPoint[];
+      segmentDurationsMs?: number[];
       durationMs: number;
       close: boolean;
       preDelayMs?: number;
@@ -158,15 +162,51 @@ function validateDrawGesture(spec: DrawGestureSpec): NormalizedAtomicGesture | s
   const mode = modeResult.mode;
   const containerBounds = validateContainerBounds(spec.containerBounds);
   if (typeof containerBounds === "string") return containerBounds;
-  if (!Array.isArray(spec.points) || spec.points.length < 2 || spec.points.length > 1000) {
-    return "draw gesture requires 2 to 1000 points.";
+  const origin = spec.coordinateOrigin ?? "top-left";
+  if (origin !== "top-left" && origin !== "bottom-left") {
+    return `Unsupported coordinateOrigin '${String(origin)}'. Expected 'top-left' or 'bottom-left'.`;
   }
+
+  // `samples` takes precedence over `points` when both are supplied.
+  const useSamples = Array.isArray(spec.samples) && spec.samples.length > 0;
+  const source = (useSamples ? spec.samples : spec.points) as Array<UiPoint & Partial<GestureTrajectorySample>> | undefined;
+  if (!Array.isArray(source) || source.length < 2 || source.length > 1000) {
+    return "draw gesture requires 2 to 1000 points or samples.";
+  }
+  const label = useSamples ? "samples" : "points";
   const points: UiPoint[] = [];
-  for (let i = 0; i < spec.points.length; i += 1) {
-    const pt = validatePoint(spec.points[i], `points[${i}]`, mode);
+  const timestamps: number[] = [];
+  for (let i = 0; i < source.length; i += 1) {
+    const raw = source[i];
+    if (!raw || typeof raw.x !== "number" || !Number.isFinite(raw.x) || typeof raw.y !== "number" || !Number.isFinite(raw.y)) {
+      return `draw ${label}[${i}] must specify finite x and y numbers.`;
+    }
+    const pt = validatePoint({ x: raw.x, y: raw.y }, `${label}[${i}]`, mode);
     if (typeof pt === "string") return pt;
     points.push(pt);
+
+    if (useSamples) {
+      const rawTimestamp = raw.tMs !== undefined
+        ? raw.tMs
+        : raw.timeSeconds !== undefined
+          ? raw.timeSeconds * 1000
+          : undefined;
+      if (rawTimestamp !== undefined) {
+        if (typeof rawTimestamp !== "number" || !Number.isFinite(rawTimestamp) || rawTimestamp < 0) {
+          return `draw samples[${i}] timestamp must be finite and >= 0.`;
+        }
+        const previous = timestamps[timestamps.length - 1];
+        if (previous !== undefined && rawTimestamp < previous) {
+          return `draw samples[${i}] timestamp must be monotonic non-decreasing.`;
+        }
+        timestamps.push(rawTimestamp);
+      }
+    }
   }
+  if (useSamples && timestamps.length > 0 && timestamps.length !== points.length) {
+    return "draw samples must provide a timestamp for every sample or for none.";
+  }
+
   const durationMs = spec.durationMs ?? DEFAULT_GESTURE_DRAW_DURATION_MS;
   if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 30000) {
     return "draw durationMs must be > 0 and <= 30000.";
@@ -176,11 +216,19 @@ function validateDrawGesture(spec: DrawGestureSpec): NormalizedAtomicGesture | s
   const postDelayMs = validateDelayMs(spec.postDelayMs, "postDelayMs");
   if (typeof postDelayMs === "string") return postDelayMs;
 
+  const segmentCount = points.length - 1;
+  const segmentDurationsMs = timestamps.length === points.length
+    ? Array.from({ length: segmentCount }, (_, i) =>
+        Math.max(1, Math.round((timestamps[i + 1] ?? 0) - (timestamps[i] ?? 0))))
+    : Array.from({ length: segmentCount }, () => Math.max(1, Math.round(durationMs / segmentCount)));
+
   return {
     type: "draw",
     coordinateMode: mode,
+    ...(origin !== "top-left" ? { coordinateOrigin: origin } : {}),
     ...(containerBounds ? { containerBounds } : {}),
     points,
+    segmentDurationsMs,
     durationMs: Math.round(durationMs),
     close: Boolean(spec.close),
     ...(preDelayMs !== undefined ? { preDelayMs } : {}),
@@ -449,6 +497,10 @@ export function normalizePerformGesture(spec: PerformGestureSpec | undefined): N
 
 export function gestureRequiresViewportBounds(normalized: NormalizedPerformGesture): boolean {
   if (normalized.type !== "sequence") {
+    if (normalized.type === "draw" && normalized.coordinateOrigin === "bottom-left" &&
+        normalized.coordinateMode === "absolute" && !normalized.containerBounds) {
+      return true;
+    }
     return normalized.coordinateMode === "normalized" && !normalized.containerBounds;
   }
   return normalized.steps.some(
@@ -491,7 +543,15 @@ function resolveAtomicGestureCoordinates(
 
   switch (normalized.type) {
     case "draw": {
-      const points = normalized.points.map((pt) => resolvePoint(pt, normalized.coordinateMode, frame));
+      const bottomLeft = normalized.coordinateOrigin === "bottom-left";
+      const points = normalized.points.map((pt) => {
+        if (!bottomLeft) return resolvePoint(pt, normalized.coordinateMode, frame);
+        if (normalized.coordinateMode === "normalized") {
+          return resolvePoint({ x: pt.x, y: 1 - pt.y }, "normalized", frame);
+        }
+        const invertedY = frame.y + frame.height - (pt.y - frame.y);
+        return resolvePoint({ x: pt.x, y: invertedY }, "absolute", frame);
+      });
       return {
         resolved: { ...normalized, points },
         resolvedPoints: points,

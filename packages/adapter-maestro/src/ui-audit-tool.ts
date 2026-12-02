@@ -3,6 +3,7 @@ import path from "node:path";
 import type {
   AuditUiSurfaceData,
   AuditUiSurfaceInput,
+  Platform,
   ToolResult,
   UiAuditBaselineDiff,
   UiAuditBaselineFile,
@@ -27,12 +28,41 @@ import {
 import {
   auditUiNodes,
   buildUiAuditNextSuggestions,
+  type AuditUiNodesOptions,
   type UiNodesAuditCoreResult,
 } from "./ui-audit-model.js";
 import { buildMissingPlatformSuggestion } from "./ui-tool-shared.js";
 
 export interface AuditUiSurfaceToolDeps {
   inspectUi?: typeof inspectUiWithMaestroTool;
+}
+
+/**
+ * Single source of truth for the options forwarded to `auditUiNodes` at every
+ * call site. Keeps Geometry 2.0 fields (center-distance / floating chrome /
+ * containment / truncation) in sync across the early-return, inline-nodes,
+ * dry-run, capture-failure, and live-capture branches.
+ */
+function buildAuditOptions(
+  input: AuditUiSurfaceInput,
+  platform: Platform,
+  surfaceName: string,
+): AuditUiNodesOptions {
+  return {
+    platform,
+    surfaceName,
+    screenWidth: input.screenWidth,
+    screenHeight: input.screenHeight,
+    minTouchTargetPt: input.minTouchTargetPt,
+    severeTouchTargetPt: input.severeTouchTargetPt,
+    maxOverlapRatio: input.maxOverlapRatio,
+    minVisibleRatio: input.minVisibleRatio,
+    minCenterDistancePt: input.minCenterDistancePt,
+    floatingChromeIds: input.floatingChromeIds,
+    containmentRules: input.containmentRules,
+    checkTextTruncation: input.checkTextTruncation,
+    i18nKeyPrefixes: input.i18nKeyPrefixes,
+  };
 }
 
 async function applyUiAuditBaseline(
@@ -110,17 +140,10 @@ export async function auditUiSurfaceWithMaestroTool(
   const surfaceName = input.surfaceName ?? "current_surface";
 
   if (!input.platform) {
-    const emptyAudit = auditUiNodes(input.nodes ?? [], {
-      platform: "ios",
-      surfaceName,
-      screenWidth: input.screenWidth,
-      screenHeight: input.screenHeight,
-      minTouchTargetPt: input.minTouchTargetPt,
-      severeTouchTargetPt: input.severeTouchTargetPt,
-      maxOverlapRatio: input.maxOverlapRatio,
-      minVisibleRatio: input.minVisibleRatio,
-      i18nKeyPrefixes: input.i18nKeyPrefixes,
-    });
+    const emptyAudit = auditUiNodes(
+      input.nodes ?? [],
+      buildAuditOptions(input, "ios", surfaceName),
+    );
     return {
       status: "failed",
       reasonCode: REASON_CODES.configurationError,
@@ -144,17 +167,7 @@ export async function auditUiSurfaceWithMaestroTool(
   const platform = input.platform;
 
   if (input.nodes) {
-    const audit = auditUiNodes(input.nodes, {
-      platform,
-      surfaceName,
-      screenWidth: input.screenWidth,
-      screenHeight: input.screenHeight,
-      minTouchTargetPt: input.minTouchTargetPt,
-      severeTouchTargetPt: input.severeTouchTargetPt,
-      maxOverlapRatio: input.maxOverlapRatio,
-      minVisibleRatio: input.minVisibleRatio,
-      i18nKeyPrefixes: input.i18nKeyPrefixes,
-    });
+    const audit = auditUiNodes(input.nodes, buildAuditOptions(input, platform, surfaceName));
     const baselineResult = await applyUiAuditBaseline(audit, input);
     if (baselineResult.configError) {
       return {
@@ -207,17 +220,7 @@ export async function auditUiSurfaceWithMaestroTool(
     );
     const deviceId = input.deviceId ?? selection.deviceId ?? buildDefaultDeviceId(platform);
     const previewCommand = resolveUiRuntimePlatformHooks(platform).buildHierarchyCapturePreviewCommand(deviceId);
-    const emptyAudit = auditUiNodes([], {
-      platform,
-      surfaceName,
-      screenWidth: input.screenWidth,
-      screenHeight: input.screenHeight,
-      minTouchTargetPt: input.minTouchTargetPt,
-      severeTouchTargetPt: input.severeTouchTargetPt,
-      maxOverlapRatio: input.maxOverlapRatio,
-      minVisibleRatio: input.minVisibleRatio,
-      i18nKeyPrefixes: input.i18nKeyPrefixes,
-    });
+    const emptyAudit = auditUiNodes([], buildAuditOptions(input, platform, surfaceName));
     return {
       status: "success",
       reasonCode: REASON_CODES.ok,
@@ -249,17 +252,7 @@ export async function auditUiSurfaceWithMaestroTool(
   });
 
   if (inspectResult.status !== "success" || !inspectResult.data.content) {
-    const emptyAudit = auditUiNodes([], {
-      platform,
-      surfaceName,
-      screenWidth: input.screenWidth,
-      screenHeight: input.screenHeight,
-      minTouchTargetPt: input.minTouchTargetPt,
-      severeTouchTargetPt: input.severeTouchTargetPt,
-      maxOverlapRatio: input.maxOverlapRatio,
-      minVisibleRatio: input.minVisibleRatio,
-      i18nKeyPrefixes: input.i18nKeyPrefixes,
-    });
+    const emptyAudit = auditUiNodes([], buildAuditOptions(input, platform, surfaceName));
     return {
       status: inspectResult.status === "success" ? "partial" : inspectResult.status,
       reasonCode: inspectResult.status === "success" ? REASON_CODES.noMatch : inspectResult.reasonCode,
@@ -285,17 +278,7 @@ export async function auditUiSurfaceWithMaestroTool(
       ? parseIosInspectNodes(inspectResult.data.content)
       : parseAndroidUiHierarchyNodes(inspectResult.data.content);
 
-  const audit = auditUiNodes(parsedNodes, {
-    platform,
-    surfaceName,
-    screenWidth: input.screenWidth,
-    screenHeight: input.screenHeight,
-    minTouchTargetPt: input.minTouchTargetPt,
-    severeTouchTargetPt: input.severeTouchTargetPt,
-    maxOverlapRatio: input.maxOverlapRatio,
-    minVisibleRatio: input.minVisibleRatio,
-    i18nKeyPrefixes: input.i18nKeyPrefixes,
-  });
+  const audit = auditUiNodes(parsedNodes, buildAuditOptions(input, platform, surfaceName));
 
   const baselineResult = await applyUiAuditBaseline(audit, input);
   if (baselineResult.configError) {

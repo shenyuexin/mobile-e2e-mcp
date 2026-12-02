@@ -2,8 +2,10 @@ import { escapeHtml } from "@mobile-e2e-mcp/explorer";
 import type { Platform } from "@mobile-e2e-mcp/contracts";
 import type { GitProvenance } from "./provenance.js";
 import type { SelectorHealProposal } from "./selector-heal.js";
+import type { VerifyJourneyResult } from "./verify-journeys.js";
 import type { VerifyMatrixSummary, VerifyMatrixTargetSummary } from "./verify-matrix.js";
 import type { VerifyProbesSummary } from "./verify-probes.js";
+import type { VerifyStepProbeResult } from "./verify-watchdog.js";
 
 export interface VerifyFlowEntry {
   flowPath: string;
@@ -64,6 +66,10 @@ export interface VerifySuiteSummary {
   audit: VerifyAuditSummary;
   explorer: VerifyExplorerSummary;
   probes?: VerifyProbesSummary;
+  /** Step-phase watchdog results, present only when step probes are configured. */
+  stepWatchdogs?: VerifyStepProbeResult[];
+  /** Programmatic journey results, present only when journeys are configured. */
+  journeys?: VerifyJourneyResult[];
   matrix?: VerifyMatrixSummary;
   artifacts: {
     summaryJsonPath: string;
@@ -290,6 +296,30 @@ export function formatVerifyMarkdown(summary: VerifySuiteSummary): string {
     lines.push("");
   }
 
+  if (summary.stepWatchdogs && summary.stepWatchdogs.length > 0) {
+    lines.push("## Step Watchdogs", "");
+    lines.push("| Step | Name | Status | Checks | Crash | Hang |", "|---|---|---|---|---|---|");
+    for (const watchdog of summary.stepWatchdogs) {
+      const checks = watchdog.checks.map((check) => `${check.kind}:${check.status}`).join(", ") || "—";
+      lines.push(
+        `| ${watchdog.stepIndex} | \`${watchdog.stepName ?? "—"}\` | ${watchdog.status} | ${checks} | ${watchdog.crashDetected ? "YES" : "no"} | ${watchdog.hangDetected ? "YES" : "no"} |`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (summary.journeys && summary.journeys.length > 0) {
+    lines.push("## Programmatic Journeys", "");
+    lines.push("| Journey | Status | Steps | Duration | Error |", "|---|---|---|---|---|");
+    for (const journey of summary.journeys) {
+      const passed = journey.steps.filter((step) => step.status === "passed").length;
+      lines.push(
+        `| \`${journey.filePath}\` | ${journey.status} | ${passed}/${journey.steps.length} | ${journey.durationMs}ms | ${journey.error ? `\`${journey.error}\`` : "—"} |`,
+      );
+    }
+    lines.push("");
+  }
+
   if (summary.matrix?.enabled) {
     lines.push("## 5. Device Matrix", "");
     lines.push(`Passed **${summary.matrix.passed}/${summary.matrix.total}** target(s).`, "");
@@ -365,6 +395,24 @@ export function formatVerifyHtml(summary: VerifySuiteSummary): string {
         .join("")}</tbody></table></section>`
     : "";
 
+  const watchdogsSection = summary.stepWatchdogs && summary.stepWatchdogs.length > 0
+    ? `<section><h2>Step Watchdogs</h2><table><thead><tr><th>Step</th><th>Name</th><th>Status</th><th>Checks</th><th>Crash</th><th>Hang</th></tr></thead><tbody>${summary.stepWatchdogs
+        .map(
+          (watchdog) =>
+            `<tr><td>${watchdog.stepIndex}</td><td><code>${escapeHtml(watchdog.stepName ?? "—")}</code></td><td class="${watchdog.status === "fail" ? "warn" : "good"}">${escapeHtml(watchdog.status)}</td><td>${escapeHtml(watchdog.checks.map((check) => `${check.kind}:${check.status}`).join(", ") || "—")}</td><td>${watchdog.crashDetected ? "YES" : "no"}</td><td>${watchdog.hangDetected ? "YES" : "no"}</td></tr>`,
+        )
+        .join("")}</tbody></table></section>`
+    : "";
+
+  const journeysSection = summary.journeys && summary.journeys.length > 0
+    ? `<section><h2>Programmatic Journeys</h2><table><thead><tr><th>Journey</th><th>Status</th><th>Steps</th><th>Duration</th><th>Error</th></tr></thead><tbody>${summary.journeys
+        .map(
+          (journey) =>
+            `<tr><td><code>${escapeHtml(journey.filePath)}</code></td><td class="${journey.status === "failed" ? "warn" : "good"}">${escapeHtml(journey.status)}</td><td>${journey.steps.filter((step) => step.status === "passed").length}/${journey.steps.length}</td><td>${journey.durationMs}ms</td><td>${escapeHtml(journey.error ?? "—")}</td></tr>`,
+        )
+        .join("")}</tbody></table></section>`
+    : "";
+
   const matrixSection = summary.matrix?.enabled
     ? `<section><h2>Device Matrix</h2><p>Targets passed: <strong>${summary.matrix.passed}/${summary.matrix.total}</strong></p><table><thead><tr><th>Target</th><th>Platform</th><th>Status</th><th>Flows</th><th>Audit</th><th>Probes</th><th>Explorer</th><th>Report</th></tr></thead><tbody>${summary.matrix.targets
         .map((t) => {
@@ -437,6 +485,8 @@ pre { background: #8881; padding: 12px; border-radius: 8px; overflow-x: auto; fo
     <p>Status: <strong>${escapeHtml(summary.explorer.status)}</strong> · Pages: ${summary.explorer.visitedPages ?? 0} · Failures: ${summary.explorer.failedCount ?? 0} · HTML Report: ${explorerLink}</p>
   </section>
   ${probesSection}
+  ${watchdogsSection}
+  ${journeysSection}
   ${matrixSection}
   <section>
     <h2>Next Actions</h2>

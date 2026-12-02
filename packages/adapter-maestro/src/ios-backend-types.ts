@@ -78,6 +78,8 @@ export interface BackendProbeSummary {
 
 export interface IosDrawGestureParams {
   points: Array<{ x: number; y: number }>;
+  /** Per-segment timing captured from timestamped trajectory samples. */
+  segmentDurationsMs?: number[];
   durationMs: number;
   close?: boolean;
   preDelayMs?: number;

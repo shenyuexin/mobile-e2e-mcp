@@ -107,6 +107,14 @@ export type StatefulFormPolicy = "skip" | "confirm" | "allow";
 /** How to handle explicit create/add/new editor-entry actions. */
 export type EditorEntryPolicy = "skip" | "confirm" | "allow";
 
+/** Inclusive rectangle used to scope clickable elements during exploration. */
+export interface ExplorerScopeBounds {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
 /** Target platform for the exploration session. */
 export type ExplorerPlatform =
 	| "ios-simulator"
@@ -151,6 +159,16 @@ export interface ExplorerConfig {
 	deviceId?: string;
 	/** Optional process environment variables injected at app launch (never persisted). */
 	launchEnv?: Record<string, string>;
+	/** Optional flow path executed once after launch to reach a seeded subtree. */
+	seedFlow?: string;
+	/** Optional deep link passed to launch_app so exploration starts on a seeded screen. */
+	seedUrl?: string;
+	/** Resource ids tapped in order after launch to reach a seeded subtree. */
+	seedTapIds?: string[];
+	/** Restrict clickable elements to the first matching UI container. */
+	scopeContainerId?: string;
+	/** Restrict clickable elements to those whose frame center is inside these bounds. */
+	scopeBounds?: ExplorerScopeBounds;
 	/** Base output directory for reports. */
 	reportDir: string;
 	/** Sampling rules for high-fanout collection pages (smoke mode). */

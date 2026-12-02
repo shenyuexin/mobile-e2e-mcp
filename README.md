@@ -80,6 +80,16 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `init` auto-detects Android, iOS, React Native / Expo and Flutter projects and prefills `platform`, `appId`, `runnerProfile`, and an informational `buildCommand`; `--with-smoke-flow` scaffolds `.e2e/flows/smoke.yaml` with a launch step and explicit settle delay. Explicit flags always win over detection. `setup-agent` idempotently merges the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and concise workflow guidance into the target client's config, preserving unrelated MCP servers. `doctor` parses `axe --version` and warns with a copy-pasteable `brew upgrade cameroncooke/axe/axe` when AXe is older than v2.2.0 (required by `perform_gesture` and `axe serve`). None of these commands add MCP tools — the registry stays at 68 tools / 20 core tools.
 
+### Wave 1–3 capability notes
+
+- `audit_ui_surface` Geometry 2.0 adds hit-target bite, floating-chrome occlusion, containment, and text-truncation findings.
+- `verify` adds `--journeys` / `--journey-suite` (programmatic journeys), `--concurrency` / `--claim-ceiling` (bounded concurrent device matrix), and `--plan-from-diff` (changed-file impact map).
+- `capture --emit-contact-sheet [path]` builds a 2x contact sheet with status borders; `capture --state-stub <json>` seeds app-group/shared-container fixtures before launch.
+- `doctor --check-selectors --app-source <dir>` audits flow selectors against static app source.
+- `explore` adds `--seed-flow`, `--seed-url`, repeatable `--seed-tap-id`, `--scope-container-id`, and `--scope-bounds <x,y,w,h>` so runs start from a seeded subtree and never tap outside the scope.
+- `perform_gesture` on iOS physical devices uses WDA W3C Pointer Actions for `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`, including `segmentDurationsMs` and `coordinateOrigin`.
+- `@shenyuexin/mobile-e2e-mcp/sdk` re-exports these programmatic helpers (geometry, vision, watchdog/journey/matrix, artifact/selector/diff staging, and iOS extension environment). Tool count is unchanged.
+
 ## Explorer: Primary Product Surface
 
 Explorer is the main outward-facing product capability of this repository—a DFS-based automatic page traversal engine built into the MCP server. Rather than being a standalone crawler bolted onto the side, it exercises the same core capabilities a mobile AI agent needs in practice: device discovery, auditable sessions, UI inspection, bounded UI actions, rule-based risk gates, interruption/recovery handling, and structured evidence.
@@ -309,7 +319,7 @@ The server exposes **20 `core` tools by default** and **68 tools in `--toolset f
 
 ### 4) UI perception, targeting, and interaction
 
-`inspect_ui`, `query_ui`, `resolve_ui_target`, `audit_ui_surface` (with optional baseline ratchet diffing via `baselinePath` / `baselineMode`), `scroll_only`, `perform_gesture` (iOS simulator full via AXe v2.2+ `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap` and coalesced `sequence` via single-session `axe batch`; Android partial via `adb` `drag` / 2-point `draw` / `double_tap` / sequence of supported steps), `scroll_and_resolve_ui_target`, `wait_for_ui`, `wait_for_ui_stable`, `tap`, `tap_element`, `scroll_and_tap_element`, `type_text`, `type_into_element`, `navigate_back` (iOS simulator AXe read/capture commands `describe-ui`, `displays`, `screenshot`, and `ping` reuse a per-UDID persistent `axe serve` transport pool with idle shutdown and `M2E_DISABLE_AXE_SERVE=1` opt-out; HID input commands remain one-shot to avoid `dtuhidd` virtual HID service accumulation)
+`inspect_ui`, `query_ui`, `resolve_ui_target`, `audit_ui_surface` (with optional baseline ratchet diffing via `baselinePath` / `baselineMode`), `scroll_only`, `perform_gesture` (iOS simulator full via AXe v2.2+ `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap` and coalesced `sequence` via single-session `axe batch`; Android partial via `adb` `drag` / 2-point `draw` / `double_tap` / sequence of supported steps; iOS physical devices via WDA W3C Pointer Actions for `draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap` with `segmentDurationsMs` and `coordinateOrigin`), `scroll_and_resolve_ui_target`, `wait_for_ui`, `wait_for_ui_stable`, `tap`, `tap_element`, `scroll_and_tap_element`, `type_text`, `type_into_element`, `navigate_back` (iOS simulator AXe read/capture commands `describe-ui`, `displays`, `screenshot`, and `ping` reuse a per-UDID persistent `axe serve` transport pool with idle shutdown and `M2E_DISABLE_AXE_SERVE=1` opt-out; HID input commands remain one-shot to avoid `dtuhidd` virtual HID service accumulation)
 
 ### 5) Evidence, observability, and diagnostics
 

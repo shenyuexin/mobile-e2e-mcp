@@ -21,6 +21,10 @@ import {
   inspectIosPresentationScope,
   isPopoverDismissRegion,
 } from "./ios-presentation-scope.js";
+import {
+  isElementWithinScopeBounds,
+  resolveScopedUiSubtree,
+} from "./seed-entry.js";
 
 // ---------------------------------------------------------------------------
 // Type classification sets (iOS 26.0 spike data)
@@ -528,12 +532,18 @@ export function findClickableElements(
 ): ClickableTarget[] {
   const isIosPlatform =
     config.platform === "ios-simulator" || config.platform === "ios-device";
-  const effectiveRoot = isIosPlatform
+  const presentationRoot = isIosPlatform
     ? inspectIosPresentationScope(uiTree).activeRoot
     : uiTree;
+  const effectiveRoot = config.scopeContainerId
+    ? resolveScopedUiSubtree(presentationRoot, config.scopeContainerId)
+    : presentationRoot;
+  if (!effectiveRoot) return [];
   const allElements = flattenTree(effectiveRoot);
   return allElements
     .filter((el) => {
+      // Scope bounds filter (frame-center based) — never click outside the container.
+      if (!isElementWithinScopeBounds(el, config.scopeBounds)) return false;
       // Exclude UIKit/SwiftUI popover dismissal backdrop
       if (isPopoverDismissRegion(el)) return false;
       // Must be interactive
