@@ -20,6 +20,7 @@ import {
 } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 import { requireCliFlagValue } from "./cli-args.js";
+import { parseCliPlatform } from "./types.js";
 import {
   applyCaptureStateStub,
   emitCaptureContactSheet,
@@ -345,11 +346,12 @@ export function parseCaptureArgs(argv: string[]): CaptureCommandOptions {
         options.error = missing;
         return options;
       }
-      if (next !== "ios" && next !== "android") {
-        options.error = `Invalid --platform "${next}". Expected "ios" or "android".`;
+      const parsedPlatform = parseCliPlatform(next);
+      if (!parsedPlatform) {
+        options.error = `Invalid --platform "${next}". Expected one of: android, ios, macos.`;
         return options;
       }
-      options.platform = next;
+      options.platform = parsedPlatform;
       i += 1;
     } else if (arg === "--appearance") {
       const missing = requireCliFlagValue(arg, next);

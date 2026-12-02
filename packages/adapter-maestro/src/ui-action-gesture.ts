@@ -6,6 +6,10 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
+import {
   buildDefaultDeviceId,
   DEFAULT_HARNESS_CONFIG_PATH,
   DEFAULT_RUNNER_PROFILE,
@@ -79,6 +83,15 @@ export async function performGestureWithMaestroTool(
   input: PerformGestureInput,
 ): Promise<ToolResult<PerformGestureData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
+  		...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commandHistory"),
+  		gestureType: extractFallbackGestureKind(input),
+  		coordinateMode: "absolute",
+  		coordinateScope: "viewport",
+  		supportLevel: "partial",
+  	} satisfies PerformGestureData);
+  }
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
   const normalized = normalizePerformGesture(input.gesture);
 

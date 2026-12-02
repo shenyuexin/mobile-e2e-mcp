@@ -1,4 +1,5 @@
-import { ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
+import {
+	type Platform, ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
 import {
   type ActionIntent,
   type CompleteTaskData,
@@ -29,7 +30,7 @@ import {
 export interface TaskPlannerDeps {
   performActionWithEvidenceWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;
@@ -56,7 +57,7 @@ function isTerminalOutcome(data: ExecuteIntentData): boolean {
 export async function executeIntentWithMaestro(
   params: {
     sessionId: string;
-    platform: "android" | "ios";
+    platform: Platform;
     runnerProfile: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;

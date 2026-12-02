@@ -1,4 +1,5 @@
-import { ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
+import {
+	type Platform, ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
 import {
   type ActionIntent,
   type ActionOutcomeSummary,
@@ -26,7 +27,7 @@ import { DEFAULT_RUNNER_PROFILE, resolveRepoPath } from "./harness-config.js";
 interface RecoveryToolsDeps {
   getSessionStateWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;
@@ -35,7 +36,7 @@ interface RecoveryToolsDeps {
   }) => Promise<ToolResult<GetSessionStateData>>;
   launchAppWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;
@@ -45,7 +46,7 @@ interface RecoveryToolsDeps {
   }) => Promise<ToolResult<LaunchAppData>>;
   performActionWithEvidenceWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;

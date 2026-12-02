@@ -3,12 +3,13 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Platform } from "@mobile-e2e-mcp/contracts";
 import { buildDeviceLeaseRecordRelativePath, listLeases, loadLeaseByDevice, persistLease, removeLease } from "../src/device-lease-store.ts";
 import type { DeviceLease } from "../src/device-lease-store.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-async function cleanupLease(platform: "android" | "ios", deviceId: string): Promise<void> {
+async function cleanupLease(platform: Platform, deviceId: string): Promise<void> {
   await rm(path.resolve(repoRoot, buildDeviceLeaseRecordRelativePath(platform, deviceId)), { force: true });
 }
 
@@ -61,5 +62,41 @@ test("device lease store persists, loads, lists, and removes lease records", asy
     assert.equal(removedAgain.removed, false);
   } finally {
     await cleanupLease("android", deviceId);
+  }
+});
+
+test("device lease store persists and validates a macOS lease with deviceId macos-local", async () => {
+  const deviceId = "macos-local";
+  const sessionId = `core-lease-macos-session-${Date.now()}`;
+  const lease: DeviceLease = {
+    leaseId: `macos-lease-${Date.now()}`,
+    sessionId,
+    platform: "macos",
+    deviceId,
+    state: "leased",
+    ownerPid: process.pid,
+    acquiredAt: new Date().toISOString(),
+    heartbeatAt: new Date().toISOString(),
+  };
+
+  assert.equal(
+    buildDeviceLeaseRecordRelativePath("macos", deviceId),
+    `output/evidence/leases/macos-${deviceId}.json`,
+  );
+
+  await cleanupLease("macos", deviceId);
+  try {
+    const relativePath = await persistLease(repoRoot, lease);
+    assert.equal(relativePath, buildDeviceLeaseRecordRelativePath("macos", deviceId));
+
+    const loaded = await loadLeaseByDevice(repoRoot, "macos", deviceId);
+    assert.equal(loaded?.platform, "macos");
+    assert.equal(loaded?.sessionId, sessionId);
+    assert.equal(loaded?.deviceId, deviceId);
+
+    const removed = await removeLease(repoRoot, "macos", deviceId);
+    assert.equal(removed.removed, true);
+  } finally {
+    await cleanupLease("macos", deviceId);
   }
 });

@@ -1,4 +1,5 @@
-import type { InspectUiSummary, StateSummary } from "@mobile-e2e-mcp/contracts";
+import type {
+	Platform, InspectUiSummary, StateSummary } from "@mobile-e2e-mcp/contracts";
 import {
 	type DetectPageContextResult,
 	detectPageContext,
@@ -8,7 +9,7 @@ type AppIdentitySource = "session" | "input_override" | "unknown";
 
 export interface PageContextServiceParams {
 	sessionId?: string;
-	platform: "android" | "ios";
+	platform: Platform;
 	stateSummary: StateSummary;
 	uiSummary?: InspectUiSummary;
 	appId?: string;

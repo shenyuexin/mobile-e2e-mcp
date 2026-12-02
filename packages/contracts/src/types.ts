@@ -1,7 +1,21 @@
 import type { ReasonCode } from "./reason-codes.js";
 import type { Platform, RunnerProfile, CapabilitySupportLevel } from "./types/platform.js";
 
-export type { Platform, RunnerProfile, CapabilitySupportLevel } from "./types/platform.js";
+export {
+	SUPPORTED_PLATFORMS,
+	isSupportedPlatform,
+	assertNever,
+	PLATFORM_DESCRIPTORS,
+	getPlatformDescriptor,
+} from "./types/platform.js";
+export type {
+	Platform,
+	RunnerProfile,
+	CapabilitySupportLevel,
+	PlatformFormFactor,
+	UiTreeFormat,
+	PlatformDescriptor,
+} from "./types/platform.js";
 export type ToolStatus = "success" | "failed" | "partial";
 export type ManualHandoffReason = "otp_required" | "captcha_required" | "consent_required" | "protected_page" | "secure_input_required" | "unknown";
 export type ProtectedPageObservability = "normal" | "ui_tree_only" | "screenshot_limited" | "limited";
@@ -1721,7 +1735,7 @@ export interface ResetAppStateData {
   supportLevel: "full" | "partial";
 }
 export type RecordScreenMode = "fixed" | "start" | "stop";
-export type RecordScreenBackend = "axe" | "simctl" | "adb";
+export type RecordScreenBackend = "axe" | "simctl" | "adb" | "none";
 
 export interface RecordScreenInput {
   sessionId: string;
@@ -2366,7 +2380,7 @@ export interface RunFlowData {
 export interface StartSessionInput { platform: Platform; sessionId?: string; deviceId?: string; appId?: string; policyProfile?: string; phase?: string | null; profile?: RunnerProfile | null; sampleName?: string | null; artifactsRoot?: string; harnessConfigPath?: string; }
 export interface EndSessionInput { sessionId: string; artifacts?: string[]; }
 export interface EndSessionData { closed: boolean; endedAt: string; }
-export interface ListDevicesData { android: DeviceInfo[]; ios: DeviceInfo[]; }
+export interface ListDevicesData { android: DeviceInfo[]; ios: DeviceInfo[]; macos: DeviceInfo[]; }
 
 // --- Plan 18-04: Element Screenshot & Visual Baseline ---
 
@@ -2477,7 +2491,7 @@ export interface NetworkReadinessProbe {
   dnsOk: boolean;
   backendReachable: boolean;
   backendLatencyMs?: number;
-  platform: "android" | "ios";
+  platform: Platform;
   /** Additional context about probe limitations (e.g., physical device probing is limited). */
   probeNote?: string;
 }
@@ -2577,6 +2591,7 @@ export type NetworkFailureReleaseHint = "release" | "debug" | "unknown";
 export type NetworkFailureDiagnosisReason =
   | "likely_android_cleartext_blocked"
   | "likely_ios_ats_blocked"
+  | "unsupported_platform"
   | "http_allowed_by_policy_failure_elsewhere"
   | "https_not_cleartext_policy_related"
   | "http_status_error"

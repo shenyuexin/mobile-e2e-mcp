@@ -1,3 +1,4 @@
+import type { Platform } from "@mobile-e2e-mcp/contracts";
 import type {
   InterruptionClassification,
   InterruptionEvent,
@@ -36,7 +37,7 @@ export function buildInterruptionTimelineEvent(params: {
 export function buildResumeCheckpoint(params: {
   actionId: string;
   sessionId: string;
-  platform: "ios" | "android";
+  platform: Platform;
   actionType: SupportedActionType;
   selector?: import("@mobile-e2e-mcp/contracts").InspectUiQuery;
   args?: Record<string, unknown>;

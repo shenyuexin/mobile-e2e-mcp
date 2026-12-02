@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { parseCliPlatform } from "./types.js";
 
 export interface VerifyMatrixTargetSpec {
   label: string;
@@ -85,9 +86,10 @@ export function parseInlineTargetFlag(raw: string): { target?: VerifyMatrixTarge
       error: `Invalid target label "${label}". Expected characters [A-Za-z0-9._-].`,
     };
   }
-  if (platform !== "ios" && platform !== "android") {
+  const parsedPlatform = parseCliPlatform(platform);
+  if (!parsedPlatform || parsedPlatform === "macos") {
     return {
-      error: `Invalid platform "${platform}" in --target "${raw}". Expected "ios" or "android".`,
+      error: `Invalid platform "${platform}" in --target "${raw}". Expected "ios" or "android" (macOS is Phase 0 contract-only).`,
     };
   }
   if (secondColon >= 0 && !deviceId) {
@@ -99,7 +101,7 @@ export function parseInlineTargetFlag(raw: string): { target?: VerifyMatrixTarge
   return {
     target: {
       label,
-      platform,
+      platform: parsedPlatform,
       ...(deviceId ? { deviceId } : {}),
     },
   };
@@ -142,8 +144,9 @@ export function loadMatrixConfig(configPath: string, cwd: string): VerifyMatrixC
       throw new Error(`Duplicate target label "${label}" in "${resolved}".`);
     }
     seenLabels.add(label);
-    if (platform !== "ios" && platform !== "android") {
-      throw new Error(`Matrix target "${label}" has invalid platform "${platform}". Expected "ios" or "android".`);
+    const parsedPlatform = parseCliPlatform(platform);
+    if (!parsedPlatform || parsedPlatform === "macos") {
+      throw new Error(`Matrix target "${label}" has invalid platform "${platform}". Expected "ios" or "android" (macOS is Phase 0 contract-only).`);
     }
     if (entry.runnerProfile !== undefined && !VALID_RUNNER_PROFILES.has(entry.runnerProfile as RunnerProfile)) {
       throw new Error(`Matrix target "${label}" has invalid runnerProfile "${String(entry.runnerProfile)}".`);
@@ -151,7 +154,7 @@ export function loadMatrixConfig(configPath: string, cwd: string): VerifyMatrixC
 
     targets.push({
       label,
-      platform,
+      platform: parsedPlatform,
       ...(typeof entry.deviceId === "string" && entry.deviceId.trim().length > 0
         ? { deviceId: entry.deviceId.trim() }
         : {}),

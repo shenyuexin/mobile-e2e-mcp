@@ -53,6 +53,25 @@ test("loadInterruptionPolicyConfig falls back to empty built-in rules when defau
   }
 });
 
+test("loadInterruptionPolicyConfig loads the explicit macOS Phase 0 placeholder", async () => {
+  const config = await loadInterruptionPolicyConfig(repoRoot, "macos");
+  assert.equal(config.platform, "macos");
+  assert.deepEqual(config.rules, []);
+  assert.ok(config.notes.some((note) => note.includes("Phase 0")));
+});
+
+test("loadInterruptionPolicyConfig falls back to empty rules for macOS in an external workspace", async () => {
+  const emptyDir = await mkdtemp(path.join(os.tmpdir(), "core-macos-interruption-fallback-"));
+  try {
+    const config = await loadInterruptionPolicyConfig(emptyDir, "macos");
+    assert.equal(config.platform, "macos");
+    assert.equal(config.version, "builtin-fallback");
+    assert.deepEqual(config.rules, []);
+  } finally {
+    await rm(emptyDir, { recursive: true, force: true });
+  }
+});
+
 test("loadAccessPolicyConfig throws for invalid YAML content", async () => {
   const tmpDir = path.resolve(repoRoot, "output", "tmp", "_tmp-policy-" + Date.now());
   const badFile = path.resolve(tmpDir, "bad.yaml");

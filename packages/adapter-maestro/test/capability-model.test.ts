@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { SUPPORTED_PLATFORMS } from "@mobile-e2e-mcp/contracts";
 import { buildCapabilityProfile } from "../src/capability-model.ts";
 
 test("Android capability profile includes wait_for_ui_stable", () => {
@@ -38,6 +39,25 @@ test("Android and iOS capability profiles expose audit_ui_surface as full in ui_
     assert.equal(tool?.supportLevel, "full");
     const group = profile.groups.find((g) => g.groupName === "ui_inspection");
     assert.ok(group?.toolNames.includes("audit_ui_surface"), `ui_inspection missing audit_ui_surface on ${platform}`);
+  }
+});
+
+test("capability profiles cover every supported platform including macOS", () => {
+  for (const platform of SUPPORTED_PLATFORMS) {
+    const profile = buildCapabilityProfile(platform);
+    assert.equal(profile.platform, platform);
+    assert.ok(profile.toolCapabilities.length > 0, `${platform} must declare tool capabilities`);
+    assert.ok(profile.groups.length > 0, `${platform} must declare capability groups`);
+  }
+
+  const macosProfile = buildCapabilityProfile("macos");
+  for (const tool of macosProfile.toolCapabilities) {
+    if (tool.supportLevel !== "unsupported") {
+      assert.ok(
+        ["describe_capabilities", "doctor", "list_devices", "start_session", "end_session", "get_session_state"].includes(tool.toolName),
+        `${tool.toolName} must not be advertised as supported on macOS Phase 0`,
+      );
+    }
   }
 });
 

@@ -3,13 +3,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import readline from "node:readline";
-import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { getPlatformDescriptor, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import {
   DEFAULT_PROJECT_CONFIG_PATH,
   serializeProjectConfigYaml,
   type ProjectE2EConfig,
 } from "./project-config.js";
 import { detectProject, type DetectedProject } from "./project-detector.js";
+import { parseCliPlatform } from "./types.js";
 
 export interface InitCommandOptions {
   appId?: string;
@@ -93,11 +94,12 @@ export function parseInitArgs(argv: string[]): InitCommandOptions {
         options.error = `Missing value for ${arg}.`;
         return options;
       }
-      if (next !== "ios" && next !== "android") {
-        options.error = `Invalid --platform "${next}". Expected "ios" or "android".`;
+      const parsedPlatform = parseCliPlatform(next);
+      if (!parsedPlatform) {
+        options.error = `Invalid --platform "${next}". Expected one of: android, ios, macos.`;
         return options;
       }
-      options.platform = next;
+      options.platform = parsedPlatform;
       i += 1;
     } else if (arg === "--device-id") {
       if (!next || next.startsWith("-")) {
@@ -148,12 +150,10 @@ export function parseInitArgs(argv: string[]): InitCommandOptions {
 }
 
 function defaultRunnerProfileForPlatform(platform: Platform): RunnerProfile {
-  return platform === "ios" ? "native_ios" : "native_android";
+  return getPlatformDescriptor(platform).defaultRunnerProfile;
 }
 
-function defaultAppIdForPlatform(platform: Platform): string {
-  return platform === "ios" ? "com.example.app" : "com.example.app";
-}
+const DEFAULT_PROJECT_APP_ID = "com.example.app";
 
 /** Minimal Maestro smoke flow: launch + explicit settle delay before any UI action. */
 function buildSmokeFlowYaml(appId: string): string {
@@ -225,14 +225,15 @@ export async function executeInit(
 
   if (interactive && !parsed.noPrompt) {
     if (!parsed.platform && !detected.platform) {
-      const answer = await ask("Target platform [ios/android] (android): ");
-      if (answer === "ios" || answer === "android") {
-        platform = answer;
+      const answer = await ask("Target platform [android/ios/macos] (android): ");
+      const parsedAnswer = parseCliPlatform(answer);
+      if (parsedAnswer) {
+        platform = parsedAnswer;
       }
     }
     if (!appId) {
-      const answer = await ask(`App ID / Bundle ID (${defaultAppIdForPlatform(platform)}): `);
-      appId = answer || defaultAppIdForPlatform(platform);
+      const answer = await ask(`App ID / Bundle ID (${DEFAULT_PROJECT_APP_ID}): `);
+      appId = answer || DEFAULT_PROJECT_APP_ID;
     }
     if (!deviceId) {
       const answer = await ask("Default deviceId / simulator UDID (optional, press Enter to skip): ");
@@ -242,7 +243,7 @@ export async function executeInit(
     }
   }
 
-  const resolvedAppId = appId ?? defaultAppIdForPlatform(platform);
+  const resolvedAppId = appId ?? DEFAULT_PROJECT_APP_ID;
   const resolvedRunnerProfile = runnerProfile ?? defaultRunnerProfileForPlatform(platform);
 
   let flowPath = parsed.flowPath;

@@ -2,6 +2,7 @@ import type {
   AuditUiSurfaceData,
   InspectUiNode,
   Platform,
+  PlatformFormFactor,
   UiAuditBaselineDiff,
   UiAuditContainmentRule,
   UiAuditContainmentViolationFinding,
@@ -79,6 +80,50 @@ const EDGE_CLIP_EXEMPT_CLASSES = new Set([
 ]);
 
 const RAW_I18N_KEY_PATTERN = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+){2,}$/;
+
+export interface UiAuditProfile {
+  platform: Platform;
+  formFactor: PlatformFormFactor;
+  guidelineName: string;
+  minTouchTargetPt: number;
+  severeTouchTargetPt: number;
+  interactiveClassNames: ReadonlySet<string>;
+}
+
+/**
+ * Per-platform audit thresholds. macOS uses a desktop pointer-target placeholder
+ * in Phase 0; its native AX execution backend is not implemented yet.
+ */
+export const UI_AUDIT_PROFILES: Record<Platform, UiAuditProfile> = {
+  android: {
+    platform: "android",
+    formFactor: "mobile",
+    guidelineName: "Material Design 48dp",
+    minTouchTargetPt: 48,
+    severeTouchTargetPt: 40,
+    interactiveClassNames: INTERACTIVE_CLASS_NAMES,
+  },
+  ios: {
+    platform: "ios",
+    formFactor: "mobile",
+    guidelineName: "Apple HIG 44pt",
+    minTouchTargetPt: 44,
+    severeTouchTargetPt: 36,
+    interactiveClassNames: INTERACTIVE_CLASS_NAMES,
+  },
+  macos: {
+    platform: "macos",
+    formFactor: "desktop",
+    guidelineName: "macOS HIG pointer target (Phase 0 desktop placeholder)",
+    minTouchTargetPt: 28,
+    severeTouchTargetPt: 20,
+    interactiveClassNames: INTERACTIVE_CLASS_NAMES,
+  },
+};
+
+export function getUiAuditProfile(platform: Platform): UiAuditProfile {
+  return UI_AUDIT_PROFILES[platform];
+}
 
 const SF_SYMBOL_PREFIXES = [
   "pencil.",
@@ -216,7 +261,7 @@ function isSystemScrollBarNode(node: InspectUiNode): boolean {
   return Boolean(label && SYSTEM_SCROLLBAR_LABEL_PATTERN.test(label));
 }
 
-function isInteractiveNode(node: InspectUiNode): boolean {
+function isInteractiveNode(node: InspectUiNode, interactiveClassNames: ReadonlySet<string>): boolean {
   if (node.enabled === false) {
     return false;
   }
@@ -227,7 +272,7 @@ function isInteractiveNode(node: InspectUiNode): boolean {
     return true;
   }
   const cls = (node.className ?? "").toLowerCase();
-  return INTERACTIVE_CLASS_NAMES.has(cls);
+  return interactiveClassNames.has(cls);
 }
 
 function buildAncestorSets(nodes: InspectUiNode[]): Array<Set<number>> {
@@ -265,8 +310,9 @@ export function auditUiNodes(
   options: AuditUiNodesOptions = {},
 ): UiNodesAuditCoreResult {
   const platform = options.platform ?? "ios";
-  const minTouchTargetPt = options.minTouchTargetPt ?? (platform === "android" ? 48 : 44);
-  const severeTouchTargetPt = options.severeTouchTargetPt ?? (platform === "android" ? 40 : 36);
+  const profile = getUiAuditProfile(platform);
+  const minTouchTargetPt = options.minTouchTargetPt ?? profile.minTouchTargetPt;
+  const severeTouchTargetPt = options.severeTouchTargetPt ?? profile.severeTouchTargetPt;
   const maxOverlapRatio = options.maxOverlapRatio ?? 0.3;
   const minVisibleRatio = options.minVisibleRatio ?? 0.95;
   const i18nKeyPrefixes = options.i18nKeyPrefixes ?? [];
@@ -318,7 +364,7 @@ export function auditUiNodes(
 
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
-    if (!node || !isInteractiveNode(node)) {
+    if (!node || !isInteractiveNode(node, profile.interactiveClassNames)) {
       continue;
     }
     const bounds = parseUiBounds(node.bounds);

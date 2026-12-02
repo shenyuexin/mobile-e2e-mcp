@@ -15,7 +15,12 @@ export type PageContextType =
 
 export type PageContextDetectionSource = "deterministic" | "heuristic" | "ocr" | "cv" | "unknown";
 
-export type PageContextRuntimeFlavor = "android_default" | "ios_simulator" | "ios_real_device" | "unknown";
+export type PageContextRuntimeFlavor =
+  | "android_default"
+  | "ios_simulator"
+  | "ios_real_device"
+  | "macos_native"
+  | "unknown";
 
 export interface PageContextAppIdentity {
   appId?: string;
@@ -54,7 +59,7 @@ export interface PageContextPreflightProbe {
   available: boolean;
   version?: string;
   error?: string;
-  source: "ios_wda_status";
+  source: "ios_wda_status" | "macos_ax_probe";
 }
 
 export interface GetPageContextInput {

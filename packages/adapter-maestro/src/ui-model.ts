@@ -6,6 +6,7 @@ import type {
   InspectUiNode,
   InspectUiQueryResult,
   InspectUiSummary,
+  Platform,
   QueryUiSelector,
   ReasonCode,
   ScrollOnlyContainerBounds,
@@ -14,9 +15,29 @@ import type {
   UiScrollDirection,
   UiTargetResolution,
   UiTargetResolutionStatus,
+  UiTreeFormat,
   WaitForUiMode,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { assertNever, getPlatformDescriptor, REASON_CODES } from "@mobile-e2e-mcp/contracts";
+
+/**
+ * UI tree parsing is selected by *data format*, not by platform name.
+ * macOS and iOS both produce Apple Accessibility JSON; Android produces XML.
+ */
+export function parseUiHierarchyByFormat(format: UiTreeFormat, content: string): InspectUiNode[] {
+  switch (format) {
+    case "android_xml":
+      return parseAndroidUiHierarchyNodes(content);
+    case "apple_ax_json":
+      return parseIosInspectNodes(content);
+    default:
+      return assertNever(format, "parseUiHierarchyByFormat");
+  }
+}
+
+export function parseUiHierarchyForPlatform(platform: Platform, content: string): InspectUiNode[] {
+  return parseUiHierarchyByFormat(getPlatformDescriptor(platform).uiTreeFormat, content);
+}
 
 export interface ResolvedUiTarget {
   matchCount: number;

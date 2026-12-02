@@ -1,4 +1,5 @@
-import { ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
+import {
+	type Platform, ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
 import {
   type ActionIntent,
   type ActionOutcomeSummary,
@@ -26,7 +27,7 @@ const REPLAY_SAFE_ACTION_TYPES = ["tap_element", ACTION_TYPES.typeIntoElement, A
 interface ReplayChainDeps {
   getSessionStateWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;
@@ -35,7 +36,7 @@ interface ReplayChainDeps {
   }) => Promise<ToolResult<GetSessionStateData>>;
   performActionWithEvidenceWithMaestro: (input: {
     sessionId: string;
-    platform?: "android" | "ios";
+    platform?: Platform;
     runnerProfile?: RunnerProfile;
     harnessConfigPath?: string;
     deviceId?: string;

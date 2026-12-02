@@ -6,9 +6,11 @@ import type {
   NetworkFailureDiagnosisConfidence,
   NetworkFailureRequest,
   NetworkFailureReleaseAssessment,
+  Platform,
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { assertNever, REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { buildMacosUnsupportedResult, MACOS_PHASE0_UNSUPPORTED_NOTE } from "./macos-phase0.js";
 import { inspectNetworkPolicyWithMaestro } from "./network-policy-inspection.js";
 
 function isFailedNetworkEvent(event: JsNetworkEvent): boolean {
@@ -92,6 +94,7 @@ function classifyPolicyAllowed(request: NetworkFailureRequest): NetworkFailureDi
 }
 
 function confidenceFor(classification: NetworkFailureDiagnosisClassification, releaseAssessment: NetworkFailureReleaseAssessment): NetworkFailureDiagnosisConfidence {
+  if (classification.reason === "unsupported_platform") return "low";
   if (classification.reason === "invalid_or_missing_failed_request") return "low";
   if (classification.reason === "policy_evidence_missing" || classification.reason === "artifact_decode_unavailable") return "low";
   if (classification.policyRelated && releaseAssessment.releaseLike) return "high";
@@ -119,11 +122,48 @@ function suggestionsFor(classification: NetworkFailureDiagnosisClassification): 
       return ["Provide artifactPath or decoded release policy files so the diagnosis can distinguish policy blockers from other network failures."];
     case "invalid_or_missing_failed_request":
       return ["Pass failedRequest.url or provide capture_js_network_events output through the events field."];
+    case "unsupported_platform":
+      return [MACOS_PHASE0_UNSUPPORTED_NOTE];
+  }
+}
+
+/** Blocked HTTP evidence is attributed to exactly one platform policy, never an implicit fallback. */
+function classifyBlockedByPlatform(platform: Platform): NetworkFailureDiagnosisClassification {
+  switch (platform) {
+    case "ios":
+      return {
+        reason: "likely_ios_ats_blocked",
+        policyRelated: true,
+        summary: "The failed HTTP request is blocked by iOS ATS release policy evidence.",
+      };
+    case "android":
+      return {
+        reason: "likely_android_cleartext_blocked",
+        policyRelated: true,
+        summary: "The failed HTTP request is blocked by Android cleartext release policy evidence.",
+      };
+    case "macos":
+      return {
+        reason: "unsupported_platform",
+        policyRelated: false,
+        summary: `macOS network policy diagnosis is unavailable in Phase 0. ${MACOS_PHASE0_UNSUPPORTED_NOTE}`,
+      };
+    default:
+      return assertNever(platform, "classifyBlockedByPlatform");
   }
 }
 
 export async function diagnoseNetworkFailureWithMaestro(input: DiagnoseNetworkFailureInput): Promise<ToolResult<DiagnoseNetworkFailureData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId ?? `network-failure-diagnosis-${Date.now()}`, startTime, {
+      platform: "macos",
+      classification: classifyBlockedByPlatform("macos"),
+      confidence: "low",
+      releaseAssessment: buildReleaseAssessment(input),
+      evidence: [],
+    });
+  }
   const analyzedRequest = selectFailedRequest(input);
   const releaseAssessment = buildReleaseAssessment(input);
 
@@ -172,13 +212,7 @@ export async function diagnoseNetworkFailureWithMaestro(input: DiagnoseNetworkFa
         summary: "Release HTTP policy evidence is missing or inconclusive for the failed request.",
       };
     } else if (finding?.status === "blocked") {
-      classification = {
-        reason: input.platform === "ios" ? "likely_ios_ats_blocked" : "likely_android_cleartext_blocked",
-        policyRelated: true,
-        summary: input.platform === "ios"
-          ? "The failed HTTP request is blocked by iOS ATS release policy evidence."
-          : "The failed HTTP request is blocked by Android cleartext release policy evidence.",
-      };
+      classification = classifyBlockedByPlatform(input.platform);
     } else if (typeof analyzedRequest.status === "number" && analyzedRequest.status >= 400) {
       classification = classifyStatusError(analyzedRequest.status);
     } else {

@@ -66,6 +66,7 @@ import {
   type JsNetworkEvent,
   type JsNetworkFailureSummary,
   type JsStackFrame,
+  type ListDevicesData,
   type ListDevicesInput,
   type LogSummary,
   type MeasureAndroidPerformanceData,
@@ -218,6 +219,7 @@ import {
   takeScreenshotWithRuntime,
   terminateAppWithRuntime,
 } from "./device-runtime.js";
+import { MACOS_PHASE0_UNSUPPORTED_NOTE } from "./macos-phase0.js";
 import {
   buildNonExecutedUiTargetResolution,
   buildScrollSwipeCoordinates,
@@ -709,11 +711,19 @@ export async function runFlowWithMaestro(input: RunFlowInput): Promise<ToolResul
 
 export async function listAvailableDevices(
   input: ListDevicesInput = {},
-): Promise<ToolResult<{ android: DeviceInfo[]; ios: DeviceInfo[] }>> {
+): Promise<ToolResult<ListDevicesData>> {
   const startTime = Date.now();
   const sessionId = `device-scan-${Date.now()}`;
   const repoRoot = resolveRepoPath();
   const result = await listAvailableDevicesRuntime(repoRoot, input.includeUnavailable ?? false);
+  const macosLocalDevice: DeviceInfo = {
+    id: "macos-local",
+    name: "macOS local host (Phase 0 contract-only)",
+    platform: "macos",
+    state: "available",
+    available: true,
+    capabilities: buildCapabilityProfile("macos", null),
+  };
 
   return {
     status: result.status,
@@ -725,8 +735,9 @@ export async function listAvailableDevices(
     data: {
       android: result.android,
       ios: result.ios,
+      macos: [macosLocalDevice],
     },
-    nextSuggestions: result.nextSuggestions,
+    nextSuggestions: [...result.nextSuggestions, MACOS_PHASE0_UNSUPPORTED_NOTE],
   };
 }
 

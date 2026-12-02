@@ -7,7 +7,7 @@
   "required": ["platform", "runnerProfile", "sessionRecordFound", "state", "capabilities", "screenSummary"],
   "properties": {
     "dryRun": { "type": "boolean" },
-    "platform": { "type": "string", "enum": ["android", "ios"] },
+    "platform": { "type": "string", "enum": ["android", "ios", "macos"] },
     "runnerProfile": { "type": "string" },
     "sessionRecordFound": { "type": "boolean" },
     "state": {

@@ -19,6 +19,11 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+  buildMacosUnsupportedScrollResolveData,
+} from "./macos-phase0.js";
+import {
   buildDefaultDeviceId,
   DEFAULT_HARNESS_CONFIG_PATH,
   DEFAULT_RUNNER_PROFILE,
@@ -60,6 +65,13 @@ export async function scrollAndResolveUiTargetWithMaestroTool(
   input: ScrollAndResolveUiTargetInput,
 ): Promise<ToolResult<ScrollAndResolveUiTargetData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+  	return buildMacosUnsupportedResult(
+  		input.sessionId,
+  		startTime,
+  		buildMacosUnsupportedScrollResolveData(buildUiQuery(input), input.dryRun),
+  	);
+  }
   if (!input.platform) {
     const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
     const query = buildUiQuery(input);
@@ -510,6 +522,16 @@ export async function scrollOnlyWithMaestroTool(
   input: ScrollOnlyInput,
 ): Promise<ToolResult<ScrollOnlyData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
+  		...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commandHistory"),
+  		swipeDurationMs: 0,
+  		countRequested: input.count ?? 0,
+  		swipesPerformed: 0,
+  		supportLevel: "partial",
+  		gestureApplied: { direction: "up", mode: "default" },
+  	} satisfies ScrollOnlyData);
+  }
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 
   // Normalize the gesture

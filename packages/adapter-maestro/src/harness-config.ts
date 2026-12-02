@@ -1,4 +1,4 @@
-import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { assertNever, getPlatformDescriptor, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -51,14 +51,15 @@ export interface SessionDefaults {
 
 export const DEFAULT_HARNESS_CONFIG_PATH = "configs/harness/sample-harness.yaml";
 export const DEFAULT_RUNNER_PROFILE: RunnerProfile = "phase1";
-export const DEFAULT_ANDROID_DEVICE_ID = "emulator-5554";
-export const DEFAULT_IOS_SIMULATOR_UDID = "ADA078B9-3C6B-4875-8B85-A7789F368816";
-export const DEFAULT_ANDROID_APP_ID = "host.exp.exponent";
-export const DEFAULT_IOS_APP_ID = "host.exp.Exponent";
+export const DEFAULT_ANDROID_DEVICE_ID = getPlatformDescriptor("android").defaultDeviceId;
+export const DEFAULT_IOS_SIMULATOR_UDID = getPlatformDescriptor("ios").defaultDeviceId;
+export const DEFAULT_ANDROID_APP_ID = getPlatformDescriptor("android").defaultAppId;
+export const DEFAULT_IOS_APP_ID = getPlatformDescriptor("ios").defaultAppId;
 
 export const DEFAULT_FLOWS: Record<Platform, string> = {
   android: "flows/samples/react-native/android-login-smoke.yaml",
   ios: "flows/samples/react-native/ios-login-smoke.yaml",
+  macos: "flows/samples/macos/macos-phase0-placeholder.yaml",
 };
 
 function buildMissingHarnessConfigError(harnessConfigPath: string): Error {
@@ -68,14 +69,20 @@ function buildMissingHarnessConfigError(harnessConfigPath: string): Error {
 }
 
 export function buildDefaultDeviceId(platform: Platform): string {
-  if (platform === "ios") {
-    return process.env.M2E_DEVICE_ID?.trim() || process.env.MCP_IOS_UDID?.trim() || DEFAULT_IOS_SIMULATOR_UDID;
+  const descriptor = getPlatformDescriptor(platform);
+  switch (platform) {
+    case "ios":
+      return process.env.M2E_DEVICE_ID?.trim() || process.env.MCP_IOS_UDID?.trim() || descriptor.defaultDeviceId;
+    case "android":
+    case "macos":
+      return process.env.M2E_DEVICE_ID?.trim() || descriptor.defaultDeviceId;
+    default:
+      return assertNever(platform, "buildDefaultDeviceId");
   }
-  return process.env.M2E_DEVICE_ID?.trim() || DEFAULT_ANDROID_DEVICE_ID;
 }
 
 export function buildDefaultAppId(platform: Platform): string {
-  return platform === "android" ? DEFAULT_ANDROID_APP_ID : DEFAULT_IOS_APP_ID;
+  return getPlatformDescriptor(platform).defaultAppId;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,13 +107,18 @@ export function readStringArray(record: Record<string, unknown>, key: string): s
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
-function ensureRunnerProfilePlatform(platform: Platform, runnerProfile: RunnerProfile): void {
-  if (runnerProfile === "native_ios" && platform !== "ios") {
-    throw new Error(`Runner profile ${runnerProfile} requires platform ios.`);
-  }
+const RUNNER_PROFILE_PLATFORM: Record<RunnerProfile, Platform | "any"> = {
+  phase1: "any",
+  native_android: "android",
+  native_ios: "ios",
+  native_macos: "macos",
+  flutter_android: "android",
+};
 
-  if ((runnerProfile === "native_android" || runnerProfile === "flutter_android") && platform !== "android") {
-    throw new Error(`Runner profile ${runnerProfile} requires platform android.`);
+function ensureRunnerProfilePlatform(platform: Platform, runnerProfile: RunnerProfile): void {
+  const requiredPlatform = RUNNER_PROFILE_PLATFORM[runnerProfile];
+  if (requiredPlatform !== "any" && requiredPlatform !== platform) {
+    throw new Error(`Runner profile ${runnerProfile} requires platform ${requiredPlatform}.`);
   }
 }
 
@@ -154,6 +166,20 @@ export async function loadHarnessSelection(
   harnessConfigPath: string,
 ): Promise<HarnessSelection> {
   ensureRunnerProfilePlatform(platform, runnerProfile);
+  if (platform === "macos") {
+    // Phase 0 has no native runner or harness YAML section for macOS. Return
+    // descriptor defaults so session/lease/doctor paths can still produce a
+    // structured result; execution tools short-circuit before using these values.
+    return {
+      runnerProfile,
+      runnerScript: "",
+      deviceId: undefined,
+      appId: buildDefaultAppId(platform),
+      sampleName: runnerProfile,
+      runCountDefault: 1,
+      configuredFlows: [DEFAULT_FLOWS[platform]],
+    };
+  }
   const absoluteConfigPath = path.resolve(repoRoot, harnessConfigPath);
   if (harnessConfigPath === DEFAULT_HARNESS_CONFIG_PATH && !existsSync(absoluteConfigPath)) {
     return {

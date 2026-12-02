@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { assertNever, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 
 /** Project family detected from on-disk files. */
 export type DetectedProjectKind =
@@ -77,6 +77,33 @@ function readJsonSafe(filePath: string): Record<string, unknown> | undefined {
   }
 }
 
+function detectedRunnerProfile(platform: Platform): RunnerProfile {
+  switch (platform) {
+    case "android":
+      return "native_android";
+    case "ios":
+      return "native_ios";
+    case "macos":
+      return "native_macos";
+    default:
+      return assertNever(platform, "detectedRunnerProfile");
+  }
+}
+
+function detectedBuildCommand(platform: Platform, isExpo: boolean): string {
+  switch (platform) {
+    case "android":
+      return isExpo ? "npx expo run:android" : "npx react-native run-android";
+    case "ios":
+      return isExpo ? "npx expo run:ios" : "npx react-native run-ios";
+    case "macos":
+      // No desktop project auto-detection in Phase 0; explicit boundary for completeness.
+      return "swift build";
+    default:
+      return assertNever(platform, "detectedBuildCommand");
+  }
+}
+
 function record(obj: Record<string, unknown>, path: string[]): string | undefined {
   let current: unknown = obj;
   for (const key of path) {
@@ -145,10 +172,8 @@ export function detectProject(cwd: string): DetectedProject {
       kind: isExpo ? "expo" : "react-native",
       platform,
       ...(appId ? { appId } : {}),
-      runnerProfile: platform === "ios" ? "native_ios" : "native_android",
-      buildCommand: isExpo
-        ? platform === "ios" ? "npx expo run:ios" : "npx expo run:android"
-        : platform === "ios" ? "npx react-native run-ios" : "npx react-native run-android",
+      runnerProfile: detectedRunnerProfile(platform),
+      buildCommand: detectedBuildCommand(platform, isExpo),
       evidence: [appConfig],
     };
   }

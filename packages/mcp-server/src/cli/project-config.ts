@@ -1,3 +1,4 @@
+import { parseCliPlatform } from "./types.js";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -248,7 +249,8 @@ function parseContainmentRulesValue(raw: unknown): UiAuditContainmentRule[] | un
 function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
   const config: ProjectE2EConfig = { version: 1 };
   if (typeof rawObj.appId === "string" && rawObj.appId.length > 0) config.appId = rawObj.appId;
-  if (rawObj.platform === "ios" || rawObj.platform === "android") config.platform = rawObj.platform;
+  const parsedPlatform = typeof rawObj.platform === "string" ? parseCliPlatform(rawObj.platform) : undefined;
+  if (parsedPlatform) config.platform = parsedPlatform;
   if (typeof rawObj.deviceId === "string" && rawObj.deviceId.length > 0) config.deviceId = rawObj.deviceId;
   if (typeof rawObj.runnerProfile === "string" && VALID_RUNNER_PROFILES.has(rawObj.runnerProfile as RunnerProfile)) {
     config.runnerProfile = rawObj.runnerProfile as RunnerProfile;

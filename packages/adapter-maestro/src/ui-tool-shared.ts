@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { Platform, QueryUiInput, QueryUiSelector, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { getPlatformDescriptor, type Platform, type QueryUiInput, type QueryUiSelector, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { evidencePaths } from "./artifact-paths.js";
 import { normalizeQueryUiSelector } from "./ui-model.js";
 
@@ -32,7 +32,7 @@ export function buildPlatformUiDumpOutputPath(params: {
   if (params.outputPath) {
     return params.outputPath;
   }
-  const extension = params.platform === "android" ? "xml" : "json";
+  const extension = getPlatformDescriptor(params.platform).uiDumpExtension;
   return path.posix.join(
     evidencePaths.uiDumps(),
     params.sessionId,

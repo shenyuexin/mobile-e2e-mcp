@@ -6,6 +6,7 @@
  */
 
 import type { MobileE2EMcpServer } from "../server.js";
+import { assertExplorerPlatformSupported, toExplorerPlatform } from "./explore-platform.js";
 import type { CliOptions } from "./types.js";
 
 /**
@@ -30,11 +31,10 @@ export async function executeExplore(
   if (options.appId) {
     exploreArgs.push("--app-id", options.appId);
   }
-  const resolvedExplorePlatform = options.explorePlatform
-    ?? (options.platform === "ios" ? "ios-simulator" : options.platform === "android" ? "android-emulator" : undefined);
-  if (resolvedExplorePlatform) {
-    exploreArgs.push("--platform", resolvedExplorePlatform);
+  if (options.explorePlatform) {
+    assertExplorerPlatformSupported(options.explorePlatform);
   }
+  exploreArgs.push("--platform", options.explorePlatform ?? toExplorerPlatform(options.platform));
   if (options.deviceId) {
     exploreArgs.push("--device-id", options.deviceId);
   }

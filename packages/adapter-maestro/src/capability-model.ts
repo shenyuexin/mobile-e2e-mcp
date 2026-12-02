@@ -142,6 +142,49 @@ function buildIosToolCapabilities(): ToolCapability[] {
   ];
 }
 
+const MACOS_PHASE0_NOTE = "macOS native execution (AXUIElement + CGEvent) is planned for Phase 1; Phase 0 only provides contract and registry decoupling.";
+
+/** Tools whose Phase 0 macOS path returns structured session/registry results only. */
+const MACOS_PHASE0_SUPPORTED_TOOLS = new Set<string>([
+  TOOL_NAMES.describeCapabilities,
+  TOOL_NAMES.doctor,
+  TOOL_NAMES.listDevices,
+  TOOL_NAMES.startSession,
+  TOOL_NAMES.endSession,
+  TOOL_NAMES.getSessionState,
+]);
+
+const MACOS_PHASE0_NO_SESSION_TOOLS = new Set<string>([
+  TOOL_NAMES.describeCapabilities,
+  TOOL_NAMES.doctor,
+  TOOL_NAMES.listDevices,
+  TOOL_NAMES.startSession,
+]);
+
+function buildMacosToolCapabilities(): ToolCapability[] {
+  return Object.values(TOOL_NAMES).map((toolName) => {
+    if (MACOS_PHASE0_SUPPORTED_TOOLS.has(toolName)) {
+      return buildToolCapability(
+        toolName,
+        FULL,
+        `macOS Phase 0 exposes ${toolName} as structured contract/registry support. ${MACOS_PHASE0_NOTE}`,
+        !MACOS_PHASE0_NO_SESSION_TOOLS.has(toolName),
+      );
+    }
+    return buildToolCapability(
+      toolName,
+      UNSUPPORTED,
+      `${toolName} is not implemented for macOS in Phase 0. ${MACOS_PHASE0_NOTE}`,
+    );
+  });
+}
+
+const TOOL_CAPABILITIES_BY_PLATFORM: Record<Platform, () => ToolCapability[]> = {
+  android: buildAndroidToolCapabilities,
+  ios: buildIosToolCapabilities,
+  macos: buildMacosToolCapabilities,
+};
+
 function summarizeGroup(toolCapabilities: ToolCapability[], groupName: string, toolNames: string[], note?: string): CapabilityGroup {
   const relevantLevels = toolNames
     .map((toolName) => toolCapabilities.find((tool) => tool.toolName === toolName)?.supportLevel)
@@ -170,7 +213,7 @@ function summarizeGroup(toolCapabilities: ToolCapability[], groupName: string, t
 }
 
 export function buildCapabilityProfile(platform: Platform, runnerProfile: RunnerProfile | null = null): CapabilityProfile {
-  const toolCapabilities = platform === "android" ? buildAndroidToolCapabilities() : buildIosToolCapabilities();
+  const toolCapabilities = TOOL_CAPABILITIES_BY_PLATFORM[platform]();
   const ocrHostSupport = buildOcrHostSupportSummary();
 
   return {

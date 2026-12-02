@@ -15,6 +15,14 @@ import type {
 	UiOrchestrationStepResult,
 } from "@mobile-e2e-mcp/contracts";
 import { ACTION_TYPES, REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+  buildMacosUnsupportedScrollResolveData,
+  buildMacosUnsupportedUiTargetResolution,
+} from "./macos-phase0.js";
+import { resolveRuntimeHookReasonCode, resolveRuntimeHookStatus } from "./platform-value-model.js";
 import { evidencePaths } from "./artifact-paths.js";
 import { isIosPhysicalDeviceId } from "./device-runtime.js";
 import {
@@ -263,6 +271,13 @@ export async function tapWithMaestroTool(
 	input: TapInput,
 ): Promise<ToolResult<TapData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			x: input.x,
+			y: input.y,
+		} satisfies TapData);
+	}
 	if (!input.platform) {
 		return {
 			status: "failed",
@@ -445,6 +460,12 @@ export async function typeTextWithMaestroTool(
 	input: TypeTextInput,
 ): Promise<ToolResult<TypeTextData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			text: input.text,
+		} satisfies TypeTextData);
+	}
 	if (!input.platform) {
 		return {
 			status: "failed",
@@ -492,11 +513,8 @@ export async function typeTextWithMaestroTool(
 			: undefined;
 	if (input.dryRun) {
 		return {
-			status: runtimeHooks.platform === "ios" ? "success" : "partial",
-			reasonCode:
-				runtimeHooks.platform === "ios"
-					? REASON_CODES.ok
-					: REASON_CODES.unsupportedOperation,
+			status: resolveRuntimeHookStatus(runtimeHooks.platform),
+			reasonCode: resolveRuntimeHookReasonCode(runtimeHooks.platform),
 			sessionId: input.sessionId,
 			durationMs: Date.now() - startTime,
 			attempts: 1,
@@ -615,6 +633,13 @@ export async function tapElementWithMaestroTool(
 	input: TapElementInput,
 ): Promise<ToolResult<TapElementData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			query: buildUiQuery(input),
+			supportLevel: "partial",
+		} satisfies TapElementData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
@@ -837,6 +862,15 @@ export async function typeIntoElementWithMaestroTool(
 	input: TypeIntoElementInput,
 ): Promise<ToolResult<TypeIntoElementData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
+			query: buildUiQuery(input),
+			value: input.value,
+			resolution: buildMacosUnsupportedUiTargetResolution(buildUiQuery(input)),
+			supportLevel: "partial",
+		} satisfies TypeIntoElementData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
@@ -1519,6 +1553,19 @@ export async function scrollAndTapElementWithMaestroTool(
 	input: ScrollAndTapElementInput,
 ): Promise<ToolResult<ScrollAndTapElementData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			dryRun: Boolean(input.dryRun),
+			runnerProfile: "native_macos",
+			query: buildUiQuery(input),
+			maxSwipes: 0,
+			swipeDirection: "up",
+			swipeDurationMs: 0,
+			stepResults: [],
+			resolveResult: buildMacosUnsupportedScrollResolveData(buildUiQuery(input), input.dryRun),
+			supportLevel: "partial",
+		} satisfies ScrollAndTapElementData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);

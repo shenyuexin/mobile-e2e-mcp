@@ -10,6 +10,7 @@ import type {
   UiBounds,
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { buildMacosUnsupportedResult } from "./macos-phase0.js";
 import { resolveRepoPath } from "./harness-config.js";
 import {
   buildDefaultDeviceId,
@@ -100,6 +101,15 @@ export async function cropElementScreenshot(
   input: ElementScreenshotInput,
 ): Promise<ToolResult<ElementScreenshotData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
+  		fullScreenshotPath: "",
+  		croppedElementPath: "",
+  		elementBounds: { x: 0, y: 0, width: 0, height: 0 },
+  		cropPadding: input.cropPadding ?? 0,
+  		confidence: 0,
+  	} satisfies ElementScreenshotData);
+  }
   const repoRoot = resolveRepoPath();
   const platform = input.platform;
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;

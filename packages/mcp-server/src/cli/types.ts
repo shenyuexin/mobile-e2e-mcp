@@ -1,3 +1,4 @@
+import { isSupportedPlatform } from "@mobile-e2e-mcp/contracts";
 import type {
   ActionIntent,
   AndroidReplayOptions,
@@ -135,3 +136,11 @@ export interface CliOptions {
 }
 
 export type PresetName = NonNullable<CliOptions["presetName"]>;
+
+/**
+ * Single CLI platform parser backed by the contracts source of truth.
+ * Returns undefined for any value outside SUPPORTED_PLATFORMS.
+ */
+export function parseCliPlatform(raw: string): Platform | undefined {
+  return isSupportedPlatform(raw) ? raw : undefined;
+}

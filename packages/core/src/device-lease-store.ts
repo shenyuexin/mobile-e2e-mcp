@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Platform } from "@mobile-e2e-mcp/contracts";
+import { isSupportedPlatform, type Platform } from "@mobile-e2e-mcp/contracts";
 import { coreEvidencePaths, legacyCoreEvidencePaths } from "./output-paths.js";
 
 export type DeviceLeaseState = "leased" | "busy";
@@ -41,7 +41,7 @@ function isDeviceLease(value: unknown): value is DeviceLease {
 
   return typeof value.leaseId === "string"
     && typeof value.sessionId === "string"
-    && (value.platform === "android" || value.platform === "ios")
+    && isSupportedPlatform(value.platform)
     && typeof value.deviceId === "string"
     && (value.state === "leased" || value.state === "busy")
     && typeof value.ownerPid === "number"

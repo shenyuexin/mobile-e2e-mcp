@@ -10,6 +10,16 @@ import type {
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import {
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
+import {
+  describeCapturePlatform,
+  resolveRecordScreenSupportLevel,
+  resolveRecordStopBackend,
+  supportsIosRecordScreenOptions,
+} from "./platform-value-model.js";
 import { closeAxeServeForDevice, forceKillAllAxeServeSessionsSync } from "./axe-serve-pool.js";
 import { CLI_COMMANDS } from "./constants/cli-commands.js";
 import {
@@ -425,6 +435,16 @@ export async function startBackgroundScreenRecording(params: {
   bitrateMbps?: number;
   startTime: number;
 }): Promise<ToolResult<RecordScreenData>> {
+  if (params.platform === "macos") {
+    return buildMacosUnsupportedResult(params.input.sessionId, params.startTime, {
+      ...buildMacosUnsupportedCommandsEnvelope(params.input.dryRun, "commands"),
+      outputPath: params.relativeOutputPath,
+      durationMs: 0,
+      commandLabels: [],
+      supportLevel: "partial",
+      backend: "none",
+    } satisfies RecordScreenData);
+  }
   const {
     input,
     repoRoot,
@@ -438,8 +458,8 @@ export async function startBackgroundScreenRecording(params: {
   } = params;
 
   const maxDurationMs = normalizeBackgroundRecordDurationMs(input.durationMs);
-  const fps = platform === "ios" ? normalizeRecordFps(input.fps) : undefined;
-  const scale = platform === "ios" ? normalizeRecordScale(input.scale) : undefined;
+  const fps = supportsIosRecordScreenOptions(platform) ? normalizeRecordFps(input.fps) : undefined;
+  const scale = supportsIosRecordScreenOptions(platform) ? normalizeRecordScale(input.scale) : undefined;
 
   if (platform === "ios" && isPhysicalIosDevice(deviceId)) {
     return {
@@ -490,7 +510,7 @@ export async function startBackgroundScreenRecording(params: {
         commandLabels: [],
         commands: [],
         exitCode: null,
-        supportLevel: platform === "android" ? "full" : "partial",
+        supportLevel: resolveRecordScreenSupportLevel(platform),
         mode: "start",
         recordingId: existingForDevice.recordingId,
         recordingActive: true,
@@ -869,12 +889,12 @@ export async function stopBackgroundScreenRecording(params: {
         commandLabels: [input.discardOnStop ? "record_stop_discard" : "record_stop_save"],
         commands: [],
         exitCode: 0,
-        supportLevel: platform === "android" ? "full" : "partial",
+        supportLevel: resolveRecordScreenSupportLevel(platform),
         mode: "stop",
         recordingId: input.recordingId,
         recordingActive: false,
         discarded: Boolean(input.discardOnStop),
-        backend: platform === "android" ? "adb" : "axe",
+        backend: resolveRecordStopBackend(platform),
       },
       nextSuggestions: [],
     };
@@ -897,7 +917,7 @@ export async function stopBackgroundScreenRecording(params: {
         commandLabels: [],
         commands: [],
         exitCode: null,
-        supportLevel: platform === "android" ? "full" : "partial",
+        supportLevel: resolveRecordScreenSupportLevel(platform),
         mode: "stop",
         recordingId: input.recordingId,
         recordingActive: false,
@@ -1077,7 +1097,7 @@ export async function stopBackgroundScreenRecording(params: {
           "screen_recording",
           recording.relativeOutputPath,
           recording.supportLevel,
-          `Captured ${recording.platform === "android" ? "Android" : "iOS simulator"} screen recording (${recording.backend}, ${String(sizeBytes)} bytes).`,
+          `Captured ${describeCapturePlatform(recording.platform)} screen recording (${recording.backend}, ${String(sizeBytes)} bytes).`,
         ),
       ],
     },

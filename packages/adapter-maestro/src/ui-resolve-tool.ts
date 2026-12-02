@@ -5,6 +5,12 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedResult,
+  buildMacosUnsupportedUiTargetResolution,
+} from "./macos-phase0.js";
+import { resolveUiToolSupportLevel } from "./platform-value-model.js";
+import {
 	buildDefaultDeviceId,
 	DEFAULT_HARNESS_CONFIG_PATH,
 	DEFAULT_RUNNER_PROFILE,
@@ -44,6 +50,20 @@ export async function resolveUiTargetWithMaestroTool(
 	input: ResolveUiTargetInput,
 ): Promise<ToolResult<ResolveUiTargetData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			outputPath: buildPlatformUiDumpOutputPath({
+				sessionId: input.sessionId,
+				runnerProfile: "native_macos",
+				platform: "macos",
+			}),
+			query: buildUiQuery(input),
+			result: { query: buildUiQuery(input), totalMatches: 0, matches: [] },
+			resolution: buildMacosUnsupportedUiTargetResolution(buildUiQuery(input)),
+			supportLevel: "partial",
+		} satisfies ResolveUiTargetData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
@@ -103,9 +123,9 @@ export async function resolveUiTargetWithMaestroTool(
 				result: { query, totalMatches: 0, matches: [] },
 				resolution: buildNonExecutedUiTargetResolution(
 					query,
-					platform === "android" ? "full" : "partial",
+					resolveUiToolSupportLevel(platform),
 				),
-				supportLevel: platform === "android" ? "full" : "partial",
+				supportLevel: resolveUiToolSupportLevel(platform),
 			},
 			nextSuggestions: [
 				"Provide at least one selector field before calling resolve_ui_target.",

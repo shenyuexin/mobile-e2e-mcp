@@ -5,6 +5,11 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { ACTION_TYPES, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
+import { resolveUiToolSupportLevel } from "./platform-value-model.js";
+import {
 	buildDefaultDeviceId,
 	DEFAULT_HARNESS_CONFIG_PATH,
 	DEFAULT_RUNNER_PROFILE,
@@ -42,6 +47,23 @@ export async function waitForUiWithMaestroTool(
 	input: WaitForUiInput,
 ): Promise<ToolResult<WaitForUiData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			outputPath: buildPlatformUiDumpOutputPath({
+				sessionId: input.sessionId,
+				runnerProfile: "native_macos",
+				platform: "macos",
+			}),
+			query: buildUiQuery(input),
+			timeoutMs: 0,
+			intervalMs: 0,
+			waitUntil: "visible",
+			polls: 0,
+			result: { query: buildUiQuery(input), totalMatches: 0, matches: [] },
+			supportLevel: "partial",
+		} satisfies WaitForUiData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
@@ -124,7 +146,7 @@ export async function waitForUiWithMaestroTool(
 				command: [],
 				exitCode: null,
 				result: { query, totalMatches: 0, matches: [] },
-				supportLevel: platform === "android" ? "full" : "partial",
+				supportLevel: resolveUiToolSupportLevel(platform),
 			},
 			nextSuggestions: [
 				"Provide at least one selector field before calling wait_for_ui.",

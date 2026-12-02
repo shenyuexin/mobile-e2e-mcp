@@ -10,7 +10,9 @@ import type {
   ToolResult,
   WaitForUiStableData,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import {
+	type Platform, REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { buildMacosUnsupportedResult } from "./macos-phase0.js";
 import {
   DEFAULT_HARNESS_CONFIG_PATH,
   DEFAULT_RUNNER_PROFILE,
@@ -28,13 +30,13 @@ import { buildFailureReason } from "./runtime-shared.js";
 export interface NavigateBackTestHooks {
   getScreenSummary?: (input: {
     sessionId: string;
-    platform: "android" | "ios";
+    platform: Platform;
     runnerProfile: RunnerProfile;
     deviceId?: string;
   }) => Promise<ToolResult<GetScreenSummaryData>>;
   waitForUiStable?: (input: {
     sessionId: string;
-    platform: "android" | "ios";
+    platform: Platform;
     runnerProfile: RunnerProfile;
     deviceId?: string;
     timeoutMs?: number;
@@ -88,7 +90,7 @@ function normalizeBackOutcome(
 
 async function navigateBackGetScreenSummary(input: {
   sessionId: string;
-  platform: "android" | "ios";
+  platform: Platform;
   runnerProfile: RunnerProfile;
   deviceId?: string;
 }) {
@@ -103,7 +105,7 @@ async function navigateBackGetScreenSummary(input: {
 
 async function navigateBackWaitForUiStable(input: {
   sessionId: string;
-  platform: "android" | "ios";
+  platform: Platform;
   runnerProfile: RunnerProfile;
   deviceId?: string;
   timeoutMs?: number;
@@ -372,6 +374,17 @@ export async function navigateBackWithMaestroTool(
   input: NavigateBackInput,
 ): Promise<ToolResult<NavigateBackData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
+  		dryRun: Boolean(input.dryRun),
+  		target: input.target ?? "app",
+  		executedStrategy: "unsupported",
+  		supportLevel: "unsupported",
+  		fallbackUsed: false,
+  		exitCode: null,
+  		commandHistory: [],
+  	} satisfies NavigateBackData);
+  }
   const platform = input.platform;
   const target: BackTarget = input.target ?? "app";
   const dryRun = Boolean(input.dryRun);

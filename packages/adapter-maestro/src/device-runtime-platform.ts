@@ -1,6 +1,7 @@
 import type { Platform, ResetAppStateStrategy, RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { createAndroidDeviceRuntimeHooks } from "./device-runtime-android.js";
 import { createIosDeviceRuntimeHooks } from "./device-runtime-ios.js";
+import { createMacosDeviceRuntimeHooks } from "./device-runtime-macos.js";
 
 export interface GetLogsCapturePlan {
   relativeOutputPath: string;
@@ -153,6 +154,7 @@ export interface DeviceRuntimePlatformHooks {
 const DEVICE_RUNTIME_HOOKS: Record<Platform, DeviceRuntimePlatformHooks> = {
   android: createAndroidDeviceRuntimeHooks(),
   ios: createIosDeviceRuntimeHooks(),
+  macos: createMacosDeviceRuntimeHooks(),
 };
 
 export function resolveDeviceRuntimePlatformHooks(platform: Platform): DeviceRuntimePlatformHooks {

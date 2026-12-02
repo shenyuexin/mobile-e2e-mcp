@@ -11,6 +11,11 @@ import type {
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
 import { existsSync } from "node:fs";
 import {
   buildDefaultDeviceId,
@@ -34,6 +39,7 @@ import { buildFailureReason, executeRunner } from "./runtime-shared.js";
 const DEFAULT_NATIVE_PROFILE_BY_PLATFORM: Record<Platform, RunnerProfile> = {
   android: "native_android",
   ios: "native_ios",
+  macos: "native_macos",
 };
 
 const POSIX_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -58,6 +64,12 @@ function validateLaunchEnv(launchEnv: unknown): string | undefined {
 
 export async function launchAppWithRuntime(input: LaunchAppInput): Promise<ToolResult<LaunchAppData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "launchCommand"),
+      appId: input.appId ?? "",
+    } satisfies LaunchAppData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -181,6 +193,11 @@ export async function launchAppWithRuntime(input: LaunchAppInput): Promise<ToolR
 
 export async function installAppWithRuntime(input: InstallAppInput): Promise<ToolResult<InstallAppData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "installCommand"),
+    } satisfies InstallAppData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -299,6 +316,14 @@ export async function installAppWithRuntime(input: InstallAppInput): Promise<Too
 
 export async function resetAppStateWithRuntime(input: ResetAppStateInput): Promise<ToolResult<ResetAppStateData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
+      strategy: input.strategy ?? "clear_data",
+      commandLabels: [],
+      supportLevel: "partial",
+    } satisfies ResetAppStateData);
+  }
   if (!input.platform) {
     return {
       status: "failed",

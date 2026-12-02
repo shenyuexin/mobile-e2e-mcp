@@ -2,6 +2,7 @@ import { ACTION_TYPES } from "@mobile-e2e-mcp/contracts";
 import type { Platform } from "@mobile-e2e-mcp/contracts";
 import { createAndroidRecordingHooks } from "./recording-runtime-android.js";
 import { createIosRecordingHooks } from "./recording-runtime-ios.js";
+import { createMacosRecordingHooks } from "./recording-runtime-macos.js";
 
 export interface ParsedRawEvent {
 	type: "tap" | "type" | "swipe" | "back" | "home" | "app_switch";
@@ -78,6 +79,7 @@ export interface RecordingPlatformHooks {
 const RECORDING_PLATFORM_HOOKS: Record<Platform, RecordingPlatformHooks> = {
 	android: createAndroidRecordingHooks(),
 	ios: createIosRecordingHooks(),
+	macos: createMacosRecordingHooks(),
 };
 
 export function resolveRecordingPlatformHooks(

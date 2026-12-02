@@ -12,11 +12,13 @@ import { checkBundleFreshnessWarning, detectMonorepoRootForFreshness } from "./b
 import { executeCapture } from "./capture-command.js";
 import { executeDiff } from "./diff-command.js";
 import { executeDoctor } from "./doctor-command.js";
+import { assertExplorerPlatformSupported, toExplorerPlatform } from "./explore-platform.js";
 import { executeInit } from "./init-command.js";
 import { loadProjectConfig, type ProjectE2EConfig } from "./project-config.js";
 import { executePrune } from "./prune-command.js";
 import { executeRun } from "./run-command.js";
 import { executeSetupAgent } from "./setup-agent-command.js";
+import { parseCliPlatform } from "./types.js";
 import { executeVerify } from "./verify-command.js";
 
 export function printUnifiedHelp(): void {
@@ -69,6 +71,14 @@ function hasFlag(args: readonly string[], flag: string): boolean {
   return args.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
 }
 
+/** Short CLI platforms are converted exhaustively; macOS throws instead of falling back to Android. */
+function mapCliPlatformArg(value: string): string {
+  const parsed = parseCliPlatform(value);
+  if (parsed) return toExplorerPlatform(parsed);
+  assertExplorerPlatformSupported(value);
+  return value;
+}
+
 export function normalizeExploreArgs(
   argv: string[],
   projectConfig?: ProjectE2EConfig,
@@ -79,23 +89,13 @@ export function normalizeExploreArgs(
     const arg = argv[i] ?? "";
     const next = argv[i + 1];
     if (arg === "--platform" && next) {
-      const mapped = next === "ios"
-        ? "ios-simulator"
-        : next === "android"
-          ? "android-emulator"
-          : next;
-      normalized.push("--platform", mapped);
+      normalized.push("--platform", mapCliPlatformArg(next));
       i += 1;
       continue;
     }
     if (arg.startsWith("--platform=")) {
       const val = arg.slice("--platform=".length);
-      const mapped = val === "ios"
-        ? "ios-simulator"
-        : val === "android"
-          ? "android-emulator"
-          : val;
-      normalized.push("--platform", mapped);
+      normalized.push("--platform", mapCliPlatformArg(val));
       continue;
     }
     normalized.push(arg);
@@ -109,10 +109,7 @@ export function normalizeExploreArgs(
     normalized.push("--app-id", projectConfig.appId);
   }
   if (projectConfig.platform && !hasFlag(normalized, "--platform")) {
-    normalized.push(
-      "--platform",
-      projectConfig.platform === "ios" ? "ios-simulator" : "android-emulator",
-    );
+    normalized.push("--platform", toExplorerPlatform(projectConfig.platform));
   }
   if (projectConfig.deviceId && !hasFlag(normalized, "--device-id")) {
     normalized.push("--device-id", projectConfig.deviceId);
@@ -270,8 +267,14 @@ export async function runUnifiedCli(
 
   if (first === "explore") {
     const wantsHelp = rest.includes("--help") || rest.includes("-h");
-    const loadedConfig = wantsHelp ? undefined : await resolvedDeps.loadProjectConfig(cwd);
-    const normalizedArgs = normalizeExploreArgs(rest, loadedConfig?.config);
+    let normalizedArgs: string[];
+    try {
+      const loadedConfig = wantsHelp ? undefined : await resolvedDeps.loadProjectConfig(cwd);
+      normalizedArgs = normalizeExploreArgs(rest, loadedConfig?.config);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 2;
+    }
     await resolvedDeps.runExplore(
       normalizedArgs,
       resolvedDeps.createServer() as unknown as InvokableServer,

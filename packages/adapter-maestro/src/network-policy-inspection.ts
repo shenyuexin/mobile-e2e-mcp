@@ -9,7 +9,8 @@ import type {
   Platform,
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { assertNever, REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { buildMacosUnsupportedResult, MACOS_PHASE0_UNSUPPORTED_NOTE } from "./macos-phase0.js";
 
 interface Endpoint {
   endpoint: string;
@@ -391,9 +392,21 @@ function hostMatchesRule(host: string | undefined, domain: string, includeSubdom
 }
 
 function evidenceRefsForPlatform(platform: Platform, evidence: NetworkPolicyEvidence[]): string[] {
-  const relevantKinds: NetworkPolicyEvidence["kind"][] = platform === "android"
-    ? ["android_manifest", "android_network_security_config", "artifact"]
-    : ["ios_info_plist", "artifact"];
+  let relevantKinds: NetworkPolicyEvidence["kind"][];
+  switch (platform) {
+    case "android":
+      relevantKinds = ["android_manifest", "android_network_security_config", "artifact"];
+      break;
+    case "ios":
+      relevantKinds = ["ios_info_plist", "artifact"];
+      break;
+    case "macos":
+      // Phase 0 has no macOS policy evidence; the tool short-circuits before this point.
+      relevantKinds = [];
+      break;
+    default:
+      return assertNever(platform, "evidenceRefsForPlatform");
+  }
   return evidence
     .filter((item) => relevantKinds.includes(item.kind) && item.status === "read")
     .map((item) => item.path ?? item.kind);
@@ -475,19 +488,31 @@ function summarizeStatus(findings: NetworkPolicyEndpointFinding[]): NetworkPolic
   return "unknown";
 }
 
+const NETWORK_POLICY_SUGGESTIONS: Record<Platform, { missingEvidence: string[]; blocked: string[] }> = {
+  android: {
+    missingEvidence: ["Provide androidManifestPath and, when present, androidNetworkSecurityConfigPath to inspect release cleartext policy."],
+    blocked: ["Use HTTPS or add a narrowly scoped network security config domain rule for required HTTP hosts."],
+  },
+  ios: {
+    missingEvidence: ["Provide iosInfoPlistPath to inspect ATS release policy."],
+    blocked: ["Use HTTPS or add a narrowly scoped ATS exception domain for required HTTP hosts."],
+  },
+  macos: {
+    missingEvidence: [MACOS_PHASE0_UNSUPPORTED_NOTE],
+    blocked: [MACOS_PHASE0_UNSUPPORTED_NOTE],
+  },
+};
+
 function buildNextSuggestions(platform: Platform, findings: NetworkPolicyEndpointFinding[]): string[] {
+  const suggestions = NETWORK_POLICY_SUGGESTIONS[platform];
   if (findings.some((finding) => finding.reason === "policy_evidence_missing")) {
-    return platform === "android"
-      ? ["Provide androidManifestPath and, when present, androidNetworkSecurityConfigPath to inspect release cleartext policy."]
-      : ["Provide iosInfoPlistPath to inspect ATS release policy."];
+    return suggestions.missingEvidence;
   }
   if (findings.some((finding) => finding.reason === "artifact_decode_unavailable")) {
     return ["Provide decoded AndroidManifest.xml / network_security_config.xml or Info.plist paths for deterministic inspection."];
   }
   if (findings.some((finding) => finding.status === "blocked")) {
-    return platform === "android"
-      ? ["Use HTTPS or add a narrowly scoped network security config domain rule for required HTTP hosts."]
-      : ["Use HTTPS or add a narrowly scoped ATS exception domain for required HTTP hosts."];
+    return suggestions.blocked;
   }
   return ["Network release policy inspection completed; no plain-HTTP policy blocker was detected for the provided endpoints."];
 }
@@ -507,12 +532,25 @@ export async function inspectNetworkPolicyWithMaestro(input: InspectNetworkPolic
   const startTime = Date.now();
   const platform = input.platform;
   const endpoints = normalizeEndpoints(input);
+  if (platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      platform: "macos",
+      checkedEndpoints: endpoints.map((endpoint) => endpoint.endpoint),
+      overallStatus: "unknown",
+      findings: [],
+      evidence: [],
+      supportLevel: "conditional",
+      limitations: [MACOS_PHASE0_UNSUPPORTED_NOTE],
+    });
+  }
+
   const evidence: NetworkPolicyEvidence[] = [];
   const artifact = await readArtifactEntries(input.artifactPath);
   if (artifact.evidence) evidence.push(artifact.evidence);
 
   let findings: NetworkPolicyEndpointFinding[];
-  if (platform === "android") {
+  switch (platform) {
+    case "android": {
     const manifest = input.androidManifestPath
       ? await readOptionalText(input.androidManifestPath, "android_manifest")
       : readArtifactTextEntry({
@@ -538,7 +576,9 @@ export async function inspectNetworkPolicyWithMaestro(input: InspectNetworkPolic
     });
     const refs = evidenceRefsForPlatform(platform, evidence);
     findings = endpoints.map((endpoint) => evaluateAndroidEndpoint(endpoint, policy, refs));
-  } else {
+    break;
+    }
+    case "ios": {
     const plist = input.iosInfoPlistPath
       ? await readOptionalText(input.iosInfoPlistPath, "ios_info_plist")
       : readArtifactTextEntry({
@@ -551,6 +591,10 @@ export async function inspectNetworkPolicyWithMaestro(input: InspectNetworkPolic
     const policy = parseIosPolicy({ plistContent: plist.content, artifactPath: input.artifactPath });
     const refs = evidenceRefsForPlatform(platform, evidence);
     findings = endpoints.map((endpoint) => evaluateIosEndpoint(endpoint, policy, refs));
+    break;
+    }
+    default:
+      return assertNever(platform, "inspectNetworkPolicyWithMaestro");
   }
 
   const overallStatus = summarizeStatus(findings);

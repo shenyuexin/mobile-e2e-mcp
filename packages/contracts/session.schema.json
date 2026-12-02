@@ -22,7 +22,8 @@
       "type": "string",
       "enum": [
         "android",
-        "ios"
+        "ios",
+        "macos"
       ]
     },
     "deviceId": {

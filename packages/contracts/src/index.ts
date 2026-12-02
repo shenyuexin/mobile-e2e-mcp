@@ -23,6 +23,13 @@ export type {
   PageContextType,
 } from "./page-context.js";
 export { REASON_CODES, type ReasonCode } from "./reason-codes.js";
+export {
+	SUPPORTED_PLATFORMS,
+	isSupportedPlatform,
+	assertNever,
+	PLATFORM_DESCRIPTORS,
+	getPlatformDescriptor,
+} from "./types.js";
 export type {
 	ActionIntent,
 	ActionOutcomeStatus,
@@ -223,6 +230,8 @@ export type {
 	PerformanceSuspectCategory,
 	PinchGestureSpec,
 	Platform,
+	PlatformDescriptor,
+	PlatformFormFactor,
 	PostActionVerificationTrace,
 	PostconditionStatus,
 	ProtectedPageAssessment,
@@ -348,6 +357,7 @@ export type {
 	UiOrchestrationStep,
 	UiOrchestrationStepResult,
 	UiPoint,
+	UiTreeFormat,
 	UiScrollDirection,
 	UiSurfaceAuditIssueCounts,
 	UiTargetResolution,

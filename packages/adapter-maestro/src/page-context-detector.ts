@@ -6,7 +6,9 @@ import type {
 	PageContextRuntimeFlavor,
 	StateSummary,
 } from "@mobile-e2e-mcp/contracts";
+import { assertNever } from "@mobile-e2e-mcp/contracts";
 import type { BackendProbeResult } from "./ios-backend-types.js";
+import { resolveOwnerSignalKey } from "./platform-value-model.js";
 import { WdaRealDeviceBackend } from "./ios-backend-wda.js";
 
 interface DetectPageContextParams {
@@ -59,8 +61,14 @@ function detectFormEditor(
 	params: DetectPageContextParams,
 	ownerPackage: string | undefined,
 ): boolean {
-	if (params.platform !== "android") {
-		return false;
+	switch (params.platform) {
+		case "android":
+			break;
+		case "ios":
+		case "macos":
+			return false;
+		default:
+			return assertNever(params.platform, "detectFormEditor");
 	}
 
 	const appId = params.appId?.trim().toLowerCase();
@@ -134,13 +142,18 @@ export function resolveRuntimeFlavor(
 	platform: GetPageContextInput["platform"],
 	deviceId?: string,
 ): PageContextRuntimeFlavor {
-	if (platform === "android") {
-		return "android_default";
+	switch (platform) {
+		case "android":
+			return "android_default";
+		case "ios":
+			return deviceId?.startsWith("ios-") ? "ios_real_device" : "ios_simulator";
+		case "macos":
+			return "macos_native";
+		case undefined:
+			return "unknown";
+		default:
+			return assertNever(platform, "resolveRuntimeFlavor");
 	}
-	if (platform === "ios") {
-		return deviceId?.startsWith("ios-") ? "ios_real_device" : "ios_simulator";
-	}
-	return "unknown";
 }
 
 export async function detectPageContext(
@@ -154,16 +167,14 @@ export async function detectPageContext(
 	);
 	const ownerPackage = sampleNode?.packageName;
 	const runtimeFlavor = resolveRuntimeFlavor(params.platform, params.deviceId);
-	const ownerBundle =
-		params.platform === "ios" ? ownerPackage : undefined;
+	const ownerKey = resolveOwnerSignalKey(params.platform);
+	const ownerBundle = ownerKey === "owner_bundle" ? ownerPackage : undefined;
 	const appPackage =
-		params.platform === "android" && params.appId
-			? params.appId
-			: undefined;
+		ownerKey === "owner_package" && params.appId ? params.appId : undefined;
 	const appBundle =
-		params.platform === "ios" && params.appId ? params.appId : undefined;
+		ownerKey === "owner_bundle" && params.appId ? params.appId : undefined;
 	const hasForeignAndroidOwner =
-		params.platform === "android" &&
+		ownerKey === "owner_package" &&
 		Boolean(ownerPackage) &&
 		Boolean(appPackage) &&
 		ownerPackage !== appPackage;
@@ -224,10 +235,8 @@ export async function detectPageContext(
 			runtimeFlavor,
 			confidence: type === "normal_page" ? 0.7 : 0.9,
 			title: stateSummary.screenTitle,
-			ownerPackage:
-				params.platform === "android" ? ownerPackage : undefined,
-			ownerBundle:
-				params.platform === "ios" ? ownerBundle : undefined,
+			ownerPackage: ownerKey === "owner_package" ? ownerPackage : undefined,
+			ownerBundle: ownerKey === "owner_bundle" ? ownerBundle : undefined,
 			containerRole,
 			visibleSignals: stateSummary.topVisibleTexts,
 			appIdentity: {

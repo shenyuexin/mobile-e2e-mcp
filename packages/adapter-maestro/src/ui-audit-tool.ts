@@ -8,7 +8,7 @@ import type {
   UiAuditBaselineDiff,
   UiAuditBaselineFile,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { getPlatformDescriptor, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
   buildDefaultDeviceId,
   DEFAULT_HARNESS_CONFIG_PATH,
@@ -17,7 +17,7 @@ import {
   resolveRepoPath,
 } from "./harness-config.js";
 import { inspectUiWithMaestroTool } from "./ui-inspection-tools.js";
-import { parseAndroidUiHierarchyNodes, parseIosInspectNodes } from "./ui-model.js";
+import { parseUiHierarchyByFormat } from "./ui-model.js";
 import { resolveUiRuntimePlatformHooks } from "./ui-runtime-platform.js";
 import {
   buildUiAuditBaselineSurface,
@@ -273,10 +273,10 @@ export async function auditUiSurfaceWithMaestroTool(
     };
   }
 
-  const parsedNodes =
-    platform === "ios"
-      ? parseIosInspectNodes(inspectResult.data.content)
-      : parseAndroidUiHierarchyNodes(inspectResult.data.content);
+  const parsedNodes = parseUiHierarchyByFormat(
+    getPlatformDescriptor(platform).uiTreeFormat,
+    inspectResult.data.content,
+  );
 
   const audit = auditUiNodes(parsedNodes, buildAuditOptions(input, platform, surfaceName));
 

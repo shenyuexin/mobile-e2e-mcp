@@ -17,6 +17,7 @@ import {
 	type ToolResult,
 } from "@mobile-e2e-mcp/contracts";
 import type { PersistedRecordSession } from "@mobile-e2e-mcp/core";
+import { buildMacosUnsupportedResult } from "./macos-phase0.js";
 import {
 	buildRecordEventsRelativePath,
 	buildRecordedStepsRelativePath,
@@ -135,7 +136,7 @@ async function enrichEventsWithSelectors(
 }
 
 function mapRecordedEventTimestamp(
-	platform: "android" | "ios",
+	platform: Platform,
 	startedAt: string,
 	eventMonotonicMs: number,
 	anchorMonotonicMs?: number,
@@ -164,6 +165,19 @@ export async function startRecordSessionWithMaestro(
 	input: StartRecordSessionInput,
 ): Promise<ToolResult<StartRecordSessionData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			recordSessionId: "",
+			sessionId: input.sessionId,
+			platform: "macos",
+			deviceId: "macos-local",
+			recordingProfile: input.recordingProfile ?? "native_macos",
+			status: "cancelled",
+			startedAt: new Date(startTime).toISOString(),
+			captureChannels: [],
+			rawEventsPath: "",
+		} satisfies StartRecordSessionData);
+	}
 	const repoRoot = resolveRepoPath();
 	const recordSessionId = `rec-${Date.now()}-${randomUUID().slice(0, 8)}`;
 	const startedAt = new Date().toISOString();

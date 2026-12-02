@@ -8,6 +8,10 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
+import {
 	buildDefaultDeviceId,
 	DEFAULT_HARNESS_CONFIG_PATH,
 	DEFAULT_RUNNER_PROFILE,
@@ -73,6 +77,17 @@ export async function inspectUiWithMaestroTool(
 	deps: InspectUiToolDeps = {},
 ): Promise<ToolResult<InspectUiData>> {
 	const startTime = Date.now();
+	if (input.platform === "macos") {
+		return buildMacosUnsupportedResult(input.sessionId, startTime, {
+			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+			outputPath: buildPlatformUiDumpOutputPath({
+				sessionId: input.sessionId,
+				runnerProfile: "native_macos",
+				platform: "macos",
+			}),
+			supportLevel: "partial",
+		} satisfies InspectUiData);
+	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const outputPath = buildUnknownUiDumpOutputPath({

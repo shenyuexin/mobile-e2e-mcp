@@ -1,0 +1,6 @@
+platform: macos
+version: v2
+rules: []
+notes:
+  - Phase 0 contract/registry placeholder. macOS native execution (AXUIElement + CGEvent) is planned for Phase 1.
+  - No auto-executable interruption rules are declared until the desktop backend is implemented.

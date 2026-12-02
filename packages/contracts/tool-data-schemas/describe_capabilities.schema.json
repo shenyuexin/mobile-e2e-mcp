@@ -6,7 +6,7 @@
   "type": "object",
   "required": ["platform", "capabilities"],
   "properties": {
-    "platform": { "type": "string", "enum": ["android", "ios"] },
+    "platform": { "type": "string", "enum": ["android", "ios", "macos"] },
     "runnerProfile": { "type": ["string", "null"] },
     "capabilities": {
       "type": "object",

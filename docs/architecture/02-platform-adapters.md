@@ -5,7 +5,7 @@
 
 ## 1. Platform Adapter Backbone
 
-The project uses a **platform-backbone + framework-profile** model. Platform adapters are the execution backbone (Android/iOS). Framework profiles (Native/RN/Flutter) are instrumentation quality layers on top, not separate execution backends.
+The project uses a **platform-backbone + framework-profile** model. Platform adapters are the execution backbone (Android/iOS; macOS is a Phase 0 contract/registry placeholder only). Framework profiles (Native/RN/Flutter) are instrumentation quality layers on top, not separate execution backends.
 
 ```mermaid
 flowchart TD
@@ -20,7 +20,23 @@ flowchart TD
     D --> J["Flutter profile"]
     F -. "supplemental debug lane" .-> K["RN / Metro signals"]
     G -. "bounded OCR/CV fallback" .-> L["Vision adapter"]
+    B -. "Phase 0 contract + registry only" .-> M["macOS placeholder (UNSUPPORTED execution)"]
 ```
+
+---
+
+## 1.1 macOS — Phase 0 Architecture Placeholder (Unsupported Execution)
+
+`macos` is a first-class value in `SUPPORTED_PLATFORMS` and has a `PlatformDescriptor`
+(`formFactor: desktop`, `uiTreeFormat: apple_ax_json`, `defaultRunnerProfile: native_macos`,
+`defaultDeviceId: macos-local`). This is **contract and registry readiness only**.
+
+- **Not implemented in Phase 0**: `AXUIElement` / `CGEvent` native desktop automation, desktop UI tree capture, desktop gestures, recording, and performance capture.
+- **Fail-closed behavior**: execution/capture/recording/performance tools return a structured `ToolResult` with `status: "failed"` and `reasonCode: REASON_CODES.unsupportedOperation` for `platform: "macos"`. No `adb` / `simctl` / `axe` / `wda` command is constructed or executed.
+- **Structured results still available**: `describe_capabilities`, `doctor`, `list_devices`, `start_session`, `end_session`, and `get_session_state` return normal structured results; `list_devices` reports a `macos-local` descriptor entry.
+- **Plugin points**: inert `createMacosDeviceRuntimeHooks()`, `createMacosUiRuntimeHooks()`, and `createMacosRecordingHooks()` satisfy the `Record<Platform, ...>` registries. Phase 1 replaces these stubs with the native backend; no orchestrator `if/else` growth is required.
+
+Do not describe macOS as a supported execution adapter until Phase 1 lands and the maturity gate is met.
 
 ---
 

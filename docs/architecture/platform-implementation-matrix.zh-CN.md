@@ -15,6 +15,7 @@
 ## 2. 能力矩阵（当前仓库基线）
 
 > 说明：本矩阵区分“当前已验证基线”和“目标态”。若与 schema/配置存在差异，以“当前基线”优先。
+> macOS 在本表中不占执行列：它当前是 `Unsupported`（Contract & Registry Ready），详见第 3.1 节。
 
 | 能力域 | Android | iOS | React Native | Flutter | Preconditions | Determinism Tier | Allowed Fallback | Required Scope(示例) | Emitted Telemetry/Artifacts | 关键 Caveat |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -43,6 +44,14 @@
 - 当前仓库 iOS 模拟器使用 AXe CLI，真机使用 WDA（Phase 15+）；`idb` 已废弃。
 - iOS 模拟器 AXe 只读/采集命令（`describe-ui` / `displays` / `screenshot` / `ping`）默认复用按 UDID 维护的常驻 `axe serve` 传输池（支持 `M2E_DISABLE_AXE_SERVE=1` 关闭），HID 输入命令保持单次调用以规避 `dtuhidd` 虚拟 HID 服务积累。
 - selector 能力边界需对调用方显式暴露。
+
+### macOS（Phase 0）
+
+- **支持等级：Unsupported（Contract & Registry Ready）**。Phase 0 只建立三端解耦底座：`SUPPORTED_PLATFORMS` 含 `macos`、`PlatformDescriptor` 描述桌面形态、`Record<Platform, ...>` 注册表与三个惰性 macOS hook stub 齐备。
+- **执行面未接入**：原生 `AXUIElement + CGEvent` 后端计划在 Phase 1 接入；桌面 UI 树、手势、录制、性能采集均不可用。
+- **Fail-closed**：所有执行/采集/录制/性能工具在 `platform: "macos"` 下返回结构化 `status: "failed"` + `REASON_CODES.unsupportedOperation`，绝不构造或调用 `adb` / `simctl` / `axe` / `wda`。
+- **可用结构化能力**：`describe_capabilities` / `doctor` / `list_devices` / `start_session` / `end_session` / `get_session_state`；`list_devices` 返回 `macos-local` 条目。
+- **不要**把 macOS 写成 Supported / Partial / 实验性可用；待 Phase 1 原生后端与验证门禁完成后再按成熟度梯度升级本表。
 
 ### React Native
 

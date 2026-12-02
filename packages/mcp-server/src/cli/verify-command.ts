@@ -8,6 +8,7 @@ import {
   type IosSimulatorDeviceFamily,
 } from "@mobile-e2e-mcp/adapter-maestro";
 import {
+  assertNever,
   TOOL_NAMES,
   type AuditUiSurfaceData,
   type AuditUiSurfaceInput,
@@ -20,7 +21,19 @@ import {
 import type { ExplorerResult, InvokableServer, RunnerInput } from "@mobile-e2e-mcp/explorer";
 import type { MobileE2EMcpServer } from "../server.js";
 import { hasUiAuditRegression } from "./audit-command.js";
+
+function toExplorerMobilePlatform(platform: "android" | "ios"): "ios-simulator" | "android-emulator" {
+  switch (platform) {
+    case "ios":
+      return "ios-simulator";
+    case "android":
+      return "android-emulator";
+    default:
+      return assertNever(platform, "toExplorerMobilePlatform");
+  }
+}
 import { requireCliFlagValue } from "./cli-args.js";
+import { parseCliPlatform } from "./types.js";
 import {
   collectChangedFilesFromGit,
   planVerificationFromDiff,
@@ -243,11 +256,12 @@ export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
         options.error = missing;
         return options;
       }
-      if (next !== "ios" && next !== "android") {
-        options.error = `Invalid --platform "${next}". Expected "ios" or "android".`;
+      const parsedPlatform = parseCliPlatform(next);
+      if (!parsedPlatform) {
+        options.error = `Invalid --platform "${next}". Expected one of: android, ios, macos.`;
         return options;
       }
-      options.platform = next;
+      options.platform = parsedPlatform;
       i += 1;
     } else if (arg === "--device-id") {
       const missing = requireCliFlagValue(arg, next);
@@ -570,6 +584,10 @@ async function executeSingleTargetVerify(params: {
     deps,
   } = params;
 
+  if (platform === "macos") {
+    throw new Error("macOS verify journeys are not supported in Phase 0; native AXUIElement + CGEvent verification is planned for Phase 1.");
+  }
+
   const runTargetBody = async (): Promise<VerifySuiteSummary> => {
   mkdirSync(outputDirAbs, { recursive: true });
 
@@ -824,7 +842,7 @@ async function executeSingleTargetVerify(params: {
       const exploreReportDir = path.join(outputDirAbs, "explore");
       const expResult = await deps.runExplore(server as unknown as InvokableServer, {
         appId,
-        platform: platform === "ios" ? "ios-simulator" : "android-emulator",
+        platform: toExplorerMobilePlatform(platform),
         deviceId,
         mode: params.exploreMode ?? "smoke",
         maxDepth: params.exploreMaxDepth,
@@ -1024,6 +1042,10 @@ export async function executeVerify(
 
   const verifyCfg = projectConfig?.verify;
   const platform: Platform = options.platform ?? projectConfig?.platform ?? "android";
+  if (platform === "macos") {
+    console.error("macOS verify journeys are not supported in Phase 0; native AXUIElement + CGEvent verification is planned for Phase 1.");
+    return 2;
+  }
   let deviceId = options.deviceId ?? projectConfig?.deviceId;
   const appId = options.appId ?? projectConfig?.appId;
   const runnerProfile = options.runnerProfile ?? projectConfig?.runnerProfile;

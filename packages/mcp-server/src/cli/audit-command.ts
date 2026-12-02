@@ -11,6 +11,7 @@ import {
 } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 import { requireCliFlagValue } from "./cli-args.js";
+import { parseCliPlatform } from "./types.js";
 import { loadProjectConfig } from "./project-config.js";
 
 export interface AuditCommandOptions {
@@ -162,11 +163,12 @@ export function parseAuditArgs(argv: string[]): AuditCommandOptions {
         options.error = missing;
         return options;
       }
-      if (next !== "ios" && next !== "android") {
-        options.error = `Invalid --platform "${next}". Expected "ios" or "android".`;
+      const parsedPlatform = parseCliPlatform(next);
+      if (!parsedPlatform) {
+        options.error = `Invalid --platform "${next}". Expected one of: android, ios, macos.`;
         return options;
       }
-      options.platform = next;
+      options.platform = parsedPlatform;
       i += 1;
     } else if (arg === "--baseline-mode") {
       const missing = requireCliFlagValue(arg, next);

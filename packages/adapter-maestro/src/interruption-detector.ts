@@ -6,6 +6,8 @@ import type {
 	Platform,
 	StateSummary,
 } from "@mobile-e2e-mcp/contracts";
+import { assertNever } from "@mobile-e2e-mcp/contracts";
+import { resolveOwnerSignalKey } from "./platform-value-model.js";
 
 function pushSignal(
 	output: InterruptionSignal[],
@@ -52,17 +54,18 @@ function inferOwnerFromState(
 			value.toLowerCase().includes("permissioncontroller"),
 	);
 	if (ownerHint) return ownerHint;
-	if (
-		platform === "ios" &&
-		stateSummary.blockingSignals.includes("permission_prompt")
-	)
-		return "com.apple.springboard";
-	if (
-		platform === "android" &&
-		stateSummary.blockingSignals.includes("permission_prompt")
-	)
-		return "com.android.permissioncontroller";
-	return undefined;
+	if (!stateSummary.blockingSignals.includes("permission_prompt")) return undefined;
+	switch (platform) {
+		case "ios":
+			return "com.apple.springboard";
+		case "android":
+			return "com.android.permissioncontroller";
+		case "macos":
+			// macOS Phase 0 has no permission-controller inference.
+			return undefined;
+		default:
+			return assertNever(platform, "inferOwnerFromState");
+	}
 }
 
 function looksLikeIosSystemInterruptionText(
@@ -87,18 +90,35 @@ function isLikelySystemInterruptionOwner(
 	owner: string,
 ): boolean {
 	const normalized = owner.toLowerCase();
-	if (platform === "android") {
-		return (
-			normalized.startsWith("com.android.permissioncontroller") ||
-			normalized.startsWith("com.google.android.permissioncontroller") ||
-			normalized.startsWith("com.android.systemui") ||
-			normalized.startsWith("com.android.settings")
-		);
+	switch (platform) {
+		case "android":
+			return (
+				normalized.startsWith("com.android.permissioncontroller") ||
+				normalized.startsWith("com.google.android.permissioncontroller") ||
+				normalized.startsWith("com.android.systemui") ||
+				normalized.startsWith("com.android.settings")
+			);
+		case "ios":
+		case "macos":
+			return (
+				normalized.startsWith("com.apple.springboard") ||
+				normalized.startsWith("com.apple.preferences")
+			);
+		default:
+			return assertNever(platform, "isLikelySystemInterruptionOwner");
 	}
-	return (
-		normalized.startsWith("com.apple.springboard") ||
-		normalized.startsWith("com.apple.preferences")
-	);
+}
+
+function usesAppleInterruptionHeuristics(platform: Platform): boolean {
+	switch (platform) {
+		case "ios":
+		case "macos":
+			return true;
+		case "android":
+			return false;
+		default:
+			return assertNever(platform, "usesAppleInterruptionHeuristics");
+	}
 }
 
 export interface DetectInterruptionOutput {
@@ -148,7 +168,7 @@ export function detectInterruptionFromSummary(params: {
 	const owner =
 		ownerFromTree ??
 		inferOwnerFromState(stateSummary, platform) ??
-		(platform === "ios" &&
+		(usesAppleInterruptionHeuristics(platform) &&
 		(role === "alert" || role === "sheet") &&
 		looksLikeIosSystemInterruptionText(stateSummary.topVisibleTexts)
 			? "com.apple.springboard"
@@ -156,8 +176,8 @@ export function detectInterruptionFromSummary(params: {
 	const ownerLooksSystem = owner
 		? isLikelySystemInterruptionOwner(platform, owner)
 		: false;
+	const ownerKey = resolveOwnerSignalKey(platform);
 	if (owner && ownerLooksSystem) {
-		const ownerKey = platform === "ios" ? "owner_bundle" : "owner_package";
 		pushSignal(
 			signals,
 			"ui_tree",
@@ -233,8 +253,8 @@ export function detectInterruptionFromSummary(params: {
 			rationale: signals
 				.map((signal) => `${signal.key}:${signal.value ?? "n/a"}`)
 				.slice(0, 6),
-			ownerPackage: platform === "android" ? owner : undefined,
-			ownerBundle: platform === "ios" ? owner : undefined,
+			ownerPackage: ownerKey === "owner_package" ? owner : undefined,
+			ownerBundle: ownerKey === "owner_bundle" ? owner : undefined,
 			containerRole: role,
 			buttonSlots:
 				type === "action_sheet"

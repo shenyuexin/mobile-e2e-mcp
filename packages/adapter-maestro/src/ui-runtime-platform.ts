@@ -3,6 +3,7 @@ import type { InspectUiNode, Platform, QueryUiSelector, ReasonCode, UiPoint } fr
 import type { CommandExecution } from "./runtime-shared.js";
 import { createAndroidUiRuntimeHooks } from "./ui-runtime-android.js";
 import { createIosUiRuntimeHooks } from "./ui-runtime-ios.js";
+import { createMacosUiRuntimeHooks } from "./ui-runtime-macos.js";
 import type { ResolvedPerformGesture } from "./ui-gesture-model.js";
 
 export type UiGestureCommandPlan =
@@ -86,6 +87,7 @@ export interface UiRuntimePlatformHooks {
 const UI_RUNTIME_HOOKS: Record<Platform, UiRuntimePlatformHooks> = {
   android: createAndroidUiRuntimeHooks(),
   ios: createIosUiRuntimeHooks(),
+  macos: createMacosUiRuntimeHooks(),
 };
 
 export function resolveUiRuntimePlatformHooks(platform: Platform): UiRuntimePlatformHooks {

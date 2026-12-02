@@ -25,8 +25,18 @@ import type {
   TerminateAppInput,
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { assertNever, isSupportedPlatform, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import { buildCapabilityProfile } from "./capability-model.js";
+import {
+  buildMacosUnsupportedCommandEnvelope,
+  buildMacosUnsupportedCommandsEnvelope,
+  buildMacosUnsupportedResult,
+} from "./macos-phase0.js";
+import {
+  describeCapturePlatform,
+  resolveRecordScreenBackend,
+  shouldCaptureLogLines,
+} from "./platform-value-model.js";
 import { evidencePaths } from "./artifact-paths.js";
 import {
   startBackgroundScreenRecording,
@@ -72,10 +82,15 @@ const MAX_ANDROID_SCREENRECORD_DURATION_MS = 180_000;
 
 function normalizeRecordDurationMs(value: number | undefined, platform: Platform): number {
   const normalized = normalizePositiveInteger(value, DEFAULT_RECORD_SCREEN_DURATION_MS);
-  if (platform === "android") {
-    return Math.min(MAX_ANDROID_SCREENRECORD_DURATION_MS, normalized);
+  switch (platform) {
+    case "android":
+      return Math.min(MAX_ANDROID_SCREENRECORD_DURATION_MS, normalized);
+    case "ios":
+    case "macos":
+      return normalized;
+    default:
+      return assertNever(platform, "normalizeRecordDurationMs");
   }
-  return normalized;
 }
 
 function normalizeRecordBitrateMbps(value: number | undefined): number | undefined {
@@ -431,7 +446,7 @@ export async function resolveAndroidAppPid(repoRoot: string, deviceId: string, a
 export function buildGetLogsCapture(repoRoot: string, input: GetLogsInput, runnerProfile: RunnerProfile, deviceId: string, appId?: string, appFilterApplied = false): GetLogsCapture {
   const platform = input.platform ?? "android";
   const sinceSeconds = normalizePositiveInteger(input.sinceSeconds, DEFAULT_GET_LOGS_SINCE_SECONDS);
-  const linesRequested = platform === "android" ? normalizePositiveInteger(input.lines, DEFAULT_GET_LOGS_LINES) : undefined;
+  const linesRequested = shouldCaptureLogLines(platform) ? normalizePositiveInteger(input.lines, DEFAULT_GET_LOGS_LINES) : undefined;
   const hooks = resolveDeviceRuntimePlatformHooks(platform);
   return hooks.buildGetLogsCapturePlan({
     repoRoot,
@@ -521,7 +536,7 @@ export async function collectHarnessChecks(repoRoot: string): Promise<DoctorChec
   if (isRecord(platforms)) {
     for (const [platform, config] of Object.entries(platforms)) {
       if (!isRecord(config)) continue;
-      if (platform !== "android" && platform !== "ios") continue;
+      if (!isSupportedPlatform(platform) || platform === "macos") continue;
       const runnerScript = readNonEmptyString(config, "runner_script");
       const interruptionPolicy = readNonEmptyString(config, "interruption_policy");
       const launchUrl = readNonEmptyString(config, "launch_url");
@@ -553,6 +568,12 @@ export async function collectHarnessChecks(repoRoot: string): Promise<DoctorChec
 
 export async function terminateAppWithRuntime(input: TerminateAppInput): Promise<ToolResult<TerminateAppData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+      appId: input.appId ?? "",
+    } satisfies TerminateAppData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -592,6 +613,12 @@ export async function terminateAppWithRuntime(input: TerminateAppInput): Promise
 
 export async function takeScreenshotWithRuntime(input: ScreenshotInput): Promise<ToolResult<ScreenshotData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+      outputPath: input.outputPath ?? "",
+    } satisfies ScreenshotData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -730,6 +757,16 @@ export async function takeScreenshotWithRuntime(input: ScreenshotInput): Promise
 
 export async function recordScreenWithRuntime(input: RecordScreenInput): Promise<ToolResult<RecordScreenData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
+      outputPath: input.outputPath ?? "",
+      durationMs: 0,
+      commandLabels: [],
+      supportLevel: "partial",
+      backend: "none",
+    } satisfies RecordScreenData);
+  }
   const mode = input.mode ?? "fixed";
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 
@@ -868,8 +905,8 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
         exitCode: 0,
         supportLevel: plan.supportLevel,
         mode: "fixed",
-        backend: input.platform === "android" ? "adb" : "simctl",
-        evidence: [buildExecutionEvidence("screen_recording", relativeOutputPath, plan.supportLevel, `Planned ${input.platform === "android" ? "Android" : "iOS simulator"} screen recording artifact path.`)],
+        backend: resolveRecordScreenBackend(input.platform),
+        evidence: [buildExecutionEvidence("screen_recording", relativeOutputPath, plan.supportLevel, `Planned ${describeCapturePlatform(input.platform)} screen recording artifact path.`)],
       },
       nextSuggestions: [plan.dryRunSuggestion],
     };
@@ -892,7 +929,7 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
     usedFallback = fallbackExecution.exitCode === 0;
   }
 
-  const backend = input.platform === "android" ? "adb" : usedFallback ? "axe" : "simctl";
+  const backend = resolveRecordScreenBackend(input.platform, usedFallback);
 
   if (recordExecution.exitCode !== 0) {
     if (cleanupCommand) {
@@ -950,7 +987,7 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
       backend,
       ...(typeof sizeBytes === "number" ? { sizeBytes } : {}),
       evidence: finalizeExecution.exitCode === 0
-        ? [buildExecutionEvidence("screen_recording", relativeOutputPath, plan.supportLevel, `Captured ${input.platform === "android" ? "Android" : "iOS simulator"} screen recording artifact${usedFallback ? " (AXe fallback)" : ""}.`)]
+        ? [buildExecutionEvidence("screen_recording", relativeOutputPath, plan.supportLevel, `Captured ${describeCapturePlatform(input.platform)} screen recording artifact${usedFallback ? " (AXe fallback)" : ""}.`)]
         : undefined,
     },
     nextSuggestions: finalizeExecution.exitCode === 0 ? [] : [input.platform === "android"
@@ -961,6 +998,16 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
 
 export async function getLogsWithRuntime(input: GetLogsInput): Promise<ToolResult<GetLogsData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
+      outputPath: input.outputPath ?? "",
+      supportLevel: "partial",
+      lineCount: 0,
+      sinceSeconds: 0,
+      appFilterApplied: false,
+    } satisfies GetLogsData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -1071,6 +1118,15 @@ export async function getLogsWithRuntime(input: GetLogsInput): Promise<ToolResul
 
 export async function getCrashSignalsWithRuntime(input: GetCrashSignalsInput): Promise<ToolResult<GetCrashSignalsData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
+      outputPath: input.outputPath ?? "",
+      supportLevel: "partial",
+      signalCount: 0,
+      entries: [],
+    } satisfies GetCrashSignalsData);
+  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -1169,6 +1225,15 @@ export async function getCrashSignalsWithRuntime(input: GetCrashSignalsInput): P
 
 export async function collectDiagnosticsWithRuntime(input: CollectDiagnosticsInput): Promise<ToolResult<CollectDiagnosticsData>> {
   const startTime = Date.now();
+  if (input.platform === "macos") {
+    return buildMacosUnsupportedResult(input.sessionId, startTime, {
+      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
+      outputPath: input.outputPath ?? "",
+      supportLevel: "partial",
+      artifactCount: 0,
+      artifacts: [],
+    } satisfies CollectDiagnosticsData);
+  }
   if (!input.platform) {
     return {
       status: "failed",

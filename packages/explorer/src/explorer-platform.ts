@@ -1,3 +1,4 @@
+import { assertNever, type Platform } from "@mobile-e2e-mcp/contracts";
 import type { ExplorerPlatform, UiHierarchy } from "./types.js";
 import { createExplorerPlatformAndroidHooks } from "./explorer-platform-android.js";
 import { createExplorerPlatformIosHooks } from "./explorer-platform-ios.js";
@@ -29,9 +30,27 @@ const EXPLORER_PLATFORM_HOOKS: Record<"ios" | "android", ExplorerPlatformHooks> 
   android: createExplorerPlatformAndroidHooks(),
 };
 
-export function resolveExplorerPlatformHooks(platform: ExplorerPlatform | "ios" | "android"): ExplorerPlatformHooks {
-  if (platform === "ios" || platform === "ios-simulator" || platform === "ios-device") {
-    return EXPLORER_PLATFORM_HOOKS.ios;
+export const MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE =
+  "macOS desktop exploration is not supported in Phase 0; native AXUIElement + CGEvent exploration is planned for Phase 1.";
+
+/**
+ * Explicit, exhaustive platform resolution. There is no implicit "else -> android"
+ * fallback: an unknown or desktop platform fails loudly instead of silently
+ * dispatching mobile back/selection semantics.
+ */
+export function resolveExplorerPlatformHooks(platform: Platform | ExplorerPlatform): ExplorerPlatformHooks {
+  switch (platform) {
+    case "ios":
+    case "ios-simulator":
+    case "ios-device":
+      return EXPLORER_PLATFORM_HOOKS.ios;
+    case "android":
+    case "android-emulator":
+    case "android-device":
+      return EXPLORER_PLATFORM_HOOKS.android;
+    case "macos":
+      throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
+    default:
+      return assertNever(platform, "resolveExplorerPlatformHooks");
   }
-  return EXPLORER_PLATFORM_HOOKS.android;
 }
