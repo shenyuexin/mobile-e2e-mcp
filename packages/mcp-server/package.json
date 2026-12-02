@@ -47,7 +47,7 @@
   },
   "scripts": {
     "build": "pnpm --filter @mobile-e2e-mcp/contracts build && pnpm --filter @mobile-e2e-mcp/core build && pnpm --filter @mobile-e2e-mcp/adapter-vision build && pnpm --filter @mobile-e2e-mcp/adapter-maestro build && pnpm --filter @mobile-e2e-mcp/explorer build && tsc -p tsconfig.json",
-    "bundle": "pnpm run build && node -e \"require('node:fs').rmSync('bundle', { recursive: true, force: true })\" && tsup --config tsup.config.ts",
+    "bundle": "pnpm run build && node -e \"require('node:fs').rmSync('bundle', { recursive: true, force: true })\" && tsup --config tsup.config.ts && node -e \"const fs=require('node:fs');fs.mkdirSync('bundle/macos-ax-helper',{recursive:true});fs.copyFileSync('../adapter-maestro/runner/macos-ax-helper/main.swift','bundle/macos-ax-helper/main.swift')\"",
     "dev:watch-bundle": "tsup --config tsup.config.ts --watch",
     "test": "tsx --test test/*.test.ts",
     "test:coverage": "bash ../../scripts/coverage.sh src",

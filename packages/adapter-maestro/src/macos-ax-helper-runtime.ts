@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rename, readFile, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   type CommandExecution,
   executeRunnerWithTestHooks,
@@ -128,8 +130,52 @@ export function resetMacosAxHelperBinaryPathForTesting(): void {
   testBinaryPath = null;
 }
 
-function cacheDirectory(repoRoot: string): string {
-  return path.resolve(repoRoot, MACOS_AX_HELPER_CACHE_RELATIVE_PATH);
+/** Resolves the directory of this module in both ESM and CJS bundle shapes. */
+export function resolveModuleDir(): string {
+  if (typeof import.meta !== "undefined" && typeof import.meta.url === "string" && import.meta.url.length > 0) {
+    return path.dirname(fileURLToPath(import.meta.url));
+  }
+  if (typeof __dirname === "string" && __dirname.length > 0) {
+    return __dirname;
+  }
+  return process.cwd();
+}
+
+/** Locates main.swift in a repo checkout or a published bundle without touching external workspaces. */
+export function resolveHelperSourceLocation(repoRoot: string): { sourcePath: string; isRepoLocal: boolean } {
+  const repoLocalSource = path.resolve(repoRoot, MACOS_AX_HELPER_SOURCE_RELATIVE_PATH);
+  if (existsSync(repoLocalSource)) {
+    return { sourcePath: repoLocalSource, isRepoLocal: true };
+  }
+
+  const moduleDir = resolveModuleDir();
+  const candidates = [
+    path.resolve(moduleDir, "macos-ax-helper", "main.swift"),
+    path.resolve(moduleDir, "..", "runner", "macos-ax-helper", "main.swift"),
+  ];
+  let ancestor = moduleDir;
+  for (let level = 0; level < 6; level += 1) {
+    candidates.push(path.join(ancestor, MACOS_AX_HELPER_SOURCE_RELATIVE_PATH));
+    const parent = path.dirname(ancestor);
+    if (parent === ancestor) break;
+    ancestor = parent;
+  }
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return { sourcePath: candidate, isRepoLocal: false };
+    }
+  }
+  return { sourcePath: repoLocalSource, isRepoLocal: false };
+}
+
+function cacheDirectory(repoRoot: string, isRepoLocal: boolean): string {
+  if (isRepoLocal) {
+    return path.resolve(repoRoot, MACOS_AX_HELPER_CACHE_RELATIVE_PATH);
+  }
+  return (
+    process.env.M2E_MACOS_AX_HELPER_CACHE_DIR?.trim() ||
+    path.join(os.tmpdir(), "mobile-e2e-mcp-macos-ax-helper")
+  );
 }
 
 function helperCacheKey(source: string): string {
@@ -146,12 +192,13 @@ export async function resolveMacosAxHelperBinary(repoRoot: string): Promise<stri
     return envBinary;
   }
 
-  const sourcePath = path.resolve(repoRoot, MACOS_AX_HELPER_SOURCE_RELATIVE_PATH);
-  if (!existsSync(sourcePath)) {
+  const { sourcePath, isRepoLocal } = resolveHelperSourceLocation(repoRoot);
+  const sourceAvailable = existsSync(sourcePath);
+  if (!sourceAvailable && !hasExecuteRunnerTestOverride()) {
     throw new MacosAxHelperError("HELPER_SOURCE_MISSING", `macOS AX helper source is missing: ${sourcePath}`, null, []);
   }
-  const source = await readFile(sourcePath, "utf8");
-  const cacheDir = cacheDirectory(repoRoot);
+  const source = sourceAvailable ? await readFile(sourcePath, "utf8") : "";
+  const cacheDir = cacheDirectory(repoRoot, isRepoLocal);
   const binaryPath = path.join(cacheDir, `macos-ax-helper-${helperCacheKey(source)}`);
   if (existsSync(binaryPath)) {
     return binaryPath;

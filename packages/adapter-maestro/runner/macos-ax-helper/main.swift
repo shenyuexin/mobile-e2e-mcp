@@ -327,9 +327,10 @@ func commandDescribeUi(_ args: Args) {
         }
     }
     // Expanded menu bars are not part of kAXWindowsAttribute but are AX-inspectable.
-    if let rawMenuBar = axValue(app, kAXMenuBarAttribute),
-       CFGetTypeID(rawMenuBar) == AXUIElementGetTypeID(),
-       let node = describeNode(unsafeBitCast(rawMenuBar, to: AXUIElement.self), bundleId: bundleId,
+    // A --window-id request is scoped strictly to that window's subtree.
+    if requestedWindowId == 0,
+       let menuBar = menuBarElement(app),
+       let node = describeNode(menuBar, bundleId: bundleId,
                                windowId: 0, path: "menu", depth: 0, maxDepth: maxDepth,
                                visited: &visited, maxNodes: maxNodes) {
         nodes.append(node)
@@ -339,13 +340,26 @@ func commandDescribeUi(_ args: Args) {
 
 // MARK: - ax-action
 
+func menuBarElement(_ app: AXUIElement) -> AXUIElement? {
+    guard let rawMenuBar = axValue(app, kAXMenuBarAttribute),
+          CFGetTypeID(rawMenuBar) == AXUIElementGetTypeID() else { return nil }
+    return unsafeBitCast(rawMenuBar, to: AXUIElement.self)
+}
+
 func elementAtPath(_ app: AXUIElement, _ path: String) -> AXUIElement? {
     let parts = path.split(separator: "/").map(String.init)
-    guard let first = parts.first, first.hasPrefix("w"),
-          let windowIndex = Int(first.dropFirst()),
-          let windows = axValue(app, kAXWindowsAttribute) as? [AXUIElement],
-          windows.indices.contains(windowIndex) else { return nil }
-    var current = windows[windowIndex]
+    guard let first = parts.first else { return nil }
+    var current: AXUIElement
+    if first == "menu" {
+        guard let menuBar = menuBarElement(app) else { return nil }
+        current = menuBar
+    } else {
+        guard first.hasPrefix("w"),
+              let windowIndex = Int(first.dropFirst()),
+              let windows = axValue(app, kAXWindowsAttribute) as? [AXUIElement],
+              windows.indices.contains(windowIndex) else { return nil }
+        current = windows[windowIndex]
+    }
     for part in parts.dropFirst() {
         guard let childIndex = Int(part),
               let children = axValue(current, kAXChildrenAttribute) as? [AXUIElement],
@@ -366,7 +380,11 @@ func elementByIdentifier(_ element: AXUIElement, _ identifier: String, _ remaini
 
 func resolveAxTarget(_ app: AXUIElement, _ args: Args) -> AXUIElement? {
     if let path = args.string("ax-path") { return elementAtPath(app, path) }
-    if let identifier = args.string("identifier") { return elementByIdentifier(app, identifier, 40) }
+    if let identifier = args.string("identifier") {
+        if let found = elementByIdentifier(app, identifier, 40) { return found }
+        if let menuBar = menuBarElement(app), let found = elementByIdentifier(menuBar, identifier, 20) { return found }
+        return nil
+    }
     return (axValue(app, kAXWindowsAttribute) as? [AXUIElement])?.first
 }
 

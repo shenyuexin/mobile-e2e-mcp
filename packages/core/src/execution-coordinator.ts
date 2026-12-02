@@ -80,7 +80,8 @@ async function withDeviceLeaseLock<T>(repoRoot: string, platform: Platform, devi
   }
 }
 
-const MACOS_DESKTOP_LOCK_DEVICE_ID = "macos-local";
+// Distinct from every per-device id so the host-wide lock never re-enters itself.
+const MACOS_DESKTOP_LOCK_DEVICE_ID = "__macos_desktop_host__";
 
 /**
  * All macOS sessions share one WindowServer cursor and frontmost focus, so a

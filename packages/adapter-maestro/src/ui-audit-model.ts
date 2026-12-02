@@ -43,6 +43,9 @@ const INTERACTIVE_CLASS_NAMES = new Set([
   "segmentedcontrol",
   "tab",
   "menuitem",
+  "menubaritem",
+  "popupbutton",
+  "radiobutton",
   "android.widget.button",
   "android.widget.imagebutton",
   "android.widget.edittext",
@@ -76,6 +79,10 @@ const EDGE_CLIP_EXEMPT_CLASSES = new Set([
   "webview",
   "recyclerview",
   "listview",
+  "scrollarea",
+  "outline",
+  "table",
+  "splitgroup",
   "androidx.recyclerview.widget.recyclerview",
 ]);
 
@@ -90,10 +97,7 @@ export interface UiAuditProfile {
   interactiveClassNames: ReadonlySet<string>;
 }
 
-/**
- * Per-platform audit thresholds. macOS uses a desktop pointer-target placeholder
- * in Phase 0; its native AX execution backend is not implemented yet.
- */
+/** Per-platform audit thresholds; macOS uses the desktop pointer-target profile. */
 export const UI_AUDIT_PROFILES: Record<Platform, UiAuditProfile> = {
   android: {
     platform: "android",
@@ -114,7 +118,7 @@ export const UI_AUDIT_PROFILES: Record<Platform, UiAuditProfile> = {
   macos: {
     platform: "macos",
     formFactor: "desktop",
-    guidelineName: "macOS HIG pointer target (Phase 0 desktop placeholder)",
+    guidelineName: "macOS HIG 28pt pointer target",
     minTouchTargetPt: 28,
     severeTouchTargetPt: 20,
     interactiveClassNames: INTERACTIVE_CLASS_NAMES,

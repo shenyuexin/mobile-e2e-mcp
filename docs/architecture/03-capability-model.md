@@ -223,6 +223,16 @@ Without this definition, capability status is considered incomplete.
 | Android | ADB + UIAutomator2 (FULL) | ADB + UIAutomator2 (FULL) | Native, RN, Flutter |
 | iOS | AXe CLI (FULL, Phase 14+) | WDA HTTP API (FULL, Phase 15+) | Native, RN, Flutter |
 | iOS secondary | simctl (lifecycle) | devicectl (lifecycle, PARTIAL) | — |
+| macOS | native AXUIElement driver (CONDITIONAL) | native desktop, no simulator/emulator (CONDITIONAL) | Native (`native_macos`); RN/Flutter not applicable |
+
+macOS Phase 1–3 exposes the native `AXUIElement` / `CGEvent` / `screencapture`
+adapter with `apple_ax_json` trees, `press_key`, desktop YAML flows and `.mov`
+window recording. Honest boundaries: Darwin GUI session plus TCC Accessibility /
+Screen Recording are prerequisites; `reset_app_state` requires an explicit
+`isolatedDataRoot` sandbox; Explorer, install, record sessions, performance,
+multi-touch gestures, network policy diagnosis and JS Metro debug are unsupported;
+the capability status is `conditional` rather than `full`. See
+[02-platform-adapters.md](./02-platform-adapters.md) §1.1.
 
 For detailed adapter design, see [02-platform-adapters.md](./02-platform-adapters.md).
 

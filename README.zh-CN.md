@@ -24,7 +24,7 @@
 }
 ```
 
-默认情况下，MCP stdio 服务启用 **`core` 工具集（20 个高频核心工具，含 `audit_ui_surface` 结构体检、`perform_gesture` 画布/多点手势与 `record_screen` 录屏证据）**，可显著降低 Agent 上下文 schema 开销（减少约 71%）。如需暴露全部 **68 个 MCP 工具**（录制回放、失败归因、网络策略诊断、性能采集、JS 调试目标等），可传入 `--toolset full` 或设置环境变量 `MOBILE_E2E_TOOLSET=full`：
+默认情况下，MCP stdio 服务启用 **`core` 工具集（21 个高频核心工具，含 `press_key` 桌面按键、`audit_ui_surface` 结构体检、`perform_gesture` 画布/多点手势与 `record_screen` 录屏证据）**，可显著降低 Agent 上下文 schema 开销（减少约 71%）。如需暴露全部 **69 个 MCP 工具**（录制回放、失败归因、网络策略诊断、性能采集、JS 调试目标等），可传入 `--toolset full` 或设置环境变量 `MOBILE_E2E_TOOLSET=full`：
 
 ```json
 {
@@ -36,6 +36,11 @@
   }
 }
 ```
+
+### 平台支持
+
+- **macOS（`native_macos`，Phase 0–3，CONDITIONAL）**：原生 AXUIElement/CGEvent 操作、窗口范围 `screencapture`、声明式桌面 flow、`.mov` 录制与 `press_key`。需要 Darwin 主机、活动 GUI 会话，并为主机终端或 Node 进程授予 TCC 辅助功能与屏幕录制权限。`reset_app_state` 必须提供显式 `isolatedDataRoot` 沙盒；`macos` 不支持 Explorer 遍历（直接拒绝）。原生 helper 源码随包发布为 `bundle/macos-ax-helper/main.swift`，缓存目录位于外部工作区之外。
+- Android 与 iOS 仍是完整支持的移动平台。
 
 ### 统一单入口 CLI
 
@@ -78,7 +83,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `run` 支持单个 YAML 文件或包含 YAML 的目录（按字典序执行，可配 `--fail-fast` 与 `--output <dir>` 生成 `summary.json`），并对未知选项直接以退出码 `2` 报错。`run --record-on-failure` 在 `run_flow` 前启动 `record_screen`，并在 `finally` 中停止：通过时丢弃录像，失败时保留为证据，文本输出与 `--json` 都会带上保存路径（或丢弃状态）；`--dry-run` 下跳过真实录屏。`run --suggest-heal` 在失败时组合 `explain_last_failure`、`suggest_known_remediation` 与只读 `inspect_ui`，生成结构化建议和 unified diff 片段——严格只做提案，绝不修改用户的 flow YAML。
 
-`init` 会自动识别 Android、iOS、React Native / Expo 与 Flutter 工程，预填 `platform`、`appId`、`runnerProfile` 和仅供参考的 `buildCommand`；`--with-smoke-flow` 会生成带启动步骤与显式 settle 等待的 `.e2e/flows/smoke.yaml`。显式 flag 始终优先于自动识别。`setup-agent` 幂等地把 `@shenyuexin/mobile-e2e-mcp@latest` MCP 条目与简洁工作流指引合并进目标客户端配置，并保留无关 MCP server。`doctor` 解析 `axe --version`，当 AXe 低于 v2.2.0（`perform_gesture` 与 `axe serve` 的最低要求）时给出可直接复制的 `brew upgrade cameroncooke/axe/axe` 升级命令。以上都不新增 MCP 工具——注册表仍为 68 个工具 / 20 个核心工具。
+`init` 会自动识别 Android、iOS、React Native / Expo 与 Flutter 工程，预填 `platform`、`appId`、`runnerProfile` 和仅供参考的 `buildCommand`；`--with-smoke-flow` 会生成带启动步骤与显式 settle 等待的 `.e2e/flows/smoke.yaml`。显式 flag 始终优先于自动识别。`setup-agent` 幂等地把 `@shenyuexin/mobile-e2e-mcp@latest` MCP 条目与简洁工作流指引合并进目标客户端配置，并保留无关 MCP server。`doctor` 解析 `axe --version`，当 AXe 低于 v2.2.0（`perform_gesture` 与 `axe serve` 的最低要求）时给出可直接复制的 `brew upgrade cameroncooke/axe/axe` 升级命令。以上都不新增 MCP 工具——注册表仍为 69 个工具 / 21 个核心工具。`init` 也会把原生 macOS Xcode 工程与 SwiftPM AppKit/SwiftUI 包识别为 `macos` / `native_macos`。
 
 ### Wave 1–3 能力补充
 
@@ -300,10 +305,10 @@ Source-of-truth 说明：
 
 ## 完整 MCP 工具目录（当前）
 
-服务**默认暴露 20 个 `core` 工具**，传入 `--toolset full` 或设置 `MOBILE_E2E_TOOLSET=full` 可启用**全部 68 个工具**。
+服务**默认暴露 21 个 `core` 工具**，传入 `--toolset full` 或设置 `MOBILE_E2E_TOOLSET=full` 可启用**全部 69 个工具**。
 
 <details>
-<summary>展开查看全部 68 个 MCP 工具（9 大分类）</summary>
+<summary>展开查看全部 69 个 MCP 工具（9 大分类）</summary>
 
 ### 1）会话与生命周期
 
@@ -409,7 +414,7 @@ Source-of-truth 说明：
 - [docs/delivery/roadmap.md](docs/delivery/roadmap.md) — 分阶段交付路线
 - [docs/delivery/npm-release-and-git-tagging.zh-CN.md](docs/delivery/npm-release-and-git-tagging.zh-CN.md) — npm 发版与 Git tag 一体化规范（含 PR/pre-tag/tag 分层 doc-sync 规则）
 - [docs/showcase/README.md](docs/showcase/README.md) — 真机 Demo 证据与复现脚本
-- [.github/actions/mobile-e2e-gate/action.yml](.github/actions/mobile-e2e-gate/action.yml) — 可复用 CI 门禁（不新增 MCP 工具；仍为 68 / 20）
+- [.github/actions/mobile-e2e-gate/action.yml](.github/actions/mobile-e2e-gate/action.yml) — 可复用 CI 门禁（不新增 MCP 工具；仍为 69 / 21）
 - [docs/showcase/killer-demo-real-app.md](docs/showcase/killer-demo-real-app.md) — 两个 60 秒真开源 App 演示与证明等级边界
 - [tests/README.md](tests/README.md) — 测试层与 CI 范围
 

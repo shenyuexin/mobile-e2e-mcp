@@ -201,6 +201,8 @@ export async function runUnifiedCli(
   cwd: string = process.cwd(),
 ): Promise<number> {
   const resolvedDeps: UnifiedCliDependencies = { ...defaultDeps, ...deps };
+  const effectiveWorkDir = process.env.M2E_WORK_DIR?.trim() || process.env.MCP_EVIDENCE_DIR?.trim() || cwd;
+  const createScopedServer = () => resolvedDeps.createServer({ workDir: effectiveWorkDir });
 
   if (argv.length === 0) {
     await resolvedDeps.startMcpStdioServer({ argv: [] });
@@ -257,7 +259,7 @@ export async function runUnifiedCli(
   }
 
   if (first === TOOL_NAMES.doctor) {
-    return resolvedDeps.executeDoctor(resolvedDeps.createServer(), rest);
+    return resolvedDeps.executeDoctor(createScopedServer(), rest);
   }
 
   if (first === "init") {
@@ -277,21 +279,21 @@ export async function runUnifiedCli(
     }
     await resolvedDeps.runExplore(
       normalizedArgs,
-      resolvedDeps.createServer() as unknown as InvokableServer,
+      createScopedServer() as unknown as InvokableServer,
     );
     return typeof process.exitCode === "number" ? process.exitCode : 0;
   }
 
   if (first === "run") {
-    return resolvedDeps.executeRun(resolvedDeps.createServer(), rest, cwd);
+    return resolvedDeps.executeRun(createScopedServer(), rest, cwd);
   }
 
   if (first === "capture") {
-    return resolvedDeps.executeCapture(resolvedDeps.createServer(), rest, {}, cwd);
+    return resolvedDeps.executeCapture(createScopedServer(), rest, {}, cwd);
   }
 
   if (first === "audit") {
-    return resolvedDeps.executeAudit(resolvedDeps.createServer(), rest, cwd);
+    return resolvedDeps.executeAudit(createScopedServer(), rest, cwd);
   }
 
   if (first === "diff") {
@@ -303,7 +305,7 @@ export async function runUnifiedCli(
   }
 
   if (first === "verify") {
-    return resolvedDeps.executeVerify(resolvedDeps.createServer(), rest, {}, cwd);
+    return resolvedDeps.executeVerify(createScopedServer(), rest, {}, cwd);
   }
 
   if (first === "setup-agent") {

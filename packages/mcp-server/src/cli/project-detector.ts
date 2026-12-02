@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { assertNever, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 
 /** Project family detected from on-disk files. */
@@ -9,6 +9,7 @@ export type DetectedProjectKind =
   | "expo"
   | "ios"
   | "android"
+  | "native_macos"
   | "unknown";
 
 /** Deterministic project detection result used as `init` defaults. */
@@ -64,6 +65,11 @@ function matchAppId(text: string, patterns: RegExp[]): string | undefined {
     if (match?.[1]) return match[1];
   }
   return undefined;
+}
+
+function isMacOSOnlyPbxproj(cwd: string, relativePath: string): boolean {
+  const text = readTextSafe(join(cwd, relativePath));
+  return /SDKROOT\s*=\s*macosx\b/.test(text) && !text.includes("iphoneos");
 }
 
 function readJsonSafe(filePath: string): Record<string, unknown> | undefined {
@@ -128,13 +134,19 @@ export function detectProject(cwd: string): DetectedProject {
   const manifest = findFiles(cwd, (p) => p.endsWith("AndroidManifest.xml")).find((p) =>
     p === "AndroidManifest.xml" || p.includes("src/main/AndroidManifest.xml"),
   );
-  const pbxproj = findFiles(cwd, (p) => p.endsWith(".xcodeproj/project.pbxproj"))[0];
+  const allPbxproj = findFiles(cwd, (p) => p.endsWith(".xcodeproj/project.pbxproj"));
+  const pbxproj = allPbxproj[0];
+  const iosPbxproj = allPbxproj.find((candidate) => !isMacOSOnlyPbxproj(cwd, candidate));
   const infoPlist = firstExisting(cwd, ["ios/Info.plist", "Info.plist"]);
   const appConfig = firstExisting(cwd, ["app.config.json", "app.json"]);
+  const macOSProject = allPbxproj.find((candidate) => isMacOSOnlyPbxproj(cwd, candidate));
+  const packageSwift = firstExisting(cwd, ["Package.swift"]);
+  const packageSwiftText = packageSwift ? readTextSafe(join(cwd, packageSwift)) : "";
 
   const gradleText = androidGradle ? readTextSafe(join(cwd, androidGradle)) : "";
   const manifestText = manifest ? readTextSafe(join(cwd, manifest)) : "";
-  const pbxText = pbxproj ? readTextSafe(join(cwd, pbxproj)) : "";
+  const iosProject = iosPbxproj ?? pbxproj;
+  const pbxText = iosProject ? readTextSafe(join(cwd, iosProject)) : "";
   const plistText = infoPlist ? readTextSafe(join(cwd, infoPlist)) : "";
   const androidAppId = matchAppId(gradleText, [
     /applicationId\s*=?\s*["']([^"']+)["']/,
@@ -178,14 +190,15 @@ export function detectProject(cwd: string): DetectedProject {
     };
   }
 
-  if (pbxproj || infoPlist) {
+  // Mobile platforms take precedence in dual-target repositories.
+  if (iosPbxproj || infoPlist) {
     return {
       kind: "ios",
       platform: "ios",
       ...(iosAppId ? { appId: iosAppId } : {}),
       runnerProfile: "native_ios",
       buildCommand: "xcodebuild -configuration Debug build",
-      evidence: [pbxproj, infoPlist].filter((item): item is string => Boolean(item)),
+      evidence: [iosProject, infoPlist].filter((item): item is string => Boolean(item)),
     };
   }
 
@@ -197,6 +210,32 @@ export function detectProject(cwd: string): DetectedProject {
       runnerProfile: "native_android",
       buildCommand: "./gradlew assembleDebug",
       evidence: [androidGradle, manifest].filter((item): item is string => Boolean(item)),
+    };
+  }
+
+  // Native macOS desktop project: AppKit/SwiftUI Xcode target or SwiftPM package.
+  if (macOSProject) {
+    const projectText = readTextSafe(join(cwd, macOSProject));
+    const rawAppId = matchAppId(projectText, [/PRODUCT_BUNDLE_IDENTIFIER\s*=\s*"?([^;"']+)"?/]);
+    const appId = rawAppId && !rawAppId.includes("$(") ? rawAppId : undefined;
+    const projectDir = dirname(macOSProject);
+    const scheme = basename(projectDir, ".xcodeproj");
+    return {
+      kind: "native_macos",
+      platform: "macos",
+      ...(appId ? { appId } : {}),
+      runnerProfile: detectedRunnerProfile("macos"),
+      buildCommand: `xcodebuild -project ${projectDir} -scheme ${scheme} -destination 'platform=macOS' build`,
+      evidence: [macOSProject],
+    };
+  }
+  if (packageSwift && /import\s+(?:AppKit|SwiftUI)/.test(packageSwiftText) && /\.macOS\s*\(/.test(packageSwiftText)) {
+    return {
+      kind: "native_macos",
+      platform: "macos",
+      runnerProfile: detectedRunnerProfile("macos"),
+      buildCommand: "swift build",
+      evidence: [packageSwift],
     };
   }
 

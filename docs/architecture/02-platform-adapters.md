@@ -38,10 +38,14 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
   the host terminal/Node process, and Screen Recording permission for window capture/OCR.
   `doctor` reports `macos_ax_trust` / `macos_screen_capture_trust` as `pass` or `warn`.
 - **Native driver**: `runner/macos-ax-helper/main.swift` is compiled once via
-  `xcrun swiftc -O` into a SHA-256-keyed cache under `.cache/macos-ax-helper/` and
-  dispatched through `executeRunnerWithTestHooks`. Nine subcommands: `doctor`,
-  `list-windows`, `describe-ui`, `ax-action`, `click`, `type-text`, `press-key`,
-  `scroll`, `terminate`, `drag`, `polyline`. All output is structured JSON with explicit error codes.
+  `xcrun swiftc -O` into a SHA-256-keyed cache and dispatched through
+  `executeRunnerWithTestHooks`. Repo-local runs cache under `.cache/macos-ax-helper/`;
+  external consumer workspaces use `M2E_MACOS_AX_HELPER_CACHE_DIR` or
+  `os.tmpdir()/mobile-e2e-mcp-macos-ax-helper`, so they are never polluted. The
+  source ships in the bundle at `bundle/macos-ax-helper/main.swift`. Eleven
+  subcommands: `doctor`, `list-windows`, `describe-ui`, `ax-action`, `click`,
+  `type-text`, `press-key`, `scroll`, `terminate`, `drag`, `polyline`. All output
+  is structured JSON with explicit error codes.
 - **Deterministic-first path**: `AXUIElement` semantic actions (`AXPress`,
   `AXShowMenu`, focus, set value) → verified frontmost `CGEvent` pointer/keyboard/
   scroll input → window-scoped `screencapture -x -o -l <CGWindowID>` with bounded
@@ -49,6 +53,8 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
   when the target bundle id is not frontmost.
 - **Desktop lease red line**: all macOS sessions share one WindowServer cursor;
   `acquireLease` grants a host-wide exclusive lease even across different deviceIds.
+  The host-wide lock uses the reserved device id `__macos_desktop_host__`, distinct
+  from per-device ids such as `macos-local`, so nested acquisition cannot deadlock.
 - **User-data red line**: `reset_app_state` refuses `uninstall_reinstall` /
   `keychain_reset`, requires an explicit `isolatedDataRoot` in an ephemeral sandbox,
   and never touches `~/Library/Containers`, `~/Library/Application Support`,
@@ -73,10 +79,23 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
   - **CLI / journey**: `run`, `verify`, `verify-journeys` and `verify-matrix` accept
     `macos` / `native_macos`. Explorer traversal stays mobile-only (exit code 2),
     and a macOS target forces matrix concurrency to 1 (single WindowServer cursor).
-- **Still unsupported after Phase 2**: install, record sessions, performance,
+- **Phase 3 desktop additions**:
+  - The AX helper includes the menu bar only for unscoped `describe-ui`; a
+    `--window-id` request returns strictly that window's subtree. `elementAtPath`
+    accepts `menu/<child-index>...`, and `ax-action --identifier` falls back to a
+    bounded menu-bar search (`depth 20`) after the window-tree search (`depth 40`).
+  - HIG auditing uses the `macOS HIG 28pt pointer target` profile. AppKit roles
+    `MenuBarItem`, `PopUpButton`, `RadioButton` join interactive audit rules;
+    `ScrollArea`, `Outline`, `Table`, `SplitGroup` are edge-clip exempt.
+  - `init` detects native macOS Xcode targets (`SDKROOT = macosx`) and SwiftPM
+    AppKit/SwiftUI packages as `macos` / `native_macos`.
+  - Unified CLI subcommands bind `workDir` to the caller's `cwd`, so an external
+    repository's `.e2e/flows/*` and `output/*` resolve without `M2E_WORK_DIR`.
+- **Still unsupported after Phase 3**: install, record sessions, performance,
   multi-touch gestures, network policy diagnosis, JS Metro debug, Explorer traversal.
-- **Maturity**: reproducible-demo (native compile + doctor run unconditionally on
-  Darwin; GUI-injection closed loop runs only when TCC Accessibility is granted).
+- **Maturity**: CONDITIONAL / reproducible-demo (native compile + doctor run
+  unconditionally on Darwin; GUI-injection closed loop runs only when TCC
+  Accessibility is granted; explorer remains mobile-only).
 
 ---
 

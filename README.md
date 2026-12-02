@@ -24,7 +24,7 @@ This repository is a pnpm monorepo that combines MCP tooling, adapter execution,
 }
 ```
 
-By default, the MCP stdio server exposes the **`core` toolset (20 high-frequency tools, including `audit_ui_surface`, `perform_gesture`, and `record_screen`)** to minimize agent context overhead (~71% fewer schemas). To enable all **68 MCP tools** (recording, failure intelligence, network policy/diagnosis, performance, JS debug targets), pass `--toolset full` or set `MOBILE_E2E_TOOLSET=full`:
+By default, the MCP stdio server exposes the **`core` toolset (21 high-frequency tools, including `press_key`, `audit_ui_surface`, `perform_gesture`, and `record_screen`)** to minimize agent context overhead (~71% fewer schemas). To enable all **69 MCP tools** (recording, failure intelligence, network policy/diagnosis, performance, JS debug targets), pass `--toolset full` or set `MOBILE_E2E_TOOLSET=full`:
 
 ```json
 {
@@ -36,6 +36,11 @@ By default, the MCP stdio server exposes the **`core` toolset (20 high-frequency
   }
 }
 ```
+
+### Platform support
+
+- **macOS (`native_macos`, Phase 0–3, CONDITIONAL)**: native AXUIElement/CGEvent actions, window-scoped `screencapture`, declarative desktop flows, `.mov` recording, and `press_key`. Requires a Darwin host with an active GUI session and TCC Accessibility / Screen Recording permission for the host terminal or Node process. `reset_app_state` requires an explicit `isolatedDataRoot` sandbox; Explorer traversal is unsupported on `macos` and fails closed. Compiled helper source is bundled as `bundle/macos-ax-helper/main.swift` and cached outside external workspaces.
+- Android and iOS remain the fully supported mobile platforms.
 
 ### Unified CLI Commands
 
@@ -78,7 +83,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `run` accepts either a single YAML file or a directory of YAML flows (executed in sorted order, with optional `--fail-fast` and `--output <dir>` to write `summary.json`), rejecting unknown options with exit code `2`. `run --record-on-failure` starts `record_screen` before `run_flow` and stops it in a `finally` block: the video is discarded on pass and preserved on failure (reported as a path in text and `--json`). Live recording is skipped under `--dry-run`. `run --suggest-heal` combines `explain_last_failure`, `suggest_known_remediation`, and read-only `inspect_ui` into a structured proposal plus a unified diff snippet on failure — it is strictly proposal-only and never edits flow YAML files.
 
-`init` auto-detects Android, iOS, React Native / Expo and Flutter projects and prefills `platform`, `appId`, `runnerProfile`, and an informational `buildCommand`; `--with-smoke-flow` scaffolds `.e2e/flows/smoke.yaml` with a launch step and explicit settle delay. Explicit flags always win over detection. `setup-agent` idempotently merges the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and concise workflow guidance into the target client's config, preserving unrelated MCP servers. `doctor` parses `axe --version` and warns with a copy-pasteable `brew upgrade cameroncooke/axe/axe` when AXe is older than v2.2.0 (required by `perform_gesture` and `axe serve`). None of these commands add MCP tools — the registry stays at 68 tools / 20 core tools.
+`init` auto-detects Android, iOS, React Native / Expo and Flutter projects and prefills `platform`, `appId`, `runnerProfile`, and an informational `buildCommand`; `--with-smoke-flow` scaffolds `.e2e/flows/smoke.yaml` with a launch step and explicit settle delay. Explicit flags always win over detection. `setup-agent` idempotently merges the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and concise workflow guidance into the target client's config, preserving unrelated MCP servers. `doctor` parses `axe --version` and warns with a copy-pasteable `brew upgrade cameroncooke/axe/axe` when AXe is older than v2.2.0 (required by `perform_gesture` and `axe serve`). None of these commands add MCP tools — the registry stays at 69 tools / 21 core tools. `init` also detects native macOS Xcode targets and SwiftPM AppKit/SwiftUI packages as `macos` / `native_macos`.
 
 ### Wave 1–3 capability notes
 
@@ -300,10 +305,10 @@ Tool registry/signature dispatch live in `packages/mcp-server/src/server.ts`, wh
 
 ## Complete MCP Tool Catalog (Current)
 
-The server exposes **20 `core` tools by default** and **68 tools in `--toolset full`** (via `--toolset full` or `MOBILE_E2E_TOOLSET=full`).
+The server exposes **21 `core` tools by default** and **69 tools in `--toolset full`** (via `--toolset full` or `MOBILE_E2E_TOOLSET=full`).
 
 <details>
-<summary>View all 68 MCP tools (9 categories)</summary>
+<summary>View all 69 MCP tools (9 categories)</summary>
 
 ### 1) Session & lifecycle
 
@@ -409,7 +414,7 @@ Key policy/config locations:
 - [docs/delivery/roadmap.md](docs/delivery/roadmap.md) — delivery phases
 - [docs/delivery/npm-release-and-git-tagging.zh-CN.md](docs/delivery/npm-release-and-git-tagging.zh-CN.md) — npm release and Git tagging integration guide (includes layered doc-sync rules for PR/pre-tag/tag stages)
 - [docs/showcase/README.md](docs/showcase/README.md) — real-device demo evidence and repro scripts
-- [.github/actions/mobile-e2e-gate/action.yml](.github/actions/mobile-e2e-gate/action.yml) — drop-in CI gate (no new MCP tools; 68 total / 20 core)
+- [.github/actions/mobile-e2e-gate/action.yml](.github/actions/mobile-e2e-gate/action.yml) — drop-in CI gate (no new MCP tools; 69 total / 21 core)
 - [docs/showcase/killer-demo-real-app.md](docs/showcase/killer-demo-real-app.md) — two 60s real open-source app demos with proof-level boundaries
 - [tests/README.md](tests/README.md) — test layers and CI scope
 
