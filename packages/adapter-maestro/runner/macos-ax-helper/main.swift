@@ -550,6 +550,83 @@ func commandScroll(_ args: Args) {
     emitJSON(["performed": true, "dx": dx, "dy": dy])
 }
 
+// MARK: - canvas gestures (Phase 2)
+
+/// Post a mouse CGEvent at a point; fails closed instead of emitting a bogus event.
+func postMouseEvent(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton, _ flags: CGEventFlags = []) {
+    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button) else {
+        fail("CG_EVENT_FAILED", "Could not construct mouse CGEvent.")
+    }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+}
+
+func commandDrag(_ args: Args) {
+    let bundleId = args.requiredString("bundle-id")
+    guard let x1 = Double(args.requiredString("start-x")), let y1 = Double(args.requiredString("start-y")),
+          let x2 = Double(args.requiredString("end-x")), let y2 = Double(args.requiredString("end-y")) else {
+        fail("INVALID_ARGUMENT", "drag requires numeric start-x/start-y/end-x/end-y.")
+    }
+    _ = activateAndRequireFrontmost(bundleId)
+    let durationMs = max(0, min(30_000, args.int("duration-ms", default: 600)))
+    let holdMs = max(0, min(10_000, args.int("hold-ms", default: 0)))
+    let requestedSteps = args.int("steps", default: 0)
+    let steps = requestedSteps > 0
+        ? max(1, min(120, requestedSteps))
+        : max(8, min(120, durationMs / 16))
+    let start = CGPoint(x: x1, y: y1)
+    let end = CGPoint(x: x2, y: y2)
+
+    postMouseEvent(.mouseMoved, start, .left)
+    postMouseEvent(.leftMouseDown, start, .left)
+    if holdMs > 0 {
+        Thread.sleep(forTimeInterval: Double(holdMs) / 1000.0)
+    }
+    for index in 1...steps {
+        let fraction = Double(index) / Double(steps)
+        let point = CGPoint(x: x1 + (x2 - x1) * fraction, y: y1 + (y2 - y1) * fraction)
+        postMouseEvent(.leftMouseDragged, point, .left)
+    }
+    postMouseEvent(.leftMouseUp, end, .left)
+    emitJSON(["performed": true, "steps": steps])
+}
+
+func commandPolyline(_ args: Args) {
+    let bundleId = args.requiredString("bundle-id")
+    let rawPoints = args.requiredString("points")
+    let chunks = rawPoints.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard chunks.count >= 2 else {
+        fail("INVALID_ARGUMENT", "polyline requires at least 2 points (x1,y1;x2,y2;...).")
+    }
+    var points: [CGPoint] = []
+    for chunk in chunks {
+        let pair = chunk.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard pair.count == 2, let x = Double(pair[0]), let y = Double(pair[1]) else {
+            fail("INVALID_ARGUMENT", "polyline point '\(chunk)' must be x,y.")
+        }
+        points.append(CGPoint(x: x, y: y))
+    }
+    _ = activateAndRequireFrontmost(bundleId)
+    let durationMs = max(0, min(30_000, args.int("duration-ms", default: 800)))
+    let segments = points.count - 1
+    let stepsPerSegment = max(2, min(40, durationMs / max(1, segments * 16)))
+
+    postMouseEvent(.mouseMoved, points[0], .left)
+    postMouseEvent(.leftMouseDown, points[0], .left)
+    for segment in 0..<segments {
+        let from = points[segment]
+        let to = points[segment + 1]
+        for index in 1...stepsPerSegment {
+            let fraction = Double(index) / Double(stepsPerSegment)
+            let point = CGPoint(x: from.x + (to.x - from.x) * fraction,
+                                y: from.y + (to.y - from.y) * fraction)
+            postMouseEvent(.leftMouseDragged, point, .left)
+        }
+    }
+    postMouseEvent(.leftMouseUp, points[points.count - 1], .left)
+    emitJSON(["performed": true, "pointCount": points.count])
+}
+
 // MARK: - terminate
 
 func commandTerminate(_ args: Args) {
@@ -584,6 +661,8 @@ case "click": commandClick(args)
 case "type-text": commandTypeText(args)
 case "press-key": commandPressKey(args)
 case "scroll": commandScroll(args)
+case "drag": commandDrag(args)
+case "polyline": commandPolyline(args)
 case "terminate": commandTerminate(args)
 default: fail("INVALID_ARGUMENT", "Unknown subcommand '\(subcommand)'.")
 }

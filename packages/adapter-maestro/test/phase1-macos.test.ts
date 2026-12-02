@@ -367,8 +367,7 @@ test("capability matrix promotes only Phase 1 desktop primitives", () => {
     assert.equal(byName.get(toolName)?.condition, MACOS_CONDITIONAL_NOTE);
   }
   for (const toolName of [
-    "record_screen", "run_flow", "install_app", "perform_gesture",
-    "collect_diagnostics", "probe_network_readiness", "record_task_flow", "execute_intent",
+    "install_app", "collect_diagnostics", "probe_network_readiness", "record_task_flow", "execute_intent",
   ]) {
     assert.equal(byName.get(toolName)?.supportLevel, "unsupported", `${toolName} must fail closed on macOS`);
     assert.match(byName.get(toolName)?.note ?? "", /not implemented/);

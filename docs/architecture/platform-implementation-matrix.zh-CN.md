@@ -15,7 +15,7 @@
 ## 2. 能力矩阵（当前仓库基线）
 
 > 说明：本矩阵区分“当前已验证基线”和“目标态”。若与 schema/配置存在差异，以“当前基线”优先。
-> macOS 自 Phase 1 起具备 `Conditional` 桌面执行底座（`native_macos` / AXUIElement + CGEvent + window screencapture），前置条件与红线详见第 3 节 macOS 小节。
+> macOS 自 Phase 1 起具备 `Conditional` 桌面执行底座，Phase 2 补齐声明式 YAML Flow、Canvas 手势、窗口录屏与 CLI `run`/`verify`（`native_macos` / AXUIElement + CGEvent + screencapture），前置条件与红线详见第 3 节 macOS 小节。
 
 | 能力域 | Android | iOS | React Native | Flutter | Preconditions | Determinism Tier | Allowed Fallback | Required Scope(示例) | Emitted Telemetry/Artifacts | 关键 Caveat |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -52,7 +52,8 @@
 - **确定性优先**：AXUIElement 语义动作 → 校验前台 bundleId 后的 CGEvent 键鼠/滚轮 → 窗口级 `screencapture -x -o -l <CGWindowID>` + 有界 Apple Vision OCR。焦点冲突返回结构化失败；无可见窗口时 fail-closed，绝不截全桌面。
 - **租约与安全红线**：macOS 全部会话共享宿主光标，跨 deviceId 仍互斥；`reset_app_state` 拒绝真实用户目录（`/`、`$HOME`、`~/Library/Containers`、`~/Library/Application Support`、`~/Library/Mobile Documents`、`~/Documents`、`~/Desktop`），仅允许 `os.tmpdir()` / `/private/var/folders` / `<repoRoot>/.tmp` / `.e2e-sandbox` 等隔离目录。
 - **零移动命令**：`platform: "macos"` 下绝不构造 `adb` / `simctl` / `devicectl` / `axe` / `wda` / `idb` 命令。
-- **仍未实现（Phase 2）**：`install_app`、录屏/录制会话、性能测量、多点手势、网络策略诊断、JS Metro 调试、Explore 遍历。
+- **Phase 2 新增（Conditional）**：`run_flow` / `validate_flow` 原生声明式 YAML 执行器（无 bash/Maestro CLI，`launchApp.clearState: true` 直接 `POLICY_DENIED`）、`perform_gesture`（`drag` / `draw` / `double_tap` / `sequence`；`pinch` / `two_finger_tap` 仍不支持）、`record_screen`（`screencapture -v -x -R...` 窗口录屏，fixed 加 `-V`，后台 start/stop 支持 `discardOnStop`，默认 `.mov`）；CLI `run` / `verify` / `verify-journeys` / `verify-matrix` 一等支持 `macos` / `native_macos`，Explore 仍明确拒绝（退出码 2），含 macos target 的矩阵强制并发 1。
+- **仍未实现（Phase 3+）**：`install_app`、录制会话、性能测量、多点手势、网络策略诊断、JS Metro 调试、Explore 遍历。
 - **成熟度**：reproducible-demo；Darwin 宿主无条件实编 helper 与靶场并运行 doctor，GUI 注入闭环仅在 TCC 辅助功能授权后运行。
 
 ### React Native

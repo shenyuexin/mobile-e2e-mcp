@@ -169,6 +169,11 @@ const MACOS_CONDITIONAL_TOOLS = [
   TOOL_NAMES.getLogs,
   TOOL_NAMES.getCrashSignals,
   TOOL_NAMES.collectDebugEvidence,
+  // Phase 2 desktop capabilities
+  TOOL_NAMES.runFlow,
+  TOOL_NAMES.validateFlow,
+  TOOL_NAMES.performGesture,
+  TOOL_NAMES.recordScreen,
 ] as const;
 
 /** Explicit allowlist of platform-independent macOS tools (session/discovery/offline analysis only). */
@@ -196,16 +201,25 @@ const MACOS_NO_SESSION_TOOLS = [
   TOOL_NAMES.startSession,
 ] as const;
 
+/** Honest per-tool caveats for desktop capabilities with partial coverage. */
+const MACOS_TOOL_NOTES: Partial<Record<string, string>> = {
+  [TOOL_NAMES.performGesture]: "perform_gesture supports drag, draw (polyline), double_tap and sequence on macOS; multi-touch pinch / two_finger_tap remain unsupported.",
+  [TOOL_NAMES.runFlow]: "run_flow executes declarative macOS YAML steps natively (no Maestro CLI); launchApp.clearState requires an isolatedDataRoot sandbox.",
+  [TOOL_NAMES.validateFlow]: "validate_flow structurally validates desktop YAML steps including pressKey, rightClickOn, assertOcrVisible and doubleTapOn.",
+  [TOOL_NAMES.recordScreen]: "record_screen records the target application window with screencapture -v -x -R (fixed and start/stop with discardOnStop); requires TCC Screen Recording and a visible window.",
+};
+
 function buildMacosToolCapabilities(): ToolCapability[] {
   const conditional = new Set<string>(MACOS_CONDITIONAL_TOOLS);
   const full = new Set<string>(MACOS_FULL_TOOLS);
   const noSession = new Set<string>(MACOS_NO_SESSION_TOOLS);
   return Object.values(TOOL_NAMES).map((toolName) => {
     if (conditional.has(toolName)) {
+      const detail = MACOS_TOOL_NOTES[toolName];
       return buildToolCapability(
         toolName,
         CONDITIONAL,
-        `${toolName} is implemented by the native_macos execution backbone. ${MACOS_CONDITIONAL_NOTE}`,
+        `${toolName} is implemented by the native_macos execution backbone. ${detail ? `${detail} ` : ""}${MACOS_CONDITIONAL_NOTE}`,
         true,
         undefined,
         MACOS_CONDITIONAL_NOTE,
@@ -223,7 +237,7 @@ function buildMacosToolCapabilities(): ToolCapability[] {
     return buildToolCapability(
       toolName,
       UNSUPPORTED,
-      `${toolName} is not implemented for macOS in Phase 1 and fails closed.`,
+      `${toolName} is not implemented for macOS in Phase 2 and fails closed.`,
     );
   });
 }

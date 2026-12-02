@@ -101,6 +101,16 @@ export interface MacosTerminateResult {
   requestedCount: number;
 }
 
+export interface MacosDragResult {
+  performed: boolean;
+  steps: number;
+}
+
+export interface MacosPolylineResult {
+  performed: boolean;
+  pointCount: number;
+}
+
 export interface MacosDescribeUiOptions {
   windowId?: number;
   maxDepth?: number;
@@ -354,6 +364,44 @@ export async function macosScroll(
     "--dx", String(options.dx),
     "--dy", String(options.dy),
   ]);
+}
+
+export async function macosDrag(
+  repoRoot: string,
+  options: {
+    bundleId: string;
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+    durationMs?: number;
+    steps?: number;
+    holdMs?: number;
+  },
+): Promise<MacosAxHelperInvocation<MacosDragResult>> {
+  const args = [
+    "drag",
+    "--bundle-id", options.bundleId,
+    "--start-x", String(options.start.x),
+    "--start-y", String(options.start.y),
+    "--end-x", String(options.end.x),
+    "--end-y", String(options.end.y),
+  ];
+  if (options.durationMs !== undefined) args.push("--duration-ms", String(options.durationMs));
+  if (options.steps !== undefined) args.push("--steps", String(options.steps));
+  if (options.holdMs !== undefined) args.push("--hold-ms", String(options.holdMs));
+  return runMacosAxHelper<MacosDragResult>(repoRoot, args);
+}
+
+export async function macosPolyline(
+  repoRoot: string,
+  options: { bundleId: string; points: Array<{ x: number; y: number }>; durationMs?: number },
+): Promise<MacosAxHelperInvocation<MacosPolylineResult>> {
+  const args = [
+    "polyline",
+    "--bundle-id", options.bundleId,
+    "--points", options.points.map((point) => `${point.x},${point.y}`).join(";"),
+  ];
+  if (options.durationMs !== undefined) args.push("--duration-ms", String(options.durationMs));
+  return runMacosAxHelper<MacosPolylineResult>(repoRoot, args);
 }
 
 export async function macosTerminate(

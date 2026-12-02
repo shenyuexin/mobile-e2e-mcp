@@ -25,7 +25,9 @@ export type {
 export { REASON_CODES, type ReasonCode } from "./reason-codes.js";
 export {
 	SUPPORTED_PLATFORMS,
+	SUPPORTED_RUNNER_PROFILES,
 	isSupportedPlatform,
+	isSupportedRunnerProfile,
 	assertNever,
 	PLATFORM_DESCRIPTORS,
 	getPlatformDescriptor,

@@ -957,7 +957,7 @@ const TOOL_DESCRIPTORS: ReadonlyArray<ToolDescriptor> = [
 	defineToolDescriptor({
 		name: TOOL_NAMES.recordScreen,
 		description:
-			"Record screen output on Android (adb) or iOS simulator (axe/simctl) in fixed duration or non-blocking start/stop mode (with optional discardOnStop).",
+			"Record screen output on Android (adb), iOS simulator (axe/simctl), or a macOS window (screencapture) in fixed duration or non-blocking start/stop mode (with optional discardOnStop).",
 		handler: recordScreen,
 		policy: { enforced: true, requiredScopes: ["diagnostics"] },
 		session: { required: true, requireResolvedSessionContext: true },

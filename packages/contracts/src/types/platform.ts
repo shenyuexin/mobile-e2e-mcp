@@ -12,12 +12,20 @@ export type PlatformFormFactor = "mobile" | "desktop";
 /** Shape of the UI hierarchy dump; macOS and iOS share the Apple AX JSON format. */
 export type UiTreeFormat = "android_xml" | "apple_ax_json";
 
-export type RunnerProfile =
-  | "phase1"
-  | "native_android"
-  | "native_ios"
-  | "native_macos"
-  | "flutter_android";
+/** Single source of truth for runner profiles accepted by CLI and session APIs. */
+export const SUPPORTED_RUNNER_PROFILES = [
+  "phase1",
+  "native_android",
+  "native_ios",
+  "native_macos",
+  "flutter_android",
+] as const;
+
+export type RunnerProfile = (typeof SUPPORTED_RUNNER_PROFILES)[number];
+
+export function isSupportedRunnerProfile(value: unknown): value is RunnerProfile {
+  return typeof value === "string" && (SUPPORTED_RUNNER_PROFILES as readonly string[]).includes(value);
+}
 
 export interface PlatformDescriptor {
   platform: Platform;

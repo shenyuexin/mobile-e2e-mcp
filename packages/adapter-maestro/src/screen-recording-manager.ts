@@ -11,9 +11,10 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
-  buildMacosUnsupportedCommandsEnvelope,
-  buildMacosUnsupportedResult,
-} from "./macos-phase0.js";
+  buildMacosRecordScreenCommand,
+  MacosRecordPreflightError,
+  prepareMacosWindowRecording,
+} from "./device-runtime-macos.js";
 import {
   describeCapturePlatform,
   resolveRecordScreenSupportLevel,
@@ -435,16 +436,6 @@ export async function startBackgroundScreenRecording(params: {
   bitrateMbps?: number;
   startTime: number;
 }): Promise<ToolResult<RecordScreenData>> {
-  if (params.platform === "macos") {
-    return buildMacosUnsupportedResult(params.input.sessionId, params.startTime, {
-      ...buildMacosUnsupportedCommandsEnvelope(params.input.dryRun, "commands"),
-      outputPath: params.relativeOutputPath,
-      durationMs: 0,
-      commandLabels: [],
-      supportLevel: "partial",
-      backend: "none",
-    } satisfies RecordScreenData);
-  }
   const {
     input,
     repoRoot,
@@ -460,35 +451,6 @@ export async function startBackgroundScreenRecording(params: {
   const maxDurationMs = normalizeBackgroundRecordDurationMs(input.durationMs);
   const fps = supportsIosRecordScreenOptions(platform) ? normalizeRecordFps(input.fps) : undefined;
   const scale = supportsIosRecordScreenOptions(platform) ? normalizeRecordScale(input.scale) : undefined;
-
-  if (platform === "ios" && isPhysicalIosDevice(deviceId)) {
-    return {
-      status: "failed",
-      reasonCode: REASON_CODES.unsupportedOperation,
-      sessionId: input.sessionId,
-      durationMs: Date.now() - startTime,
-      attempts: 1,
-      artifacts: [],
-      data: {
-        dryRun: Boolean(input.dryRun),
-        runnerProfile,
-        outputPath: relativeOutputPath,
-        durationMs: maxDurationMs,
-        bitrateMbps,
-        commandLabels: ["record_start_unsupported_physical_ios"],
-        commands: [],
-        exitCode: null,
-        supportLevel: "partial",
-        mode: "start",
-        recordingActive: false,
-        fps,
-        scale,
-      },
-      nextSuggestions: [
-        "iOS physical-device screen recording is not supported in this adapter path. Use an iOS simulator for automated MP4 capture.",
-      ],
-    };
-  }
 
   const existingForDevice = [...activeRecordings.values()].find(
     (rec) => rec.deviceId === deviceId && !rec.exited,
@@ -520,6 +482,175 @@ export async function startBackgroundScreenRecording(params: {
       },
       nextSuggestions: [
         `An active screen recording (${existingForDevice.recordingId}) is already running on device ${deviceId}. Call record_screen with mode='stop' first.`,
+      ],
+    };
+  }
+
+  if (platform === "macos") {
+    const commandLabels = ["record_start_macos_window"];
+    if (input.dryRun) {
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: true,
+          runnerProfile,
+          outputPath: relativeOutputPath,
+          durationMs: maxDurationMs,
+          commandLabels,
+          commands: [buildMacosRecordScreenCommand(null, undefined, absoluteOutputPath)],
+          exitCode: 0,
+          supportLevel: "partial",
+          mode: "start",
+          recordingId: `rec-${sanitizeSegment(input.sessionId)}-preview`,
+          recordingActive: false,
+          backend: "screencapture",
+        },
+        nextSuggestions: ["Run without dryRun to start a window-scoped macOS recording."],
+      };
+    }
+
+    let window;
+    try {
+      window = await prepareMacosWindowRecording(repoRoot, {
+        sessionId: input.sessionId,
+        explicitAppId: input.appId,
+      });
+    } catch (error) {
+      const preflight = error instanceof MacosRecordPreflightError ? error : undefined;
+      return {
+        status: "failed",
+        reasonCode: preflight?.reasonCode === "noMatch"
+          ? REASON_CODES.noMatch
+          : REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: false,
+          runnerProfile,
+          outputPath: relativeOutputPath,
+          durationMs: maxDurationMs,
+          commandLabels,
+          commands: [],
+          exitCode: null,
+          supportLevel: "partial",
+          mode: "start",
+          recordingActive: false,
+          backend: "screencapture",
+        },
+        nextSuggestions: [error instanceof Error ? error.message : String(error)],
+      };
+    }
+
+    const command = buildMacosRecordScreenCommand(window.frame, undefined, absoluteOutputPath);
+    const recordingId = `rec-${sanitizeSegment(input.sessionId)}-${Date.now()}-${++recordingSeq}`;
+    await mkdir(path.dirname(absoluteOutputPath), { recursive: true });
+    await rm(absoluteOutputPath, { force: true }).catch(() => undefined);
+    const probe = await spawnAndProbeRecording(command, repoRoot, process.env);
+    if (!probe.started || !probe.handle) {
+      return {
+        status: "failed",
+        reasonCode: buildFailureReason(probe.stderr ?? probe.errorMessage ?? "", probe.exitCode ?? 1),
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: false,
+          runnerProfile,
+          outputPath: relativeOutputPath,
+          durationMs: maxDurationMs,
+          commandLabels,
+          commands: [command],
+          exitCode: probe.exitCode ?? 1,
+          supportLevel: "partial",
+          mode: "start",
+          recordingActive: false,
+          backend: "screencapture",
+        },
+        nextSuggestions: ["Check TCC Screen Recording permission and that the target window is visible before retrying."],
+      };
+    }
+    registerActiveRecording(
+      {
+        recordingId,
+        sessionId: input.sessionId,
+        platform,
+        deviceId,
+        runnerProfile,
+        repoRoot,
+        backend: "screencapture",
+        supportLevel: "partial",
+        relativeOutputPath,
+        absoluteOutputPath,
+        startedAtMs: Date.now(),
+        maxDurationMs,
+        bitrateMbps,
+        commands: [command],
+        commandLabels,
+        child: probe.handle.child,
+      },
+      probe.handle,
+    );
+    return {
+      status: "success",
+      reasonCode: REASON_CODES.ok,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        dryRun: false,
+        runnerProfile,
+        outputPath: relativeOutputPath,
+        durationMs: maxDurationMs,
+        bitrateMbps,
+        commandLabels,
+        commands: [command],
+        exitCode: 0,
+        supportLevel: "partial",
+        mode: "start",
+        recordingId,
+        recordingActive: true,
+        backend: "screencapture",
+      },
+      nextSuggestions: [
+        `Window recording active (${recordingId}). Call record_screen mode='stop' to save or discardOnStop=true to drop on pass.`,
+      ],
+    };
+  }
+
+  if (platform === "ios" && isPhysicalIosDevice(deviceId)) {
+    return {
+      status: "failed",
+      reasonCode: REASON_CODES.unsupportedOperation,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        dryRun: Boolean(input.dryRun),
+        runnerProfile,
+        outputPath: relativeOutputPath,
+        durationMs: maxDurationMs,
+        bitrateMbps,
+        commandLabels: ["record_start_unsupported_physical_ios"],
+        commands: [],
+        exitCode: null,
+        supportLevel: "partial",
+        mode: "start",
+        recordingActive: false,
+        fps,
+        scale,
+      },
+      nextSuggestions: [
+        "iOS physical-device screen recording is not supported in this adapter path. Use an iOS simulator for automated MP4 capture.",
       ],
     };
   }

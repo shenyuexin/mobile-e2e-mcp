@@ -11,9 +11,11 @@ import { execFile } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Platform } from "@mobile-e2e-mcp/contracts";
 import type { VerifyStepProbeResult } from "./verify-watchdog.js";
 
-export type VerifyJourneyPlatform = "ios" | "android";
+/** All three platforms are first-class journey targets; macOS uses native_macos. */
+export type VerifyJourneyPlatform = Platform;
 
 export interface VerifyJourneyStepRecord {
   index: number;

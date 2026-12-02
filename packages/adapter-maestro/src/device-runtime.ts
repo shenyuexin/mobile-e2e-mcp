@@ -29,11 +29,14 @@ import { assertNever, isSupportedPlatform, REASON_CODES } from "@mobile-e2e-mcp/
 import { buildCapabilityProfile } from "./capability-model.js";
 import {
   buildMacosLogCommand,
+  buildMacosRecordScreenCommand,
   buildMacosScreenshotDryRunCommand,
   buildMacosTerminateDryRunCommand,
+  captureMacosWindowRecording,
   collectMacosCrashReports,
   collectMacosLogs,
   captureMacosWindowScreenshot,
+  MacosRecordPreflightError,
 } from "./device-runtime-macos.js";
 import { macosTerminate } from "./macos-ax-helper-runtime.js";
 import { resolveMacosAppId } from "./ui-runtime-macos.js";
@@ -908,18 +911,104 @@ export async function takeScreenshotWithRuntime(input: ScreenshotInput): Promise
   };
 }
 
+/** Exhaustive runner-profile selection for recording; only macOS uses a native profile. */
+function resolveRecordRunnerProfile(platform: Platform | undefined): RunnerProfile {
+  switch (platform) {
+    case "macos":
+      return "native_macos";
+    case "android":
+    case "ios":
+    case undefined:
+      return DEFAULT_RUNNER_PROFILE;
+    default:
+      return assertNever(platform, "resolveRecordRunnerProfile");
+  }
+}
+
+async function runMacosFixedScreenRecording(
+  input: RecordScreenInput,
+  runnerProfile: RunnerProfile,
+  relativeOutputPath: string,
+  absoluteOutputPath: string,
+  startTime: number,
+): Promise<ToolResult<RecordScreenData>> {
+  const repoRoot = resolveRepoPath();
+  const durationMs = normalizeRecordDurationMs(input.durationMs, "macos");
+  const durationSeconds = Math.max(1, Math.min(180, Math.round(durationMs / 1000)));
+  const emptyData: RecordScreenData = {
+    dryRun: Boolean(input.dryRun),
+    runnerProfile,
+    outputPath: relativeOutputPath,
+    durationMs,
+    commandLabels: [],
+    commands: [],
+    exitCode: null,
+    supportLevel: "partial",
+    mode: "fixed",
+    backend: "screencapture",
+  };
+  if (input.dryRun) {
+    return {
+      status: "success",
+      reasonCode: REASON_CODES.ok,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        ...emptyData,
+        commandLabels: ["record_macos_window"],
+        commands: [buildMacosRecordScreenCommand(null, durationSeconds, absoluteOutputPath)],
+        exitCode: 0,
+      },
+      nextSuggestions: ["Run without dryRun to record the target application window with screencapture -v -x -R."],
+    };
+  }
+  try {
+    const capture = await captureMacosWindowRecording(repoRoot, {
+      sessionId: input.sessionId,
+      explicitAppId: input.appId,
+      durationMs,
+      absoluteOutputPath,
+    });
+    return {
+      status: capture.exitCode === 0 ? "success" : "partial",
+      reasonCode: capture.exitCode === 0 ? REASON_CODES.ok : REASON_CODES.adapterError,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: capture.exitCode === 0 ? [relativeOutputPath] : [],
+      data: {
+        ...emptyData,
+        commandLabels: ["record_macos_window"],
+        commands: [capture.command],
+        exitCode: capture.exitCode,
+        backend: resolveRecordScreenBackend("macos"),
+      },
+      nextSuggestions: capture.exitCode === 0 ? [] : [capture.stderr.trim() || "screencapture -v did not complete successfully."],
+    };
+  } catch (error) {
+    const preflight = error instanceof MacosRecordPreflightError ? error : undefined;
+    const reasonCode = preflight?.reasonCode === "noMatch"
+      ? REASON_CODES.noMatch
+      : preflight
+        ? REASON_CODES.configurationError
+        : REASON_CODES.deviceUnavailable;
+    return {
+      status: "failed",
+      reasonCode,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: emptyData,
+      nextSuggestions: [error instanceof Error ? error.message : String(error)],
+    };
+  }
+}
+
 export async function recordScreenWithRuntime(input: RecordScreenInput): Promise<ToolResult<RecordScreenData>> {
   const startTime = Date.now();
-  if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
-      outputPath: input.outputPath ?? "",
-      durationMs: 0,
-      commandLabels: [],
-      supportLevel: "partial",
-      backend: "none",
-    } satisfies RecordScreenData);
-  }
   const mode = input.mode ?? "fixed";
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 
@@ -980,6 +1069,26 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
   }
 
   const repoRoot = resolveRepoPath();
+  if (input.platform === "macos") {
+    const recordProfile = resolveRecordRunnerProfile(input.platform);
+    const relativeOutputPath = input.outputPath
+      ?? path.posix.join(evidencePaths.recordVideos(), input.sessionId, `macos-${recordProfile}.mov`);
+    const absoluteOutputPath = path.resolve(repoRoot, relativeOutputPath);
+    if (mode === "start") {
+      return startBackgroundScreenRecording({
+        input,
+        repoRoot,
+        platform: input.platform,
+        runnerProfile: recordProfile,
+        deviceId: input.deviceId ?? "macos-local",
+        relativeOutputPath,
+        absoluteOutputPath,
+        startTime,
+      });
+    }
+    return runMacosFixedScreenRecording(input, recordProfile, relativeOutputPath, absoluteOutputPath, startTime);
+  }
+
   const hooks = resolveDeviceRuntimePlatformHooks(input.platform);
   const selection = await loadHarnessSelection(repoRoot, input.platform, runnerProfile, input.harnessConfigPath ?? DEFAULT_HARNESS_CONFIG_PATH);
   const deviceId = input.deviceId ?? selection.deviceId ?? buildDefaultDeviceId(input.platform);

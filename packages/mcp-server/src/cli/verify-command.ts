@@ -9,6 +9,8 @@ import {
 } from "@mobile-e2e-mcp/adapter-maestro";
 import {
   assertNever,
+  isSupportedRunnerProfile,
+  SUPPORTED_RUNNER_PROFILES,
   TOOL_NAMES,
   type AuditUiSurfaceData,
   type AuditUiSurfaceInput,
@@ -18,16 +20,40 @@ import {
   type ToolResult,
   type UiAuditBaselineMode,
 } from "@mobile-e2e-mcp/contracts";
-import type { ExplorerResult, InvokableServer, RunnerInput } from "@mobile-e2e-mcp/explorer";
+import {
+  MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE,
+  type ExplorerResult,
+  type InvokableServer,
+  type RunnerInput,
+} from "@mobile-e2e-mcp/explorer";
+import {
+  guardMacosIsolatedDataRoot,
+  resetMacosIsolatedDataRoot,
+} from "@mobile-e2e-mcp/adapter-maestro";
 import type { MobileE2EMcpServer } from "../server.js";
+import { defaultRecordingExtensionForPlatform } from "./run-command.js";
 import { hasUiAuditRegression } from "./audit-command.js";
 
-function toExplorerMobilePlatform(platform: "android" | "ios"): "ios-simulator" | "android-emulator" {
+function defaultVerifyRunnerProfile(platform: Platform): RunnerProfile | undefined {
+  switch (platform) {
+    case "macos":
+      return "native_macos";
+    case "android":
+    case "ios":
+      return undefined;
+    default:
+      return assertNever(platform, "defaultVerifyRunnerProfile");
+  }
+}
+
+function toExplorerMobilePlatform(platform: Platform): "ios-simulator" | "android-emulator" {
   switch (platform) {
     case "ios":
       return "ios-simulator";
     case "android":
       return "android-emulator";
+    case "macos":
+      throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
     default:
       return assertNever(platform, "toExplorerMobilePlatform");
   }
@@ -136,12 +162,7 @@ export interface VerifyCommandDependencies {
   stepWatchdogDeps?: VerifyStepWatchdogDeps;
 }
 
-const VALID_RUNNER_PROFILES: readonly RunnerProfile[] = [
-  "phase1",
-  "native_android",
-  "native_ios",
-  "flutter_android",
-];
+const VALID_RUNNER_PROFILES = SUPPORTED_RUNNER_PROFILES;
 
 function printVerifyHelp(): void {
   console.log(`Usage: mobile-e2e-mcp verify [options]
@@ -156,13 +177,13 @@ Reads defaults from .e2e/config.yaml (verify, audit, explorer sections).
 
 Options:
   --config <path>               Project config path (default: .e2e/config.yaml)
-  --platform <ios|android>      Target platform override
+  --platform <ios|android|macos> Target platform override
   --device-id <id>              Target device or simulator UDID
   --device-family <family>      Auto-select idle iOS simulator (ipad|ipad-mini|iphone|duo|any)
   --slot-prefix <prefix>        Worktree simulator slot prefix (e.g. App-UT-)
   --clean-sandbox-path <path>   Remove relative path in iOS app data container before run (repeatable)
   --app-id <id>                 Target app bundle ID / package name
-  --runner-profile <profile>    phase1 | native_android | native_ios | flutter_android
+  --runner-profile <profile>    phase1 | native_android | native_ios | native_macos | flutter_android
   --policy-profile <profile>    Policy profile override
   --flows <path>                Flow YAML file or directory (repeatable)
   --journeys <paths>            Programmatic journey .mjs/.js/.ts files (comma-separated or repeatable)
@@ -313,7 +334,7 @@ export function parseVerifyArgs(argv: string[]): VerifyCommandOptions {
         options.error = missing;
         return options;
       }
-      if (!VALID_RUNNER_PROFILES.includes(next as RunnerProfile)) {
+      if (!isSupportedRunnerProfile(next)) {
         options.error = `Invalid --runner-profile "${next}". Expected one of: ${VALID_RUNNER_PROFILES.join(", ")}.`;
         return options;
       }
@@ -584,8 +605,8 @@ async function executeSingleTargetVerify(params: {
     deps,
   } = params;
 
-  if (platform === "macos") {
-    throw new Error("macOS verify journeys are not supported in Phase 0; native AXUIElement + CGEvent verification is planned for Phase 1.");
+  if (platform === "macos" && exploreEnabled) {
+    throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
   }
 
   const runTargetBody = async (): Promise<VerifySuiteSummary> => {
@@ -641,7 +662,7 @@ async function executeSingleTargetVerify(params: {
     const videoAbsPath = path.join(
       outputDirAbs,
       "videos",
-      `${String(idx + 1).padStart(2, "0")}-${slugifyPath(flowPath)}.mp4`,
+      `${String(idx + 1).padStart(2, "0")}-${slugifyPath(flowPath)}${defaultRecordingExtensionForPlatform(platform)}`,
     );
     const outcome = await executeSingleFlow(server, {
       cwd,
@@ -1042,13 +1063,26 @@ export async function executeVerify(
 
   const verifyCfg = projectConfig?.verify;
   const platform: Platform = options.platform ?? projectConfig?.platform ?? "android";
-  if (platform === "macos") {
-    console.error("macOS verify journeys are not supported in Phase 0; native AXUIElement + CGEvent verification is planned for Phase 1.");
+  if (platform === "macos" && (options.explore || verifyCfg?.explore)) {
+    console.error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
     return 2;
+  }
+  if (platform === "macos" && (options.cleanSandboxPaths?.length ?? 0) > 0) {
+    const sandboxPaths = options.cleanSandboxPaths ?? [];
+    for (const sandboxPath of sandboxPaths) {
+      const guard = guardMacosIsolatedDataRoot(cwd, "clear_data", sandboxPath);
+      if (!guard.allowed) {
+        console.error(`Refusing macOS --clean-sandbox path '${sandboxPath}': ${guard.message}`);
+        return 2;
+      }
+      await resetMacosIsolatedDataRoot(guard.resolvedRoot, options.dryRun);
+    }
   }
   let deviceId = options.deviceId ?? projectConfig?.deviceId;
   const appId = options.appId ?? projectConfig?.appId;
-  const runnerProfile = options.runnerProfile ?? projectConfig?.runnerProfile;
+  const runnerProfile = options.runnerProfile
+    ?? projectConfig?.runnerProfile
+    ?? defaultVerifyRunnerProfile(platform);
   const policyProfile = options.policyProfile ?? projectConfig?.policyProfile;
   const harnessConfigPath = options.harnessConfigPath ?? projectConfig?.harnessConfigPath;
 
@@ -1074,7 +1108,7 @@ export async function executeVerify(
 
   const concurrency = options.concurrency ?? verifyCfg?.concurrency ?? 1;
   const claimCeiling = options.claimCeiling ?? verifyCfg?.claimCeiling;
-  const effectiveConcurrency = clampVerifyConcurrency(concurrency, claimCeiling);
+  let effectiveConcurrency = clampVerifyConcurrency(concurrency, claimCeiling);
   const portBasePort = 9100;
   const portStride = 50;
 
@@ -1107,6 +1141,11 @@ export async function executeVerify(
       console.error(error instanceof Error ? error.message : String(error));
       return 2;
     }
+  }
+
+  // macOS targets share one WindowServer cursor: serialize the whole matrix.
+  if (matrixTargets.some((target) => target.platform === "macos")) {
+    effectiveConcurrency = 1;
   }
 
   // Preload & validate per-target probe configs upfront so errors fail fast with exit code 2
@@ -1297,7 +1336,11 @@ export async function executeVerify(
         });
         return { target, targetSuite, workerIndex };
       },
-      { concurrency: effectiveConcurrency, claimCeiling },
+      {
+        concurrency: effectiveConcurrency,
+        claimCeiling,
+        platforms: matrixTargets.map((target) => target.platform),
+      },
     );
     const targetSuiteResults = matrixResults.map((result) => result.targetSuite);
     const targetSummaries: VerifyMatrixTargetSummary[] = matrixResults.map(

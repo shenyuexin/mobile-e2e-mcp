@@ -5,9 +5,12 @@ import type { DeviceRuntimePlatformHooks } from "./device-runtime-platform.js";
 import { executeRunnerWithTestHooks } from "./runtime-shared.js";
 import {
   buildMacosAxHelperDryRunCommand,
+  macosDoctor,
   macosListWindows,
   macosTerminate,
+  type MacosWindowFrame,
 } from "./macos-ax-helper-runtime.js";
+import { resolveMacosAppId } from "./ui-runtime-macos.js";
 
 /** No mobile command (adb / simctl / devicectl / axe / wda / idb) is ever built here. */
 const MACOS_LAUNCH_BINARY = "/usr/bin/open";
@@ -448,4 +451,86 @@ export function createMacosDeviceRuntimeHooks(): DeviceRuntimePlatformHooks {
     }),
     collectDiagnosticsArtifacts: async () => [],
   };
+}
+
+// --- Window-scoped recording (WP3) ---
+
+/** Preflight failure reason codes map directly onto MCP tool reason codes. */
+export class MacosRecordPreflightError extends Error {
+  constructor(readonly reasonCode: "configurationError" | "noMatch", message: string) {
+    super(message);
+    this.name = "MacosRecordPreflightError";
+  }
+}
+
+export interface MacosRecordingWindow {
+  appId: string;
+  windowId: number;
+  frame: MacosWindowFrame;
+}
+
+export function buildMacosRecordScreenCommand(
+  frame: MacosWindowFrame | null,
+  durationSeconds: number | undefined,
+  absoluteOutputPath: string,
+): string[] {
+  const rect = frame
+    ? `${String(Math.round(frame.x))},${String(Math.round(frame.y))},${String(Math.round(frame.width))},${String(Math.round(frame.height))}`
+    : "<x,y,width,height>";
+  const command = [MACOS_SCREENCAPTURE_BINARY, "-v", "-x", `-R${rect}`];
+  if (durationSeconds !== undefined) {
+    command.push(`-V${String(durationSeconds)}`);
+  }
+  command.push(absoluteOutputPath);
+  return command;
+}
+
+/**
+ * Double preflight: TCC Screen Recording must be granted and the target app must
+ * own a visible window. Never falls back to a whole-screen capture.
+ */
+export async function prepareMacosWindowRecording(
+  repoRoot: string,
+  options: { sessionId: string; explicitAppId?: string; windowId?: number },
+): Promise<MacosRecordingWindow> {
+  const doctor = await macosDoctor(repoRoot);
+  if (!doctor.data.screenCaptureTrusted) {
+    throw new MacosRecordPreflightError(
+      "configurationError",
+      "macOS Screen Recording permission is not granted. Enable it for the host terminal/Node process in System Settings > Privacy & Security > Screen Recording.",
+    );
+  }
+  const appId = await resolveMacosAppId(repoRoot, options.sessionId, options.explicitAppId);
+  if (!appId) {
+    throw new MacosRecordPreflightError(
+      "configurationError",
+      "Pass an explicit appId (bundle id) to record a macOS application window.",
+    );
+  }
+  const windows = await macosListWindows(repoRoot, appId);
+  const window = options.windowId !== undefined
+    ? windows.data.windows.find((candidate) => candidate.windowId === options.windowId)
+    : windows.data.windows.find((candidate) => candidate.isMain) ?? windows.data.windows[0];
+  if (!window) {
+    throw new MacosRecordPreflightError(
+      "noMatch",
+      `Application ${appId} has no visible window; refusing to record the whole desktop.`,
+    );
+  }
+  return { appId, windowId: window.windowId, frame: window.frame };
+}
+
+export async function captureMacosWindowRecording(
+  repoRoot: string,
+  options: { sessionId: string; explicitAppId?: string; durationMs: number; absoluteOutputPath: string },
+): Promise<{ command: string[]; exitCode: number | null; stderr: string; window: MacosRecordingWindow }> {
+  const window = await prepareMacosWindowRecording(repoRoot, {
+    sessionId: options.sessionId,
+    explicitAppId: options.explicitAppId,
+  });
+  await mkdir(path.dirname(options.absoluteOutputPath), { recursive: true });
+  const durationSeconds = Math.max(1, Math.min(180, Math.round(options.durationMs / 1000)));
+  const command = buildMacosRecordScreenCommand(window.frame, durationSeconds, options.absoluteOutputPath);
+  const execution = await executeRunnerWithTestHooks(command, repoRoot, process.env);
+  return { command, exitCode: execution.exitCode, stderr: execution.stderr, window };
 }

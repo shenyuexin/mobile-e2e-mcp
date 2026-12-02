@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { isSupportedRunnerProfile, SUPPORTED_RUNNER_PROFILES, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { parseCliPlatform } from "./types.js";
 
 export interface VerifyMatrixTargetSpec {
@@ -48,6 +48,8 @@ export interface VerifyMatrixSummary {
 export interface VerifyMatrixConcurrencyOptions {
   concurrency?: number;
   claimCeiling?: number;
+  /** macOS targets share one WindowServer cursor, so any macOS target forces serial execution. */
+  platforms?: readonly Platform[];
 }
 
 export interface VerifyMatrixPortRange {
@@ -59,12 +61,7 @@ const VALID_LABEL_RE = /^[A-Za-z0-9._-]+$/;
 const MIN_CONCURRENCY = 1;
 const MAX_CONCURRENCY = 8;
 const DEFAULT_CONCURRENCY = 1;
-const VALID_RUNNER_PROFILES = new Set<RunnerProfile>([
-  "phase1",
-  "native_android",
-  "native_ios",
-  "flutter_android",
-]);
+const VALID_RUNNER_PROFILES = new Set<string>(SUPPORTED_RUNNER_PROFILES);
 
 /** Parses `--target <label>:<platform>[:<deviceId>]`. */
 export function parseInlineTargetFlag(raw: string): { target?: VerifyMatrixTargetSpec; error?: string } {
@@ -87,9 +84,9 @@ export function parseInlineTargetFlag(raw: string): { target?: VerifyMatrixTarge
     };
   }
   const parsedPlatform = parseCliPlatform(platform);
-  if (!parsedPlatform || parsedPlatform === "macos") {
+  if (!parsedPlatform) {
     return {
-      error: `Invalid platform "${platform}" in --target "${raw}". Expected "ios" or "android" (macOS is Phase 0 contract-only).`,
+      error: `Invalid platform "${platform}" in --target "${raw}". Expected one of: android, ios, macos.`,
     };
   }
   if (secondColon >= 0 && !deviceId) {
@@ -145,10 +142,10 @@ export function loadMatrixConfig(configPath: string, cwd: string): VerifyMatrixC
     }
     seenLabels.add(label);
     const parsedPlatform = parseCliPlatform(platform);
-    if (!parsedPlatform || parsedPlatform === "macos") {
-      throw new Error(`Matrix target "${label}" has invalid platform "${platform}". Expected "ios" or "android" (macOS is Phase 0 contract-only).`);
+    if (!parsedPlatform) {
+      throw new Error(`Matrix target "${label}" has invalid platform "${platform}". Expected one of: android, ios, macos.`);
     }
-    if (entry.runnerProfile !== undefined && !VALID_RUNNER_PROFILES.has(entry.runnerProfile as RunnerProfile)) {
+    if (entry.runnerProfile !== undefined && !isSupportedRunnerProfile(entry.runnerProfile)) {
       throw new Error(`Matrix target "${label}" has invalid runnerProfile "${String(entry.runnerProfile)}".`);
     }
 
@@ -230,10 +227,13 @@ export async function runConcurrentVerifyMatrix<T, R>(
   options: VerifyMatrixConcurrencyOptions = {},
 ): Promise<R[]> {
   if (items.length === 0) return [];
-  const effectiveWorkers = Math.min(
-    clampVerifyConcurrency(options.concurrency, options.claimCeiling),
-    items.length,
-  );
+  const hasMacosTarget = options.platforms?.includes("macos") === true;
+  const effectiveWorkers = hasMacosTarget
+    ? 1
+    : Math.min(
+        clampVerifyConcurrency(options.concurrency, options.claimCeiling),
+        items.length,
+      );
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 

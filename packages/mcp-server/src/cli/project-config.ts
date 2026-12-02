@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  isSupportedRunnerProfile,
   isToolSetName,
+  SUPPORTED_RUNNER_PROFILES,
   type Platform,
   type RunnerProfile,
   type ToolSetName,
@@ -81,12 +83,7 @@ export interface ProjectE2EConfig {
   verify?: ProjectE2EVerifyConfig;
 }
 
-const VALID_RUNNER_PROFILES = new Set<RunnerProfile>([
-  "phase1",
-  "native_android",
-  "native_ios",
-  "flutter_android",
-]);
+const VALID_RUNNER_PROFILES = new Set<string>(SUPPORTED_RUNNER_PROFILES);
 
 const VALID_EXPLORER_MODES = new Set(["smoke", "scoped", "full"]);
 
@@ -252,7 +249,7 @@ function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
   const parsedPlatform = typeof rawObj.platform === "string" ? parseCliPlatform(rawObj.platform) : undefined;
   if (parsedPlatform) config.platform = parsedPlatform;
   if (typeof rawObj.deviceId === "string" && rawObj.deviceId.length > 0) config.deviceId = rawObj.deviceId;
-  if (typeof rawObj.runnerProfile === "string" && VALID_RUNNER_PROFILES.has(rawObj.runnerProfile as RunnerProfile)) {
+  if (typeof rawObj.runnerProfile === "string" && isSupportedRunnerProfile(rawObj.runnerProfile)) {
     config.runnerProfile = rawObj.runnerProfile as RunnerProfile;
   }
   if (typeof rawObj.buildCommand === "string" && rawObj.buildCommand.length > 0) {

@@ -21,6 +21,25 @@ const CANONICAL_KEYS = new Set([
   "+", "-", "=", "[", "]", "\\", ";", "'", ",", ".", "/", "`",
 ]);
 
+/** Unambiguous key-name aliases accepted from both `key` and the last combo token. */
+const KEY_ALIASES: Record<string, string> = {
+  esc: "escape",
+  backspace: "delete",
+  del: "delete",
+  spacebar: "space",
+  arrowup: "up",
+  arrowdown: "down",
+  arrowleft: "left",
+  arrowright: "right",
+  pageup: "page_up",
+  pagedown: "page_down",
+  forwarddelete: "forward_delete",
+};
+
+function canonicalKeyToken(token: string): string {
+  return KEY_ALIASES[token] ?? token;
+}
+
 const MODIFIER_ALIASES: Record<string, DesktopKeyModifier> = {
   cmd: "cmd",
   command: "cmd",
@@ -44,7 +63,7 @@ export function parseDesktopKeyPress(input: {
   modifiers?: DesktopKeyModifier[];
   repeat?: number;
 }): { ok: true; value: ParsedDesktopKey } | { ok: false; error: string } {
-  let key = input.key?.trim().toLowerCase() ?? "";
+  let key = canonicalKeyToken(input.key?.trim().toLowerCase() ?? "");
   let modifiers: DesktopKeyModifier[] = [];
 
   if (input.combo?.trim()) {
@@ -55,7 +74,7 @@ export function parseDesktopKeyPress(input: {
       last = "+";
       tokens.pop();
     }
-    key = last;
+    key = canonicalKeyToken(last);
     for (const token of tokens) {
       const modifier = MODIFIER_ALIASES[token];
       if (!modifier) {

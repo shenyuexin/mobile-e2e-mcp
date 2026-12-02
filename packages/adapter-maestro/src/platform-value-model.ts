@@ -7,8 +7,8 @@ import { assertNever, REASON_CODES, type Platform, type ReasonCode, type RunnerP
  */
 
 export type UiToolSupportLevel = "full" | "partial";
-/** `none` means no mobile recording backend exists for the platform (macOS Phase 0). */
-export type RecordScreenBackend = "adb" | "simctl" | "axe" | "none";
+/** `screencapture` is the native macOS window recorder; `none` is only a Phase 0 leftover. */
+export type RecordScreenBackend = "adb" | "simctl" | "axe" | "screencapture" | "none";
 
 export type OwnerSignalKey = "owner_package" | "owner_bundle";
 
@@ -70,7 +70,7 @@ export function resolveRecordScreenBackend(platform: Platform, usedFallback = fa
     case "ios":
       return usedFallback ? "axe" : "simctl";
     case "macos":
-      return "none";
+      return "screencapture";
     default:
       return assertNever(platform, "resolveRecordScreenBackend");
   }
@@ -83,7 +83,7 @@ export function describeCapturePlatform(platform: Platform): string {
     case "ios":
       return "iOS simulator";
     case "macos":
-      return "macOS (Phase 0)";
+      return "macOS";
     default:
       return assertNever(platform, "describeCapturePlatform");
   }
@@ -121,7 +121,7 @@ export function resolveRecordStopBackend(platform: Platform | undefined): Record
     case undefined:
       return "axe";
     case "macos":
-      return "none";
+      return "screencapture";
     default:
       return assertNever(platform, "resolveRecordStopBackend");
   }

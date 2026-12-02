@@ -1,6 +1,8 @@
 import type {
   NavigateBackData,
   NavigateBackInput,
+  PerformGestureData,
+  PerformGestureInput,
   ReasonCode,
   ScrollOnlyData,
   ScrollOnlyInput,
@@ -14,6 +16,7 @@ import type {
   TypeTextData,
   TypeTextInput,
   UiBounds,
+  UiPoint,
   QueryUiSelector,
   InspectUiMatch,
   InspectUiNode,
@@ -23,10 +26,21 @@ import {
   buildMacosAxHelperDryRunCommand,
   macosAxAction,
   macosClick,
+  macosDrag,
+  macosPolyline,
   macosPressKey,
   macosScroll,
   macosTypeText,
 } from "./macos-ax-helper-runtime.js";
+import {
+  extractFallbackGestureKind,
+  gestureRequiresViewportBounds,
+  normalizePerformGesture,
+  resolveGestureCoordinates,
+  type NormalizedAtomicGesture,
+  type NormalizedPerformGesture,
+  type NormalizedSequenceStep,
+} from "./ui-gesture-model.js";
 import { resolveRepoPath } from "./harness-config.js";
 import {
   buildMacosDescribeUiDryRunCommand,
@@ -461,5 +475,231 @@ export async function runMacosNavigateBack(
     });
   } catch (error) {
     return failureResult(input.sessionId, startTime, error, data);
+  }
+}
+
+/** Multi-touch primitives stay explicitly unsupported on a single desktop cursor. */
+function containsMacosMultiTouch(gesture: NormalizedPerformGesture): boolean {
+  if (gesture.type === "pinch" || gesture.type === "two_finger_tap") return true;
+  if (gesture.type === "sequence") {
+    return gesture.steps.some(
+      (step) => step.type !== "sleep" && containsMacosMultiTouch(step),
+    );
+  }
+  return false;
+}
+
+function formatMacosPoint(point: UiPoint): string {
+  return `${point.x},${point.y}`;
+}
+
+function dryRunAtomicPreview(step: NormalizedAtomicGesture, appId: string | undefined): string[] {
+  const bundleId = appId ?? "<bundle-id>";
+  switch (step.type) {
+    case "drag":
+      return buildMacosAxHelperDryRunCommand([
+        "drag", "--bundle-id", bundleId,
+        "--start-x", String(step.start.x), "--start-y", String(step.start.y),
+        "--end-x", String(step.end.x), "--end-y", String(step.end.y),
+        "--duration-ms", String(step.durationMs),
+        ...(step.steps !== undefined ? ["--steps", String(step.steps)] : []),
+        ...(step.holdMs !== undefined ? ["--hold-ms", String(step.holdMs)] : []),
+      ]);
+    case "draw":
+      return buildMacosAxHelperDryRunCommand([
+        "polyline", "--bundle-id", bundleId,
+        "--points", step.points.map(formatMacosPoint).join(";"),
+        "--duration-ms", String(step.durationMs),
+      ]);
+    case "double_tap":
+      return buildMacosAxHelperDryRunCommand([
+        "click", "--bundle-id", bundleId,
+        "--x", String(step.point.x), "--y", String(step.point.y), "--count", "2",
+      ]);
+    case "pinch":
+    case "two_finger_tap":
+      return buildMacosAxHelperDryRunCommand([`unsupported-${step.type}`]);
+  }
+}
+
+async function executeMacosAtomicGesture(
+  repoRoot: string,
+  step: NormalizedAtomicGesture,
+  appId: string,
+): Promise<{ command: string[]; exitCode: number | null }> {
+  switch (step.type) {
+    case "drag": {
+      const invocation = await macosDrag(repoRoot, {
+        bundleId: appId,
+        start: step.start,
+        end: step.end,
+        durationMs: step.durationMs,
+        steps: step.steps,
+        holdMs: step.holdMs,
+      });
+      return { command: invocation.command, exitCode: invocation.exitCode };
+    }
+    case "draw": {
+      const invocation = await macosPolyline(repoRoot, {
+        bundleId: appId,
+        points: step.points,
+        durationMs: step.durationMs,
+      });
+      return { command: invocation.command, exitCode: invocation.exitCode };
+    }
+    case "double_tap": {
+      const invocation = await macosClick(repoRoot, {
+        bundleId: appId,
+        x: step.point.x,
+        y: step.point.y,
+        clickCount: 2,
+      });
+      return { command: invocation.command, exitCode: invocation.exitCode };
+    }
+    case "pinch":
+    case "two_finger_tap":
+      throw new MacosActionError(
+        REASON_CODES.unsupportedOperation,
+        `${step.type} is not supported on macOS; use drag/draw/scroll or press_key (cmd+/-).`,
+      );
+  }
+}
+
+/** Native macOS canvas gesture executor: drag, draw (polyline), double_tap, sequence. */
+export async function runMacosPerformGesture(
+  input: PerformGestureInput,
+  startTime: number,
+  preNormalized?: NormalizedPerformGesture | string,
+): Promise<ToolResult<PerformGestureData>> {
+  const runnerProfile = input.runnerProfile ?? NATIVE_MACOS_PROFILE;
+  const fallbackKind = extractFallbackGestureKind(input);
+  const baseData: PerformGestureData = {
+    dryRun: Boolean(input.dryRun),
+    runnerProfile,
+    gestureType: fallbackKind,
+    coordinateMode: input.gesture?.coordinateMode ?? "absolute",
+    coordinateScope: "viewport",
+    commandHistory: [],
+    exitCode: null,
+    supportLevel: "partial",
+    backendId: "native_macos_ax",
+  };
+
+  const normalized = preNormalized !== undefined ? preNormalized : normalizePerformGesture(input.gesture);
+  if (typeof normalized === "string") {
+    return result(input.sessionId, startTime, "failed", REASON_CODES.configurationError, baseData, [normalized]);
+  }
+  if (containsMacosMultiTouch(normalized)) {
+    return result(input.sessionId, startTime, "failed", REASON_CODES.unsupportedOperation, {
+      ...baseData,
+      gestureType: normalized.type,
+    }, [
+      "Multi-touch gestures (pinch / two_finger_tap) are not supported on macOS; use drag, draw, scroll or press_key (cmd++ / cmd+-).",
+    ]);
+  }
+
+  const repoRoot = resolveRepoPath();
+  let appId: string | undefined;
+  let containerBounds: { x: number; y: number; width: number; height: number } | undefined;
+  if (gestureRequiresViewportBounds(normalized)) {
+    if (input.dryRun) {
+      containerBounds = { x: 0, y: 0, width: 1280, height: 800 };
+    } else {
+      try {
+        appId = await requireMacosAppId(input.sessionId, input.appId);
+        const windows = await macosListWindows(repoRoot, appId);
+        const window = windows.data.windows.find((candidate) => candidate.isMain) ?? windows.data.windows[0];
+        if (!window) {
+          throw new MacosActionError(REASON_CODES.deviceUnavailable, "No visible macOS window to resolve gesture coordinates.");
+        }
+        containerBounds = window.frame;
+      } catch (error) {
+        return failureResult(
+          input.sessionId,
+          startTime,
+          error,
+          { ...baseData, gestureType: normalized.type },
+        );
+      }
+    }
+  }
+
+  const effective: NormalizedPerformGesture = containerBounds
+    ? { ...normalized, containerBounds }
+    : normalized;
+  const { resolved, resolvedPoints, coordinateScope } = resolveGestureCoordinates(effective);
+  const durationMsField = "durationMs" in resolved ? resolved.durationMs : undefined;
+  const data: PerformGestureData = {
+    ...baseData,
+    gestureType: resolved.type,
+    coordinateMode: resolved.coordinateMode,
+    coordinateScope,
+    ...(resolved.containerBounds ? { containerBoundsApplied: resolved.containerBounds } : {}),
+    resolvedPoints,
+    ...(durationMsField !== undefined ? { durationMs: durationMsField } : {}),
+    ...(resolved.type === "draw" ? { segmentDurationsMs: resolved.segmentDurationsMs } : {}),
+    ...(resolved.type === "sequence" ? { stepCount: resolved.steps.length } : {}),
+  };
+
+  if (input.dryRun) {
+    const commandHistory: string[][] = [];
+    const steps: NormalizedSequenceStep[] = resolved.type === "sequence"
+      ? resolved.steps
+      : [resolved as NormalizedAtomicGesture];
+    for (const step of steps) {
+      if (step.type === "sleep") {
+        commandHistory.push(buildMacosAxHelperDryRunCommand(["sleep", `${String(step.durationMs)}ms`]));
+      } else {
+        commandHistory.push(dryRunAtomicPreview(step, appId));
+      }
+    }
+    return result(input.sessionId, startTime, "success", REASON_CODES.ok, {
+      ...data,
+      dryRun: true,
+      exitCode: 0,
+      commandHistory,
+    }, ["Dry-run preview for native macOS canvas gesture; no CGEvent was posted."]);
+  }
+
+  try {
+    if (!appId) {
+      appId = await requireMacosAppId(input.sessionId, input.appId);
+    }
+    const commandHistory: string[][] = [];
+    let exitCode: number | null = 0;
+    const atomicSteps: NormalizedAtomicGesture[] = resolved.type === "sequence"
+      ? resolved.steps.filter((step): step is NormalizedAtomicGesture => step.type !== "sleep")
+      : [resolved as NormalizedAtomicGesture];
+    let atomicIndex = 0;
+    const steps: NormalizedSequenceStep[] = resolved.type === "sequence"
+      ? resolved.steps
+      : [resolved as NormalizedAtomicGesture];
+    for (const step of steps) {
+      if (step.type === "sleep") {
+        await new Promise((resolve) => setTimeout(resolve, step.durationMs));
+        continue;
+      }
+      const execution = await executeMacosAtomicGesture(repoRoot, step, appId);
+      commandHistory.push(execution.command);
+      exitCode = execution.exitCode;
+      if (exitCode !== 0) {
+        return result(input.sessionId, startTime, "failed", REASON_CODES.actionScrollFailed, {
+          ...data,
+          dryRun: false,
+          commandHistory,
+          exitCode,
+          failedCommandIndex: atomicIndex,
+        }, [`Native macOS gesture step ${String(atomicIndex + 1)} failed.`]);
+      }
+      atomicIndex += 1;
+    }
+    return result(input.sessionId, startTime, "success", REASON_CODES.ok, {
+      ...data,
+      dryRun: false,
+      commandHistory,
+      exitCode,
+    }, ["Native macOS canvas gesture completed. Inspect the app UI to verify the state change."]);
+  } catch (error) {
+    return failureResult(input.sessionId, startTime, error, { ...data, dryRun: false });
   }
 }

@@ -41,7 +41,7 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
   `xcrun swiftc -O` into a SHA-256-keyed cache under `.cache/macos-ax-helper/` and
   dispatched through `executeRunnerWithTestHooks`. Nine subcommands: `doctor`,
   `list-windows`, `describe-ui`, `ax-action`, `click`, `type-text`, `press-key`,
-  `scroll`, `terminate`. All output is structured JSON with explicit error codes.
+  `scroll`, `terminate`, `drag`, `polyline`. All output is structured JSON with explicit error codes.
 - **Deterministic-first path**: `AXUIElement` semantic actions (`AXPress`,
   `AXShowMenu`, focus, set value) → verified frontmost `CGEvent` pointer/keyboard/
   scroll input → window-scoped `screencapture -x -o -l <CGWindowID>` with bounded
@@ -56,9 +56,25 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
 - **Native evidence**: `get_logs` uses `log show`; `get_crash_signals` scans
   `~/Library/Logs/DiagnosticReports` read-only. No `adb` / `simctl` / `devicectl` /
   `axe` / `wda` / `idb` command is ever constructed for `platform: "macos"`.
-- **Still unsupported in Phase 1**: install, record sessions / record screen,
-  performance, multi-touch gestures, network policy diagnosis, JS Metro debug,
-  and Explorer traversal.
+- **Phase 2 desktop additions**:
+  - **Declarative YAML flows**: `run_flow` / `validate_flow` parse Maestro-style
+    multi-document YAML and orchestrate native tools directly — no bash harness and
+    no Maestro CLI. `launchApp.clearState: true` fails closed with `POLICY_DENIED`;
+    only `clearState: { isolatedDataRoot: <sandbox> }` goes through the Phase 1
+    sandbox guard. Unknown commands return `unsupported_flow_command:<name>`.
+  - **Canvas gestures**: `perform_gesture` supports `drag`, `draw` (polyline),
+    `double_tap` and `sequence`; normalized coordinates resolve against the target
+    window frame (dry-run previews use 1280x800). `pinch` / `two_finger_tap` remain
+    explicitly unsupported on macOS.
+  - **Window recording**: `record_screen` uses `screencapture -v -x -R<x,y,w,h>`
+    with TCC Screen Recording and visible-window preflight (fixed mode adds
+    `-V<seconds>`). Background `start` / `stop` uses the injectable child-process
+    path and honors `discardOnStop`. Output defaults to `.mov`.
+  - **CLI / journey**: `run`, `verify`, `verify-journeys` and `verify-matrix` accept
+    `macos` / `native_macos`. Explorer traversal stays mobile-only (exit code 2),
+    and a macOS target forces matrix concurrency to 1 (single WindowServer cursor).
+- **Still unsupported after Phase 2**: install, record sessions, performance,
+  multi-touch gestures, network policy diagnosis, JS Metro debug, Explorer traversal.
 - **Maturity**: reproducible-demo (native compile + doctor run unconditionally on
   Darwin; GUI-injection closed loop runs only when TCC Accessibility is granted).
 

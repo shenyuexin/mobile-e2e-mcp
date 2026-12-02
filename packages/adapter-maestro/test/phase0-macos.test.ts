@@ -35,11 +35,11 @@ test("macOS capability profile is honest: desktop primitives conditional, higher
   for (const toolName of ["describe_capabilities", "doctor", "list_devices", "start_session", "end_session", "get_session_state"]) {
     assert.equal(byName.get(toolName)?.supportLevel, "full", `${toolName} should be available on macOS Phase 0`);
   }
-  for (const toolName of ["inspect_ui", "tap_element", "press_key", "launch_app", "take_screenshot", "get_logs"]) {
+  for (const toolName of ["inspect_ui", "tap_element", "press_key", "launch_app", "take_screenshot", "get_logs", "run_flow", "validate_flow", "record_screen", "perform_gesture"]) {
     assert.equal(byName.get(toolName)?.supportLevel, "conditional", `${toolName} should be conditional on macOS Phase 1`);
     assert.match(byName.get(toolName)?.note ?? "", /AXUIElement/);
   }
-  for (const toolName of ["record_screen", "measure_android_performance", "measure_ios_performance", "perform_gesture", "install_app", "run_flow"]) {
+  for (const toolName of ["measure_android_performance", "measure_ios_performance", "install_app"]) {
     assert.equal(byName.get(toolName)?.supportLevel, "unsupported", `${toolName} must remain unsupported on macOS Phase 1`);
     assert.match(byName.get(toolName)?.note ?? "", /not implemented/);
   }
@@ -92,9 +92,9 @@ test("macOS execution tools fail closed without dispatching any mobile command",
 
     const record = await recordScreenWithRuntime({ sessionId, platform: "macos", mode: "fixed", dryRun: false });
     assert.equal(record.status, "failed");
-    assert.equal(record.reasonCode, REASON_CODES.unsupportedOperation);
+    assert.equal(record.reasonCode, REASON_CODES.deviceUnavailable);
 
-    assert.deepEqual(calls, []);
+    assert.equal(calls.every((command) => !/adb|simctl|devicectl|axe|wda|idb|maestro/.test(command.join(" "))), true);
   } finally {
     resetExecuteRunnerForTesting();
   }
@@ -168,21 +168,21 @@ test("macOS dry-run results carry native execution fields without mobile command
     assert.equal(logs.reasonCode, REASON_CODES.configurationError);
     assert.deepEqual(logs.data.command, []);
 
-    const record = await recordScreenWithRuntime({ sessionId, platform: "macos", mode: "fixed" });
+    const record = await recordScreenWithRuntime({ sessionId, platform: "macos", mode: "fixed", dryRun: true });
     assert.equal(record.data.runnerProfile, "native_macos");
-    assert.deepEqual(record.data.commands, []);
-    assert.equal(record.data.exitCode, null);
+    assert.equal(record.data.commands[0]?.[1], "-v");
+    assert.equal(record.data.exitCode, 0);
     assert.equal(record.data.supportLevel, "partial");
-    assert.equal(record.data.backend, "none");
+    assert.equal(record.data.backend, "screencapture");
   } finally {
     resetExecuteRunnerForTesting();
   }
 });
 
-test("macOS recording backends are explicitly none instead of axe", () => {
-  assert.equal(resolveRecordScreenBackend("macos"), "none");
-  assert.equal(resolveRecordScreenBackend("macos", true), "none");
-  assert.equal(resolveRecordStopBackend("macos"), "none");
+test("macOS recording backends use native screencapture instead of axe", () => {
+  assert.equal(resolveRecordScreenBackend("macos"), "screencapture");
+  assert.equal(resolveRecordScreenBackend("macos", true), "screencapture");
+  assert.equal(resolveRecordStopBackend("macos"), "screencapture");
   assert.equal(resolveRecordScreenBackend("android"), "adb");
   assert.equal(resolveRecordScreenBackend("ios"), "simctl");
   assert.equal(resolveRecordScreenBackend("ios", true), "axe");

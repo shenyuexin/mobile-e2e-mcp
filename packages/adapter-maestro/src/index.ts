@@ -968,3 +968,7 @@ export {
 } from "./ios-axe-input.js";
 export { findVisibleIosSoftwareKeyboard } from "./ui-runtime-ios.js";
 export { OUTPUT_ROOT, EVIDENCE_ROOT, REPORTS_ROOT, TMP_ROOT, LEGACY_ARTIFACTS_ROOT, LEGACY_REPORTS_ROOT, evidencePaths, reportPaths, tmpPaths } from "./artifact-paths.js";
+export {
+  guardMacosIsolatedDataRoot,
+  resetMacosIsolatedDataRoot,
+} from "./device-runtime-macos.js";

@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import process from "node:process";
 import path, { dirname, resolve } from "node:path";
 import {
+  assertNever,
+  isSupportedRunnerProfile,
+  SUPPORTED_RUNNER_PROFILES,
   TOOL_NAMES,
   type ExplainLastFailureData,
   type ExplainLastFailureInput,
@@ -85,12 +88,33 @@ export interface SingleFlowRunOutcome {
   endResult?: ToolResult<unknown>;
 }
 
-const VALID_RUNNER_PROFILES: readonly RunnerProfile[] = [
-  "phase1",
-  "native_android",
-  "native_ios",
-  "flutter_android",
-];
+const VALID_RUNNER_PROFILES = SUPPORTED_RUNNER_PROFILES;
+
+/** Failure video extension: native macOS window capture is QuickTime `.mov`. */
+export function defaultRecordingExtensionForPlatform(platform: Platform): ".mov" | ".mp4" {
+  switch (platform) {
+    case "macos":
+      return ".mov";
+    case "android":
+    case "ios":
+      return ".mp4";
+    default:
+      return assertNever(platform, "defaultRecordingExtensionForPlatform");
+  }
+}
+
+/** macOS sessions must use the native desktop profile unless one is explicitly supplied. */
+function defaultRunnerProfileForPlatform(platform: Platform): RunnerProfile | undefined {
+  switch (platform) {
+    case "macos":
+      return "native_macos";
+    case "android":
+    case "ios":
+      return undefined;
+    default:
+      return assertNever(platform, "defaultRunnerProfileForPlatform");
+  }
+}
 
 function printRunHelp(): void {
   console.log(`Usage: mobile-e2e-mcp run [flowPathOrDir] [options]
@@ -100,10 +124,10 @@ Reads defaults from .e2e/config.yaml when present.
 
 Options:
   --flow-path <path>            Flow YAML file or directory (or pass as first positional arg)
-  --platform <ios|android>      Target platform
+  --platform <ios|android|macos> Target platform
   --device-id <id>              Target device ID or simulator UDID
   --app-id <id>                 Target app bundle ID / package name
-  --runner-profile <profile>    phase1 | native_android | native_ios | flutter_android
+  --runner-profile <profile>    phase1 | native_android | native_ios | native_macos | flutter_android
   --policy-profile <profile>    Policy profile (e.g. interactive)
   --harness-config-path <path>  Override harness YAML path
   --config <path>               Project config path (default: .e2e/config.yaml)
@@ -205,7 +229,7 @@ export function parseRunArgs(argv: string[]): RunCommandOptions {
         options.error = missing;
         return options;
       }
-      if (!VALID_RUNNER_PROFILES.includes(next as RunnerProfile)) {
+      if (!isSupportedRunnerProfile(next)) {
         options.error = `Invalid --runner-profile "${next}". Expected one of: ${VALID_RUNNER_PROFILES.join(", ")}.`;
         return options;
       }
@@ -485,7 +509,9 @@ export async function executeRun(
 
   const platform: Platform = options.platform ?? projectConfig?.platform ?? "android";
   const flowTarget = options.flowPath ?? projectConfig?.flowPath;
-  const runnerProfile = options.runnerProfile ?? projectConfig?.runnerProfile;
+  const runnerProfile = options.runnerProfile
+    ?? projectConfig?.runnerProfile
+    ?? defaultRunnerProfileForPlatform(platform);
   const policyProfile = options.policyProfile ?? projectConfig?.policyProfile;
   const deviceId = options.deviceId ?? projectConfig?.deviceId;
   const appId = options.appId ?? projectConfig?.appId;
@@ -510,7 +536,7 @@ export async function executeRun(
       const derivedVideo = outputDirAbs && options.recordOnFailure && !options.recordOutput
         ? path.relative(
             cwd,
-            path.join(outputDirAbs, "videos", `${String(idx + 1).padStart(2, "0")}-${slugifyFlowPath(flowFile)}.mp4`),
+            path.join(outputDirAbs, "videos", `${String(idx + 1).padStart(2, "0")}-${slugifyFlowPath(flowFile)}${defaultRecordingExtensionForPlatform(platform)}`),
           ).split(path.sep).join("/")
         : options.recordOutput;
       const outcome = await executeSingleFlow(server, {
@@ -576,7 +602,7 @@ export async function executeRun(
     outputDirAbs && options.recordOnFailure
       ? path.relative(
           cwd,
-          path.join(outputDirAbs, "videos", `${singleFlowPath ? slugifyFlowPath(singleFlowPath) : "run"}.mp4`),
+          path.join(outputDirAbs, "videos", `${singleFlowPath ? slugifyFlowPath(singleFlowPath) : "run"}${defaultRecordingExtensionForPlatform(platform)}`),
         ).split(path.sep).join("/")
       : undefined
   );

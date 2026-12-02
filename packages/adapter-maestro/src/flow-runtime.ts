@@ -22,6 +22,7 @@ import { terminateAppWithRuntime } from "./device-runtime.js";
 import { tapElementWithMaestroTool, typeIntoElementWithMaestroTool, waitForUiWithMaestroTool } from "./ui-tools.js";
 import { buildFailureReason, executeRunner, toRelativePath } from "./runtime-shared.js";
 import { evidencePaths } from "./artifact-paths.js";
+import { runMacosFlowWithRuntime } from "./macos-flow-runtime.js";
 
 function readSummaryLine(stdout?: string): string | undefined {
   if (!stdout) {
@@ -305,6 +306,11 @@ export async function runFlowWithRuntime(input: RunFlowInput): Promise<ToolResul
       nextSuggestions: ["Provide platform explicitly, or call run_flow with an active sessionId so MCP can resolve platform from session context."],
     };
   }
+  // macOS desktop flows are orchestrated natively; never build a bash/Maestro harness command.
+  if (input.platform === "macos") {
+    return runMacosFlowWithRuntime(input);
+  }
+
   const repoRoot = resolveRepoPath();
   const harnessConfigPath = input.harnessConfigPath ?? DEFAULT_HARNESS_CONFIG_PATH;
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;

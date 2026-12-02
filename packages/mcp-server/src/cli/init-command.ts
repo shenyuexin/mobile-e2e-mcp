@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import readline from "node:readline";
-import { getPlatformDescriptor, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { getPlatformDescriptor, isSupportedRunnerProfile, SUPPORTED_RUNNER_PROFILES, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import {
   DEFAULT_PROJECT_CONFIG_PATH,
   serializeProjectConfigYaml,
@@ -29,12 +29,7 @@ export interface InitCommandOptions {
   error?: string;
 }
 
-const VALID_RUNNER_PROFILES: readonly RunnerProfile[] = [
-  "phase1",
-  "native_android",
-  "native_ios",
-  "flutter_android",
-];
+const VALID_RUNNER_PROFILES = SUPPORTED_RUNNER_PROFILES;
 
 function printInitHelp(): void {
   console.log(`Usage: mobile-e2e-mcp init [options]
@@ -44,9 +39,9 @@ Project files are auto-detected (Android / iOS / React Native / Expo / Flutter) 
 
 Options:
   --app-id <id>             Application bundle ID / package name
-  --platform <ios|android>  Default target platform (default: android)
+  --platform <ios|android|macos> Default target platform (default: android)
   --device-id <id>          Default simulator UDID or Android serial
-  --runner-profile <name>   phase1 | native_android | native_ios | flutter_android
+  --runner-profile <name>   phase1 | native_android | native_ios | native_macos | flutter_android
   --policy-profile <name>   Default policy profile (e.g. interactive, read-only)
   --flow-path <path>        Default flow YAML path for "mobile-e2e-mcp run"
   --with-smoke-flow         Scaffold a starter smoke flow and set flowPath
@@ -113,7 +108,7 @@ export function parseInitArgs(argv: string[]): InitCommandOptions {
         options.error = `Missing value for ${arg}.`;
         return options;
       }
-      if (!VALID_RUNNER_PROFILES.includes(next as RunnerProfile)) {
+      if (!isSupportedRunnerProfile(next)) {
         options.error = `Invalid --runner-profile "${next}". Expected one of: ${VALID_RUNNER_PROFILES.join(", ")}.`;
         return options;
       }

@@ -23,6 +23,37 @@ interface FlowValidationStep {
   resourceId?: string;
   /** Steps that don't interact with the UI tree (launch, back, home, etc.) */
   isNonInteractive: boolean;
+  /** Desktop YAML steps with missing required parameters fail validation. */
+  parameterError?: string;
+}
+
+/** Desktop-only YAML commands recognized by the native macOS flow executor. */
+const DESKTOP_FLOW_COMMANDS = new Set([
+  "pressKey", "hotkey", "doubleTapOn", "rightClickOn", "assertOcrVisible",
+  "scroll", "takeScreenshot", "extendedWaitUntil", "swipe", "runFlow",
+]);
+
+function desktopParameterError(command: string, value: unknown): string | undefined {
+  if (command === "pressKey" || command === "hotkey") {
+    if (typeof value === "string" && value.length > 0) return undefined;
+    if (isRecord(value) && (typeof value.key === "string" || typeof value.combo === "string")) return undefined;
+    return `${command} requires a key/combo string or an object with key or combo.`;
+  }
+  if (command === "doubleTapOn" || command === "rightClickOn") {
+    if (typeof value === "string" && value.length > 0) return undefined;
+    if (isRecord(value) && (typeof value.text === "string" || typeof value.id === "string" || typeof value.point === "string")) return undefined;
+    return `${command} requires text/id/point.`;
+  }
+  if (command === "assertOcrVisible") {
+    if (typeof value === "string" && value.length > 0) return undefined;
+    if (isRecord(value) && typeof value.text === "string") return undefined;
+    return "assertOcrVisible requires text.";
+  }
+  if (command === "extendedWaitUntil") {
+    if (isRecord(value) && (value.visible !== undefined || value.notVisible !== undefined)) return undefined;
+    return "extendedWaitUntil requires visible or notVisible.";
+  }
+  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,29 +64,27 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function extractSelector(step: Record<string, unknown>): InspectUiQuery | undefined {
-  // tapOn
-  if (isRecord(step.tapOn)) {
-    const id = asString(step.tapOn.id);
-    const text = asString(step.tapOn.text);
+function selectorFrom(value: unknown): InspectUiQuery | undefined {
+  if (typeof value === "string") {
+    const text = asString(value);
+    return text ? { text } : undefined;
+  }
+  if (isRecord(value)) {
+    const id = asString(value.id);
+    const text = asString(value.text);
     if (id || text) return { resourceId: id, text };
+  }
+  return undefined;
+}
+
+function extractSelector(step: Record<string, unknown>): InspectUiQuery | undefined {
+  // tapOn / assertVisible / assertNotVisible accept either a string or an id/text object.
+  for (const key of ["tapOn", "assertVisible", "assertNotVisible"] as const) {
+    if (step[key] === undefined) continue;
+    const selector = selectorFrom(step[key]);
+    if (selector) return selector;
   }
   // inputText — requires a prior tapOn, no selector in this step itself
-  if (typeof step.inputText === "string") {
-    return undefined;
-  }
-  // assertVisible
-  if (isRecord(step.assertVisible)) {
-    const id = asString(step.assertVisible.id);
-    const text = asString(step.assertVisible.text);
-    if (id || text) return { resourceId: id, text };
-  }
-  // assertNotVisible
-  if (isRecord(step.assertNotVisible)) {
-    const id = asString(step.assertNotVisible.id);
-    const text = asString(step.assertNotVisible.text);
-    if (id || text) return { resourceId: id, text };
-  }
   return undefined;
 }
 
@@ -69,18 +98,31 @@ function parseFlowStepsFromYaml(yamlContent: string): FlowValidationStep[] {
   const steps: FlowValidationStep[] = [];
 
   for (const [index, item] of parsed.entries()) {
+    const stepIndex = index + 1;
+
+    // Bare Maestro commands (`- launchApp`, `- back`, ...) are plain YAML strings.
+    if (typeof item === "string") {
+      const commandName = item.trim();
+      steps.push({
+        stepIndex,
+        stepType: commandName === "launchApp" ? ACTION_TYPES.launchApp : commandName,
+        isNonInteractive: true,
+        ...(DESKTOP_FLOW_COMMANDS.has(commandName)
+          ? { parameterError: desktopParameterError(commandName, undefined) }
+          : {}),
+      });
+      continue;
+    }
     if (!isRecord(item)) {
       continue;
     }
-
-    const stepIndex = index + 1;
 
     if (isRecord(item.launchApp)) {
       steps.push({ stepIndex, stepType: ACTION_TYPES.launchApp, isNonInteractive: true });
       continue;
     }
 
-    if (isRecord(item.tapOn)) {
+    if (typeof item.tapOn === "string" || isRecord(item.tapOn)) {
       const selector = extractSelector(item);
       steps.push({
         stepIndex,
@@ -96,8 +138,20 @@ function parseFlowStepsFromYaml(yamlContent: string): FlowValidationStep[] {
       steps.push({ stepIndex, stepType: ACTION_TYPES.typeIntoElement, isNonInteractive: true });
       continue;
     }
+    if (isRecord(item.inputText)) {
+      const resourceId = asString(item.inputText.id);
+      const hasText = Boolean(asString(item.inputText.text));
+      steps.push({
+        stepIndex,
+        stepType: ACTION_TYPES.typeIntoElement,
+        ...(resourceId ? { resourceId } : {}),
+        isNonInteractive: true,
+        ...(hasText ? {} : { parameterError: "inputText requires a non-empty text value." }),
+      });
+      continue;
+    }
 
-    if (isRecord(item.assertVisible)) {
+    if (typeof item.assertVisible === "string" || isRecord(item.assertVisible)) {
       const selector = extractSelector(item);
       steps.push({
         stepIndex,
@@ -109,7 +163,7 @@ function parseFlowStepsFromYaml(yamlContent: string): FlowValidationStep[] {
       continue;
     }
 
-    if (isRecord(item.assertNotVisible)) {
+    if (typeof item.assertNotVisible === "string" || isRecord(item.assertNotVisible)) {
       const selector = extractSelector(item);
       steps.push({
         stepIndex,
@@ -121,8 +175,17 @@ function parseFlowStepsFromYaml(yamlContent: string): FlowValidationStep[] {
       continue;
     }
 
-    // skip non-UI-interaction steps gracefully
     const commandName = Object.keys(item)[0] ?? "unknown";
+    if (DESKTOP_FLOW_COMMANDS.has(commandName)) {
+      steps.push({
+        stepIndex,
+        stepType: commandName,
+        isNonInteractive: true,
+        parameterError: desktopParameterError(commandName, item[commandName]),
+      });
+      continue;
+    }
+    // skip non-UI-interaction steps gracefully
     steps.push({ stepIndex, stepType: commandName, isNonInteractive: true });
   }
 
@@ -202,6 +265,15 @@ async function validateStepAgainstCurrentUi(
     stepType: step.stepType,
     resourceId: step.resourceId,
   };
+
+  if (step.parameterError) {
+    return {
+      ...base,
+      status: "fail",
+      reason: step.parameterError,
+      suggestion: "Fix the desktop YAML step parameters before running this flow on macOS.",
+    };
+  }
 
   // Non-interactive steps (launch, back, home, type after tap, etc.) — warn only
   if (step.isNonInteractive) {
@@ -360,7 +432,9 @@ export async function validateFlow(input: ValidateFlowInput): Promise<ToolResult
         stepType: step.stepType,
         resourceId: step.resourceId,
       };
-      if (step.isNonInteractive) {
+      if (step.parameterError) {
+        stepValidations.push({ ...base, status: "fail", reason: step.parameterError, suggestion: "Fix the desktop YAML step parameters." });
+      } else if (step.isNonInteractive) {
         stepValidations.push({ ...base, status: "warn", reason: "Non-interactive step; cannot validate without platform context.", suggestion: "Provide platform to enable UI tree validation." });
       } else if (!step.selector) {
         stepValidations.push({ ...base, status: "warn", reason: "No resolvable selector for dry-run validation.", suggestion: "Add resourceId, text, or contentDesc to the step selector." });

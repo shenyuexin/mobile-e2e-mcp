@@ -3,7 +3,9 @@ import type { Platform, RunnerProfile, CapabilitySupportLevel } from "./types/pl
 
 export {
 	SUPPORTED_PLATFORMS,
+	SUPPORTED_RUNNER_PROFILES,
 	isSupportedPlatform,
+	isSupportedRunnerProfile,
 	assertNever,
 	PLATFORM_DESCRIPTORS,
 	getPlatformDescriptor,
@@ -1741,7 +1743,7 @@ export interface ResetAppStateData {
   supportLevel: "full" | "partial";
 }
 export type RecordScreenMode = "fixed" | "start" | "stop";
-export type RecordScreenBackend = "axe" | "simctl" | "adb" | "none";
+export type RecordScreenBackend = "axe" | "simctl" | "adb" | "screencapture" | "none";
 
 export interface RecordScreenInput {
   sessionId: string;
@@ -1749,6 +1751,8 @@ export interface RecordScreenInput {
   runnerProfile?: RunnerProfile;
   harnessConfigPath?: string;
   deviceId?: string;
+  /** Target app bundle id for window-scoped macOS recording. */
+  appId?: string;
   outputPath?: string;
   durationMs?: number;
   bitrateMbps?: number;
@@ -2343,8 +2347,10 @@ export interface PerformGestureInput {
   sessionId: string;
   platform?: Platform;
   runnerProfile?: RunnerProfile;
-  deviceId?: string;
   harnessConfigPath?: string;
+  deviceId?: string;
+  /** Target app bundle id for desktop coordinate normalization. */
+  appId?: string;
   dryRun?: boolean;
   gesture: PerformGestureSpec;
   settleDelayMs?: number;
