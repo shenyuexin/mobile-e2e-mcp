@@ -5,7 +5,7 @@
 
 ## 1. Platform Adapter Backbone
 
-The project uses a **platform-backbone + framework-profile** model. Platform adapters are the execution backbone (Android/iOS; macOS is a Phase 0 contract/registry placeholder only). Framework profiles (Native/RN/Flutter) are instrumentation quality layers on top, not separate execution backends.
+The project uses a **platform-backbone + framework-profile** model. Platform adapters are the execution backbone (Android/iOS mobile, macOS native desktop via `native_macos`). Framework profiles (Native/RN/Flutter) are instrumentation quality layers on top, not separate execution backends.
 
 ```mermaid
 flowchart TD
@@ -20,23 +20,47 @@ flowchart TD
     D --> J["Flutter profile"]
     F -. "supplemental debug lane" .-> K["RN / Metro signals"]
     G -. "bounded OCR/CV fallback" .-> L["Vision adapter"]
-    B -. "Phase 0 contract + registry only" .-> M["macOS placeholder (UNSUPPORTED execution)"]
+    B --> M["macOS native adapter (CONDITIONAL)"]
+    M --> N["macos-ax-helper (Swift AXUIElement + CGEvent)"]
+    M --> O["window screencapture -x -o -l + Vision OCR"]
 ```
 
 ---
 
-## 1.1 macOS — Phase 0 Architecture Placeholder (Unsupported Execution)
+## 1.1 macOS — Native Execution Backbone (Conditional)
 
-`macos` is a first-class value in `SUPPORTED_PLATFORMS` and has a `PlatformDescriptor`
+`macos` is a first-class value in `SUPPORTED_PLATFORMS` with a `PlatformDescriptor`
 (`formFactor: desktop`, `uiTreeFormat: apple_ax_json`, `defaultRunnerProfile: native_macos`,
-`defaultDeviceId: macos-local`). This is **contract and registry readiness only**.
+`defaultDeviceId: macos-local`). Phase 1 turns the Phase 0 registry into a real
+native execution backend, reported as `CONDITIONAL` in the capability matrix.
 
-- **Not implemented in Phase 0**: `AXUIElement` / `CGEvent` native desktop automation, desktop UI tree capture, desktop gestures, recording, and performance capture.
-- **Fail-closed behavior**: execution/capture/recording/performance tools return a structured `ToolResult` with `status: "failed"` and `reasonCode: REASON_CODES.unsupportedOperation` for `platform: "macos"`. No `adb` / `simctl` / `axe` / `wda` command is constructed or executed.
-- **Structured results still available**: `describe_capabilities`, `doctor`, `list_devices`, `start_session`, `end_session`, and `get_session_state` return normal structured results; `list_devices` reports a `macos-local` descriptor entry.
-- **Plugin points**: inert `createMacosDeviceRuntimeHooks()`, `createMacosUiRuntimeHooks()`, and `createMacosRecordingHooks()` satisfy the `Record<Platform, ...>` registries. Phase 1 replaces these stubs with the native backend; no orchestrator `if/else` growth is required.
-
-Do not describe macOS as a supported execution adapter until Phase 1 lands and the maturity gate is met.
+- **Prerequisites**: Darwin host, active GUI session, TCC Accessibility permission for
+  the host terminal/Node process, and Screen Recording permission for window capture/OCR.
+  `doctor` reports `macos_ax_trust` / `macos_screen_capture_trust` as `pass` or `warn`.
+- **Native driver**: `runner/macos-ax-helper/main.swift` is compiled once via
+  `xcrun swiftc -O` into a SHA-256-keyed cache under `.cache/macos-ax-helper/` and
+  dispatched through `executeRunnerWithTestHooks`. Nine subcommands: `doctor`,
+  `list-windows`, `describe-ui`, `ax-action`, `click`, `type-text`, `press-key`,
+  `scroll`, `terminate`. All output is structured JSON with explicit error codes.
+- **Deterministic-first path**: `AXUIElement` semantic actions (`AXPress`,
+  `AXShowMenu`, focus, set value) → verified frontmost `CGEvent` pointer/keyboard/
+  scroll input → window-scoped `screencapture -x -o -l <CGWindowID>` with bounded
+  Apple Vision OCR assertions. Desktop input fails closed with `FOCUS_MISMATCH`
+  when the target bundle id is not frontmost.
+- **Desktop lease red line**: all macOS sessions share one WindowServer cursor;
+  `acquireLease` grants a host-wide exclusive lease even across different deviceIds.
+- **User-data red line**: `reset_app_state` refuses `uninstall_reinstall` /
+  `keychain_reset`, requires an explicit `isolatedDataRoot` in an ephemeral sandbox,
+  and never touches `~/Library/Containers`, `~/Library/Application Support`,
+  `~/Library/Mobile Documents`, `~/Documents`, `~/Desktop`, `$HOME`, or `/`.
+- **Native evidence**: `get_logs` uses `log show`; `get_crash_signals` scans
+  `~/Library/Logs/DiagnosticReports` read-only. No `adb` / `simctl` / `devicectl` /
+  `axe` / `wda` / `idb` command is ever constructed for `platform: "macos"`.
+- **Still unsupported in Phase 1**: install, record sessions / record screen,
+  performance, multi-touch gestures, network policy diagnosis, JS Metro debug,
+  and Explorer traversal.
+- **Maturity**: reproducible-demo (native compile + doctor run unconditionally on
+  Darwin; GUI-injection closed loop runs only when TCC Accessibility is granted).
 
 ---
 

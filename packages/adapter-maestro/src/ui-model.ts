@@ -276,6 +276,13 @@ export function parseInspectUiSummary(xml: string): InspectUiSummary {
   return buildInspectUiSummary(parseAndroidUiHierarchyNodes(xml));
 }
 
+const APPLE_AX_CLICKABLE_ROLES = new Set([
+  "button", "link", "cell", "menuitem", "menubaritem", "popupbutton", "checkbox", "radiobutton", "row",
+]);
+const APPLE_AX_TEXT_LABEL_ROLES = new Set([
+  "button", "link", "cell", "statictext", "menuitem", "menubaritem", "row",
+]);
+
 function toIosInspectNode(node: Record<string, unknown>, depth: number): InspectUiNode {
   const frame = isRecord(node.frame) ? node.frame : undefined;
   const frameX = typeof frame?.x === "number" ? frame.x : 0;
@@ -297,7 +304,8 @@ function toIosInspectNode(node: Record<string, unknown>, depth: number): Inspect
   const valueText = readNonEmptyString(node, "value")
     ?? readNonEmptyString(node, "AXValue")
     ?? undefined;
-  const labelEligibleForText = ["Button", "Link", "Cell", "StaticText"].includes(type ?? "");
+  const normalizedType = (type ?? "").toLowerCase();
+  const labelEligibleForText = APPLE_AX_TEXT_LABEL_ROLES.has(normalizedType);
   const editableType = isIosEditableNode({
     className: type,
     clickable: false,
@@ -315,12 +323,21 @@ function toIosInspectNode(node: Record<string, unknown>, depth: number): Inspect
       ?? readNonEmptyString(node, "bundle")
       ?? undefined,
     contentDesc: label,
-    clickable: ["Button", "Link", "Cell"].includes(type ?? "") || (Array.isArray(node.custom_actions) && node.custom_actions.length > 0),
+    clickable: typeof node.clickable === "boolean"
+      ? node.clickable
+      : APPLE_AX_CLICKABLE_ROLES.has(normalizedType)
+        || (Array.isArray(node.custom_actions) && node.custom_actions.length > 0),
     enabled: node.enabled !== false,
-    scrollable: (type ?? "").toLowerCase().includes("scroll"),
+    scrollable: typeof node.scrollable === "boolean"
+      ? node.scrollable
+      : /scroll|table|outline/.test(normalizedType),
     bounds,
+    ...(typeof node.axPath === "string" ? { axPath: node.axPath } : {}),
   };
 }
+
+/** Desktop-facing alias; `apple_ax_json` shares the Apple AX node shape. */
+export const toAppleAxInspectNode = toIosInspectNode;
 
 function flattenIosInspectNodes(input: unknown, output: InspectUiNode[], depth = 0): void {
   if (!Array.isArray(input)) {

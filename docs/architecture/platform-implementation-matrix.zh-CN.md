@@ -15,7 +15,7 @@
 ## 2. 能力矩阵（当前仓库基线）
 
 > 说明：本矩阵区分“当前已验证基线”和“目标态”。若与 schema/配置存在差异，以“当前基线”优先。
-> macOS 在本表中不占执行列：它当前是 `Unsupported`（Contract & Registry Ready），详见第 3.1 节。
+> macOS 自 Phase 1 起具备 `Conditional` 桌面执行底座（`native_macos` / AXUIElement + CGEvent + window screencapture），前置条件与红线详见第 3 节 macOS 小节。
 
 | 能力域 | Android | iOS | React Native | Flutter | Preconditions | Determinism Tier | Allowed Fallback | Required Scope(示例) | Emitted Telemetry/Artifacts | 关键 Caveat |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -45,13 +45,15 @@
 - iOS 模拟器 AXe 只读/采集命令（`describe-ui` / `displays` / `screenshot` / `ping`）默认复用按 UDID 维护的常驻 `axe serve` 传输池（支持 `M2E_DISABLE_AXE_SERVE=1` 关闭），HID 输入命令保持单次调用以规避 `dtuhidd` 虚拟 HID 服务积累。
 - selector 能力边界需对调用方显式暴露。
 
-### macOS（Phase 0）
+### macOS（Phase 1，Conditional）
 
-- **支持等级：Unsupported（Contract & Registry Ready）**。Phase 0 只建立三端解耦底座：`SUPPORTED_PLATFORMS` 含 `macos`、`PlatformDescriptor` 描述桌面形态、`Record<Platform, ...>` 注册表与三个惰性 macOS hook stub 齐备。
-- **执行面未接入**：原生 `AXUIElement + CGEvent` 后端计划在 Phase 1 接入；桌面 UI 树、手势、录制、性能采集均不可用。
-- **Fail-closed**：所有执行/采集/录制/性能工具在 `platform: "macos"` 下返回结构化 `status: "failed"` + `REASON_CODES.unsupportedOperation`，绝不构造或调用 `adb` / `simctl` / `axe` / `wda`。
-- **可用结构化能力**：`describe_capabilities` / `doctor` / `list_devices` / `start_session` / `end_session` / `get_session_state`；`list_devices` 返回 `macos-local` 条目。
-- **不要**把 macOS 写成 Supported / Partial / 实验性可用；待 Phase 1 原生后端与验证门禁完成后再按成熟度梯度升级本表。
+- **支持等级：Conditional（native_macos / AXUIElement + CGEvent + window screencapture）**。前置条件：Darwin 宿主 + 活跃 GUI 会话 + TCC 辅助功能与屏幕录制授权。`doctor` 以 `macos_ax_trust` / `macos_screen_capture_trust` 呈现 `pass` / `warn`。
+- **一等原语**：`launch_app` / `terminate_app` / `reset_app_state`（仅隔离沙盒）、`inspect_ui` / `query_ui` / `resolve_ui_target` / `wait_for_ui` / `wait_for_ui_stable` / `audit_ui_surface`、`tap` / `tap_element`（左右键、修饰键）/ `type_text` / `type_into_element` / `press_key` / `scroll_only` / `navigate_back`、`take_screenshot` / `capture_element_screenshot`、`get_logs` / `get_crash_signals` / `collect_debug_evidence`。
+- **确定性优先**：AXUIElement 语义动作 → 校验前台 bundleId 后的 CGEvent 键鼠/滚轮 → 窗口级 `screencapture -x -o -l <CGWindowID>` + 有界 Apple Vision OCR。焦点冲突返回结构化失败；无可见窗口时 fail-closed，绝不截全桌面。
+- **租约与安全红线**：macOS 全部会话共享宿主光标，跨 deviceId 仍互斥；`reset_app_state` 拒绝真实用户目录（`/`、`$HOME`、`~/Library/Containers`、`~/Library/Application Support`、`~/Library/Mobile Documents`、`~/Documents`、`~/Desktop`），仅允许 `os.tmpdir()` / `/private/var/folders` / `<repoRoot>/.tmp` / `.e2e-sandbox` 等隔离目录。
+- **零移动命令**：`platform: "macos"` 下绝不构造 `adb` / `simctl` / `devicectl` / `axe` / `wda` / `idb` 命令。
+- **仍未实现（Phase 2）**：`install_app`、录屏/录制会话、性能测量、多点手势、网络策略诊断、JS Metro 调试、Explore 遍历。
+- **成熟度**：reproducible-demo；Darwin 宿主无条件实编 helper 与靶场并运行 doctor，GUI 注入闭环仅在 TCC 辅助功能授权后运行。
 
 ### React Native
 

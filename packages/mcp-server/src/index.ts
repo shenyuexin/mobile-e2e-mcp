@@ -73,6 +73,7 @@ import { navigateBack } from "./tools/navigate-back.js";
 import { performActionWithAutoRemediation } from "./tools/perform-action-with-auto-remediation.js";
 import { performActionWithEvidence } from "./tools/perform-action-with-evidence.js";
 import { performGesture } from "./tools/perform-gesture.js";
+import { pressKey } from "./tools/press-key.js";
 import { persistSessionEvidenceCapture } from "./tools/persist-session-evidence.js";
 import { probeNetworkReadinessTool } from "./tools/probe-network-readiness.js";
 import { queryUi } from "./tools/query-ui.js";
@@ -1068,6 +1069,15 @@ const TOOL_DESCRIPTORS: ReadonlyArray<ToolDescriptor> = [
 		description:
 			"Resolve a UI selector, focus the matched Android or iOS element, and type text.",
 		handler: typeIntoElement,
+		policy: { enforced: true, requiredScopes: ["write"] },
+		session: { required: true, requireResolvedSessionContext: true },
+		audit: { captureResultEvidence: false },
+	}),
+	defineToolDescriptor({
+		name: TOOL_NAMES.pressKey,
+		description:
+			"Press a canonical keyboard key or combo (for example cmd+shift+r, space, escape) on a native macOS desktop target with frontmost-app focus verification. Desktop-only in Phase 1.",
+		handler: pressKey,
 		policy: { enforced: true, requiredScopes: ["write"] },
 		session: { required: true, requireResolvedSessionContext: true },
 		audit: { captureResultEvidence: false },

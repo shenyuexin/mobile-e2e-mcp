@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-e2e-mcp.dev/schemas/tool-data/press_key.schema.json",
+  "title": "PressKeyData",
+  "type": "object",
+  "required": [
+    "dryRun",
+    "runnerProfile",
+    "key",
+    "modifiers",
+    "repeat",
+    "command",
+    "exitCode",
+    "supportLevel"
+  ],
+  "properties": {
+    "dryRun": {
+      "type": "boolean"
+    },
+    "runnerProfile": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "modifiers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "cmd",
+          "shift",
+          "alt",
+          "ctrl"
+        ]
+      }
+    },
+    "repeat": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "command": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "exitCode": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "supportLevel": {
+      "type": "string",
+      "enum": [
+        "full",
+        "partial"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "description": "Structured result payload for the desktop press_key tool."
+}

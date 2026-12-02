@@ -581,6 +581,8 @@ export interface InspectUiNode {
   enabled: boolean;
   scrollable: boolean;
   bounds?: string;
+  /** Deterministic native AX path (desktop Apple AX trees). */
+  axPath?: string;
 }
 export interface UiPoint {
   x: number;
@@ -1689,6 +1691,8 @@ export interface LaunchAppInput {
   launchEnv?: Record<string, string>;
   launchArgs?: string[];
   terminateRunning?: boolean;
+  /** Explicit .app bundle path for native macOS targets outside /Applications. */
+  appBundlePath?: string;
   dryRun?: boolean;
 }
 export interface LaunchAppData {
@@ -1702,7 +1706,7 @@ export interface LaunchAppData {
   exitCode: number | null;
 }
 export interface ListDevicesInput { includeUnavailable?: boolean; }
-export interface ScreenshotInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; outputPath?: string; dryRun?: boolean; }
+export interface ScreenshotInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; appId?: string; outputPath?: string; dryRun?: boolean; }
 export interface ScreenshotData {
   dryRun: boolean;
   runnerProfile: RunnerProfile;
@@ -1721,6 +1725,8 @@ export interface ResetAppStateInput {
   appId?: string;
   artifactPath?: string;
   strategy?: ResetAppStateStrategy;
+  /** Mandatory ephemeral sandbox root for macOS reset_app_state. */
+  isolatedDataRoot?: string;
   dryRun?: boolean;
 }
 export interface ResetAppStateData {
@@ -1773,7 +1779,9 @@ export interface RecordScreenData {
   scale?: number;
   sizeBytes?: number;
 }
-export interface TapInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; x: number; y: number; dryRun?: boolean; }
+export type DesktopMouseButton = "left" | "right" | "middle";
+export type DesktopKeyModifier = "cmd" | "shift" | "alt" | "ctrl";
+export interface TapInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; appId?: string; x: number; y: number; button?: DesktopMouseButton; clickCount?: number; modifiers?: DesktopKeyModifier[]; dryRun?: boolean; }
 export interface TapData {
   dryRun: boolean;
   runnerProfile: RunnerProfile;
@@ -1789,8 +1797,33 @@ export interface TerminateAppData {
   appId: string;
   command: string[];
   exitCode: number | null;
+  /** Native macOS processes terminated by this call (desktop only). */
+  terminatedCount?: number;
 }
-export interface TypeTextInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; text: string; dryRun?: boolean; }
+export interface TypeTextInput { sessionId: string; platform?: Platform; runnerProfile?: RunnerProfile; harnessConfigPath?: string; deviceId?: string; appId?: string; text: string; dryRun?: boolean; }
+export interface PressKeyInput {
+  sessionId: string;
+  platform?: Platform;
+  runnerProfile?: RunnerProfile;
+  harnessConfigPath?: string;
+  deviceId?: string;
+  appId?: string;
+  key?: string;
+  modifiers?: DesktopKeyModifier[];
+  combo?: string;
+  repeat?: number;
+  dryRun?: boolean;
+}
+export interface PressKeyData {
+  dryRun: boolean;
+  runnerProfile: RunnerProfile;
+  key: string;
+  modifiers: DesktopKeyModifier[];
+  repeat: number;
+  command: string[];
+  exitCode: number | null;
+  supportLevel: "full" | "partial";
+}
 export interface TypeTextData {
   dryRun: boolean;
   runnerProfile: RunnerProfile;
@@ -1805,6 +1838,10 @@ export interface TapElementInput extends InspectUiQuery {
   harnessConfigPath?: string;
   deviceId?: string;
   outputPath?: string;
+  appId?: string;
+  button?: DesktopMouseButton;
+  clickCount?: number;
+  modifiers?: DesktopKeyModifier[];
   dryRun?: boolean;
 }
 export interface TapElementData {
@@ -2398,6 +2435,7 @@ export interface ElementScreenshotInput {
   runnerProfile?: RunnerProfile;
   harnessConfigPath?: string;
   deviceId?: string;
+  appId?: string;
   dryRun?: boolean;
 }
 
@@ -2651,12 +2689,15 @@ export type BackExecutionPath =
   | "ios_selector_tap"
   | "ios_auto_nav_bar"
   | "ios_edge_swipe"
+  | "macos_escape"
+  | "macos_cmd_bracket"
   | "unsupported";
 
 /** Input for the navigate_back MCP tool. */
 export interface NavigateBackInput {
   sessionId: string;
   platform?: Platform;
+  appId?: string;
   deviceId?: string;
   runnerProfile?: RunnerProfile;
   harnessConfigPath?: string;

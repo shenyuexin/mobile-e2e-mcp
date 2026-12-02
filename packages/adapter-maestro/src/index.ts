@@ -124,6 +124,8 @@ import {
   type ToolResult,
   type TypeTextData,
   type TypeTextInput,
+  type PressKeyInput,
+  type PressKeyData,
   type ClassifyInterruptionData,
   type ClassifyInterruptionInput,
   type TypeIntoElementData,
@@ -219,7 +221,6 @@ import {
   takeScreenshotWithRuntime,
   terminateAppWithRuntime,
 } from "./device-runtime.js";
-import { MACOS_PHASE0_UNSUPPORTED_NOTE } from "./macos-phase0.js";
 import {
   buildNonExecutedUiTargetResolution,
   buildScrollSwipeCoordinates,
@@ -279,6 +280,7 @@ import {
   resetNavigateBackTestHooksForTesting as resetNavigateBackTestHooksForTestingFromUiActionTools,
   type NavigateBackTestHooks,
 } from "./ui-tools.js";
+import { pressKeyWithMaestroTool } from "./ui-action-key.js";
 import { classifyInterruptionFromSignals } from "./interruption-classifier.js";
 import { detectInterruptionFromSummary } from "./interruption-detector.js";
 import { runDoctorWithMaestro } from "./doctor-runtime.js";
@@ -716,13 +718,14 @@ export async function listAvailableDevices(
   const sessionId = `device-scan-${Date.now()}`;
   const repoRoot = resolveRepoPath();
   const result = await listAvailableDevicesRuntime(repoRoot, input.includeUnavailable ?? false);
+  const darwinHost = process.platform === "darwin";
   const macosLocalDevice: DeviceInfo = {
     id: "macos-local",
-    name: "macOS local host (Phase 0 contract-only)",
+    name: "macOS local desktop host",
     platform: "macos",
-    state: "available",
-    available: true,
-    capabilities: buildCapabilityProfile("macos", null),
+    state: darwinHost ? "available" : "unavailable",
+    available: darwinHost,
+    capabilities: buildCapabilityProfile("macos", "native_macos"),
   };
 
   return {
@@ -737,12 +740,21 @@ export async function listAvailableDevices(
       ios: result.ios,
       macos: [macosLocalDevice],
     },
-    nextSuggestions: [...result.nextSuggestions, MACOS_PHASE0_UNSUPPORTED_NOTE],
+    nextSuggestions: [
+      ...result.nextSuggestions,
+      darwinHost
+        ? "macOS native execution requires an active GUI session plus TCC Accessibility and Screen Recording permissions; run doctor to verify."
+        : "macOS native execution requires a Darwin host; this device is reported as unavailable on the current host.",
+    ],
   };
 }
 
 export async function typeTextWithMaestro(input: TypeTextInput): Promise<ToolResult<TypeTextData>> {
   return typeTextWithMaestroTool(input);
+}
+
+export async function pressKeyWithMaestro(input: PressKeyInput): Promise<ToolResult<PressKeyData>> {
+  return pressKeyWithMaestroTool(input);
 }
 
 export async function resolveUiTargetWithMaestro(input: ResolveUiTargetInput): Promise<ToolResult<ResolveUiTargetData>> {

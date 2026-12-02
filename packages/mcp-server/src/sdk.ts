@@ -128,6 +128,8 @@ import {
   type ScrollOnlyInput,
   type Session,
   type StartSessionInput,
+  type PressKeyData,
+  type PressKeyInput,
   type TapData,
   type TapElementData,
   type TapElementInput,
@@ -328,6 +330,7 @@ export interface MobileE2EClient {
   waitForUi(input: WaitForUiInput): Promise<ToolResult<WaitForUiData>>;
   waitForVisible(input: Omit<WaitForUiInput, "waitUntil">): Promise<ToolResult<WaitForUiData>>;
   waitForGone(input: Omit<WaitForUiInput, "waitUntil">): Promise<ToolResult<WaitForUiData>>;
+  pressKey(input: PressKeyInput): Promise<ToolResult<PressKeyData>>;
   tap(input: TapInput): Promise<ToolResult<TapData>>;
   tapElement(input: TapElementInput): Promise<ToolResult<TapElementData>>;
   typeText(input: TypeTextInput): Promise<ToolResult<TypeTextData>>;
@@ -367,6 +370,7 @@ export function createMobileE2EClient(options: MobileE2EClientOptions = {}): Mob
     waitForUi: (input) => invokeScoped(TOOL_NAMES.waitForUi, input),
     waitForVisible: (input) => invokeScoped(TOOL_NAMES.waitForUi, { ...input, waitUntil: "visible" }),
     waitForGone: (input) => invokeScoped(TOOL_NAMES.waitForUi, { ...input, waitUntil: "gone" }),
+    pressKey: (input) => invokeScoped(TOOL_NAMES.pressKey, input),
     tap: (input) => invokeScoped(TOOL_NAMES.tap, input),
     tapElement: (input) => invokeScoped(TOOL_NAMES.tapElement, input),
     typeText: (input) => invokeScoped(TOOL_NAMES.typeText, input),

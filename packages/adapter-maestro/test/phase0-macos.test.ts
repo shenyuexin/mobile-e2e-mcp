@@ -26,7 +26,7 @@ import { buildPlatformUiDumpOutputPath } from "../src/ui-tool-shared.ts";
 
 const sessionId = "phase0-macos-adapter";
 
-test("macOS capability profile is honest: session tools supported, execution tools unsupported", () => {
+test("macOS capability profile is honest: desktop primitives conditional, higher-order tools unsupported", () => {
   const profile = buildCapabilityProfile("macos");
   assert.equal(profile.platform, "macos");
   assert.equal(profile.runnerProfile, null);
@@ -35,9 +35,13 @@ test("macOS capability profile is honest: session tools supported, execution too
   for (const toolName of ["describe_capabilities", "doctor", "list_devices", "start_session", "end_session", "get_session_state"]) {
     assert.equal(byName.get(toolName)?.supportLevel, "full", `${toolName} should be available on macOS Phase 0`);
   }
-  for (const toolName of ["inspect_ui", "tap_element", "record_screen", "measure_android_performance", "measure_ios_performance", "perform_gesture"]) {
-    assert.equal(byName.get(toolName)?.supportLevel, "unsupported", `${toolName} must be unsupported on macOS Phase 0`);
-    assert.match(byName.get(toolName)?.note ?? "", /Phase 1/);
+  for (const toolName of ["inspect_ui", "tap_element", "press_key", "launch_app", "take_screenshot", "get_logs"]) {
+    assert.equal(byName.get(toolName)?.supportLevel, "conditional", `${toolName} should be conditional on macOS Phase 1`);
+    assert.match(byName.get(toolName)?.note ?? "", /AXUIElement/);
+  }
+  for (const toolName of ["record_screen", "measure_android_performance", "measure_ios_performance", "perform_gesture", "install_app", "run_flow"]) {
+    assert.equal(byName.get(toolName)?.supportLevel, "unsupported", `${toolName} must remain unsupported on macOS Phase 1`);
+    assert.match(byName.get(toolName)?.note ?? "", /not implemented/);
   }
 
   for (const platform of SUPPORTED_PLATFORMS) {
@@ -79,12 +83,12 @@ test("macOS execution tools fail closed without dispatching any mobile command",
   try {
     const inspect = await inspectUiWithMaestroTool({ sessionId, platform: "macos", dryRun: false });
     assert.equal(inspect.status, "failed");
-    assert.equal(inspect.reasonCode, REASON_CODES.unsupportedOperation);
-    assert.match(inspect.nextSuggestions.join(" "), /Phase 1/);
+    assert.equal(inspect.reasonCode, REASON_CODES.configurationError);
+    assert.match(inspect.nextSuggestions.join(" "), /appId/);
 
     const tap = await tapElementWithMaestroTool({ sessionId, platform: "macos", text: "OK", dryRun: false });
     assert.equal(tap.status, "failed");
-    assert.equal(tap.reasonCode, REASON_CODES.unsupportedOperation);
+    assert.equal(tap.reasonCode, REASON_CODES.configurationError);
 
     const record = await recordScreenWithRuntime({ sessionId, platform: "macos", mode: "fixed", dryRun: false });
     assert.equal(record.status, "failed");
@@ -123,20 +127,25 @@ test("macOS network policy tools fail closed with structured unsupportedOperatio
   assert.match(diagnosis.nextSuggestions.join(" "), /Phase 1/);
 });
 
-test("macOS fail-closed results carry real minimal execution fields", async () => {
+test("macOS dry-run results carry native execution fields without mobile commands", async () => {
   const calls: string[][] = [];
   setExecuteRunnerForTesting(async (command) => {
     calls.push(command);
-    return { exitCode: 1, stdout: "", stderr: "macOS must not execute mobile commands" };
+    return { exitCode: 1, stdout: "", stderr: "no mobile command may be issued" };
   });
   try {
-    const inspect = await inspectUiWithMaestroTool({ sessionId, platform: "macos", dryRun: true });
+    const inspect = await inspectUiWithMaestroTool({
+      sessionId,
+      platform: "macos",
+      appId: "com.example.app",
+      dryRun: true,
+    });
+    assert.equal(inspect.status, "success");
     assert.equal(inspect.data.dryRun, true);
     assert.equal(inspect.data.runnerProfile, "native_macos");
-    assert.deepEqual(inspect.data.command, []);
-    assert.equal(inspect.data.exitCode, null);
-    assert.equal(inspect.data.supportLevel, "partial");
-    assert.match(inspect.data.outputPath, /macos-native_macos\.json$/);
+    assert.deepEqual(inspect.data.command, ["macos-ax-helper", "describe-ui", "--bundle-id", "com.example.app"]);
+    assert.equal(inspect.data.exitCode, 0);
+    assert.match(inspect.data.outputPath ?? "", /macos-native_macos\.json$/);
 
     const launch = await launchAppWithRuntime({
       sessionId,
@@ -146,18 +155,18 @@ test("macOS fail-closed results carry real minimal execution fields", async () =
     assert.equal(launch.data.dryRun, false);
     assert.equal(launch.data.runnerProfile, "native_macos");
     assert.equal(launch.data.appId, "com.example.app");
-    assert.deepEqual(launch.data.launchCommand, []);
-    assert.equal(launch.data.exitCode, null);
+    assert.deepEqual(launch.data.launchCommand.slice(0, 4), ["/usr/bin/open", "-n", "-b", "com.example.app"]);
+    assert.equal(launch.data.exitCode, 1);
+    assert.equal(calls.every((command) => !/adb|simctl|devicectl|axe|wda|idb/.test(command.join(" "))), true);
 
     const logs = await getLogsWithRuntime({
       sessionId,
       platform: "macos",
       outputPath: "output/macos-logs.txt",
     });
-    assert.equal(logs.data.outputPath, "output/macos-logs.txt");
-    assert.equal(logs.data.runnerProfile, "native_macos");
+    assert.equal(logs.status, "failed");
+    assert.equal(logs.reasonCode, REASON_CODES.configurationError);
     assert.deepEqual(logs.data.command, []);
-    assert.equal(logs.data.lineCount, 0);
 
     const record = await recordScreenWithRuntime({ sessionId, platform: "macos", mode: "fixed" });
     assert.equal(record.data.runnerProfile, "native_macos");
@@ -165,8 +174,6 @@ test("macOS fail-closed results carry real minimal execution fields", async () =
     assert.equal(record.data.exitCode, null);
     assert.equal(record.data.supportLevel, "partial");
     assert.equal(record.data.backend, "none");
-
-    assert.deepEqual(calls, []);
   } finally {
     resetExecuteRunnerForTesting();
   }

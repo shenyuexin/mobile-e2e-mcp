@@ -50,7 +50,7 @@ test("start_session and describe_capabilities complete a macOS Phase 0 loop", as
     const inspect = capabilities.data.capabilities.toolCapabilities.find(
       (tool: { toolName: string }) => tool.toolName === "inspect_ui",
     );
-    assert.equal(inspect?.supportLevel, "unsupported");
+    assert.equal(inspect?.supportLevel, "conditional");
     const doctor = capabilities.data.capabilities.toolCapabilities.find(
       (tool: { toolName: string }) => tool.toolName === "doctor",
     );

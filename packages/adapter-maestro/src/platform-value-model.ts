@@ -1,4 +1,4 @@
-import { assertNever, REASON_CODES, type Platform, type ReasonCode } from "@mobile-e2e-mcp/contracts";
+import { assertNever, REASON_CODES, type Platform, type ReasonCode, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 
 /**
  * Pure platform-derived values. Every decision is an exhaustive switch, so adding
@@ -22,6 +22,19 @@ export function resolveOwnerSignalKey(platform: Platform): OwnerSignalKey {
       return "owner_bundle";
     default:
       return assertNever(platform, "resolveOwnerSignalKey");
+  }
+}
+
+/** Pure exhaustive runner-profile default for UI tools (no config import). */
+export function resolveDefaultUiRunnerProfile(platform: Platform): RunnerProfile {
+  switch (platform) {
+    case "macos":
+      return "native_macos";
+    case "android":
+    case "ios":
+      return "phase1";
+    default:
+      return assertNever(platform, "resolveDefaultUiRunnerProfile");
   }
 }
 

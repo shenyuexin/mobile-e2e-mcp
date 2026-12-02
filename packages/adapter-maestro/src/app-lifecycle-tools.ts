@@ -13,9 +13,13 @@ import type {
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
   buildMacosUnsupportedCommandEnvelope,
-  buildMacosUnsupportedCommandsEnvelope,
   buildMacosUnsupportedResult,
 } from "./macos-phase0.js";
+import {
+  guardMacosIsolatedDataRoot,
+  launchMacosApp,
+  resetMacosIsolatedDataRoot,
+} from "./device-runtime-macos.js";
 import { existsSync } from "node:fs";
 import {
   buildDefaultDeviceId,
@@ -64,12 +68,6 @@ function validateLaunchEnv(launchEnv: unknown): string | undefined {
 
 export async function launchAppWithRuntime(input: LaunchAppInput): Promise<ToolResult<LaunchAppData>> {
   const startTime = Date.now();
-  if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "launchCommand"),
-      appId: input.appId ?? "",
-    } satisfies LaunchAppData);
-  }
   if (!input.platform) {
     return {
       status: "failed",
@@ -107,6 +105,66 @@ export async function launchAppWithRuntime(input: LaunchAppInput): Promise<ToolR
   }
   const repoRoot = resolveRepoPath();
   const platform = input.platform;
+
+  if (platform === "macos") {
+    const macosAppId = input.appId;
+    if (!macosAppId) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: Boolean(input.dryRun),
+          runnerProfile: "native_macos",
+          appId: "",
+          launchCommand: [],
+          exitCode: null,
+        },
+        nextSuggestions: ["Pass appId (bundle id, e.g. com.mobilee2e.macos.fixture) for native macOS launch."],
+      };
+    }
+    const outcome = await launchMacosApp(
+      repoRoot,
+      {
+        appId: macosAppId,
+        appBundlePath: input.appBundlePath,
+        launchEnv: input.launchEnv,
+        launchUrl: input.launchUrl,
+        launchArgs: input.launchArgs,
+        terminateRunning: input.terminateRunning,
+      },
+      Boolean(input.dryRun),
+    );
+    const launchEnvKeys = input.launchEnv ? Object.keys(input.launchEnv).sort() : [];
+    return {
+      status: outcome.exitCode !== 0 ? "failed" : outcome.windowReady ? "success" : "partial",
+      reasonCode: outcome.exitCode !== 0
+        ? REASON_CODES.deviceUnavailable
+        : outcome.windowReady ? REASON_CODES.ok : REASON_CODES.configurationError,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        dryRun: Boolean(input.dryRun),
+        runnerProfile: "native_macos",
+        appId: macosAppId,
+        launchEnvKeys: launchEnvKeys.length > 0 ? launchEnvKeys : undefined,
+        launchArgs: input.launchArgs,
+        launchCommand: outcome.command,
+        exitCode: outcome.exitCode,
+      },
+      nextSuggestions: outcome.exitCode !== 0
+        ? [outcome.stderr.trim() || "macOS launch failed; verify the bundle id or .app path."]
+        : outcome.windowReady
+          ? []
+          : ["The app was launched but no window was observed within 3s; retry inspect_ui after the app settles."],
+    };
+  }
+
   const shouldInferNativeProfile =
     !input.runnerProfile &&
     !input.launchUrl &&
@@ -317,12 +375,48 @@ export async function installAppWithRuntime(input: InstallAppInput): Promise<Too
 export async function resetAppStateWithRuntime(input: ResetAppStateInput): Promise<ToolResult<ResetAppStateData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
-      strategy: input.strategy ?? "clear_data",
+    const strategy = input.strategy ?? "clear_data";
+    const guard = guardMacosIsolatedDataRoot(resolveRepoPath(), strategy, input.isolatedDataRoot);
+    const baseData: ResetAppStateData = {
+      dryRun: Boolean(input.dryRun),
+      runnerProfile: "native_macos",
+      strategy,
+      appId: input.appId,
       commandLabels: [],
+      commands: [],
+      exitCode: null,
       supportLevel: "partial",
-    } satisfies ResetAppStateData);
+    };
+    if (!guard.allowed) {
+      return {
+        status: "failed",
+        reasonCode: guard.reasonCode === "policyDenied" ? REASON_CODES.policyDenied : REASON_CODES.unsupportedOperation,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: baseData,
+        nextSuggestions: guard.suggestions,
+      };
+    }
+    const outcome = await resetMacosIsolatedDataRoot(guard.resolvedRoot, Boolean(input.dryRun));
+    return {
+      status: "success",
+      reasonCode: REASON_CODES.ok,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        ...baseData,
+        commandLabels: outcome.commandLabels,
+        commands: outcome.commands,
+        exitCode: outcome.exitCode,
+      },
+      nextSuggestions: [
+        `Only ${guard.resolvedRoot} was cleared; real user data paths were never touched.`,
+      ],
+    };
   }
   if (!input.platform) {
     return {

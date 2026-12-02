@@ -28,6 +28,7 @@ import {
 	resolveRepoPath,
 } from "./harness-config.js";
 import { EVIDENCE_ROOT, LEGACY_ARTIFACTS_ROOT } from "./artifact-paths.js";
+import { macosDoctor } from "./macos-ax-helper-runtime.js";
 import { WdaRealDeviceBackend } from "./ios-backend-wda.js";
 import { collectIosKeyboardDoctorChecks } from "./ios-simulator-env.js";
 import {
@@ -819,6 +820,46 @@ async function collectInstallStateChecks(
 	return checks;
 }
 
+/** TCC preflight for the native macOS execution backbone; warns instead of blocking mobile checks. */
+export async function collectMacosTccChecks(
+	repoRoot: string,
+	options: { force?: boolean } = {},
+): Promise<DoctorCheck[]> {
+	if (process.platform !== "darwin" && !options.force) {
+		return [];
+	}
+	const deniedDetail = (permission: string, instructions: string): DoctorCheck => ({
+		name: permission,
+		status: "warn",
+		detail: instructions,
+	});
+	try {
+		const doctor = await macosDoctor(repoRoot);
+		return [
+			{
+				name: "macos_ax_trust",
+				status: doctor.data.axTrusted ? "pass" : "warn",
+				detail: doctor.data.axTrusted
+					? "Accessibility permission is granted to the host terminal/Node process."
+					: "Grant Accessibility to the host terminal/Node process in System Settings > Privacy & Security > Accessibility to enable native macOS UI actions.",
+			},
+			{
+				name: "macos_screen_capture_trust",
+				status: doctor.data.screenCaptureTrusted ? "pass" : "warn",
+				detail: doctor.data.screenCaptureTrusted
+					? "Screen Recording permission is granted."
+					: "Enable Screen Recording in System Settings > Privacy & Security > Screen Recording for window-scoped capture and OCR.",
+			},
+		];
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		return [
+			deniedDetail("macos_ax_trust", `macOS TCC preflight unavailable: ${message}`),
+			deniedDetail("macos_screen_capture_trust", `macOS TCC preflight unavailable: ${message}`),
+		];
+	}
+}
+
 export function isDoctorCriticalFailure(check: DoctorCheck): boolean {
 	return [
 		"node",
@@ -1048,6 +1089,7 @@ export async function runDoctorWithMaestro(
 	checks.push(
 		...(await collectIosKeyboardDoctorChecks(repoRoot, devices.ios)),
 	);
+	checks.push(...(await collectMacosTccChecks(repoRoot)));
 
 	const { status, reasonCode } = classifyDoctorOutcome(checks);
 

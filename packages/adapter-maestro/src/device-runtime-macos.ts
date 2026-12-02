@@ -1,16 +1,396 @@
+import os from "node:os";
+import path from "node:path";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { DeviceRuntimePlatformHooks } from "./device-runtime-platform.js";
-import { MACOS_PHASE0_UNSUPPORTED_NOTE } from "./macos-phase0.js";
+import { executeRunnerWithTestHooks } from "./runtime-shared.js";
+import {
+  buildMacosAxHelperDryRunCommand,
+  macosListWindows,
+  macosTerminate,
+} from "./macos-ax-helper-runtime.js";
+
+/** No mobile command (adb / simctl / devicectl / axe / wda / idb) is ever built here. */
+const MACOS_LAUNCH_BINARY = "/usr/bin/open";
+const MACOS_SCREENCAPTURE_BINARY = "/usr/sbin/screencapture";
+const MACOS_LOG_BINARY = "/usr/bin/log";
+const MACOS_CRASH_REPORTS_DIR = path.join(os.homedir(), "Library", "Logs", "DiagnosticReports");
+
+export class MacosWindowUnavailableError extends Error {
+  constructor(readonly errorCode: string, message: string) {
+    super(message);
+    this.name = "MacosWindowUnavailableError";
+  }
+}
+
+export interface MacosLaunchParams {
+  appId: string;
+  appBundlePath?: string;
+  launchEnv?: Record<string, string>;
+  launchUrl?: string;
+  launchArgs?: string[];
+  terminateRunning?: boolean;
+}
+
+export interface MacosLaunchOutcome {
+  command: string[];
+  exitCode: number | null;
+  stderr: string;
+  windowReady: boolean;
+  terminateCommand?: string[];
+}
+
+export function buildMacosLaunchCommand(params: MacosLaunchParams): string[] {
+  const command = [MACOS_LAUNCH_BINARY, "-n"];
+  if (params.appBundlePath) {
+    command.push("-a", params.appBundlePath);
+  } else {
+    command.push("-b", params.appId);
+  }
+  for (const [key, value] of Object.entries(params.launchEnv ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    command.push("--env", `${key}=${value}`);
+  }
+  if (params.launchUrl) {
+    command.push(params.launchUrl);
+  }
+  if (params.launchArgs && params.launchArgs.length > 0) {
+    command.push("--args", ...params.launchArgs);
+  }
+  return command;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function launchMacosApp(
+  repoRoot: string,
+  params: MacosLaunchParams,
+  dryRun = false,
+): Promise<MacosLaunchOutcome> {
+  const command = buildMacosLaunchCommand(params);
+  if (dryRun) {
+    return { command, exitCode: 0, stderr: "", windowReady: false };
+  }
+
+  let terminateCommand: string[] | undefined;
+  if (params.terminateRunning) {
+    try {
+      const termination = await macosTerminate(repoRoot, params.appId);
+      terminateCommand = termination.command;
+    } catch {
+      // Termination of a previous instance is best effort; the launch still proceeds.
+    }
+  }
+
+  const execution = await executeRunnerWithTestHooks(
+    command,
+    repoRoot,
+    { ...process.env, ...(params.launchEnv ?? {}) },
+  );
+  if (execution.exitCode !== 0) {
+    return { command, exitCode: execution.exitCode, stderr: execution.stderr, windowReady: false, terminateCommand };
+  }
+
+  let windowReady = false;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    try {
+      const list = await macosListWindows(repoRoot, params.appId);
+      if (list.data.running && list.data.windows.length > 0) {
+        windowReady = true;
+        break;
+      }
+    } catch {
+      // WindowServer enumeration can briefly lag behind a cold launch.
+    }
+    await sleep(100);
+  }
+  return { command, exitCode: execution.exitCode, stderr: execution.stderr, windowReady, terminateCommand };
+}
+
+export function buildMacosTerminateDryRunCommand(appId: string): string[] {
+  return buildMacosAxHelperDryRunCommand(["terminate", "--bundle-id", appId]);
+}
+
+export type MacosResetTargetGuard =
+  | { allowed: true; resolvedRoot: string }
+  | { allowed: false; reasonCode: "policyDenied" | "unsupportedOperation"; message: string; suggestions: string[] };
+
+function isWithin(child: string, parent: string): boolean {
+  const normalizedChild = path.resolve(child);
+  const normalizedParent = path.resolve(parent);
+  return normalizedChild === normalizedParent || normalizedChild.startsWith(`${normalizedParent}${path.sep}`);
+}
+
+function isStrictDescendant(child: string, parent: string): boolean {
+  const normalizedParent = path.resolve(parent);
+  return path.resolve(child) !== normalizedParent && isWithin(child, parent);
+}
+
+/** A named sandbox directory may live anywhere (including under $HOME/Developer). */
+function isInsideNamedSandbox(resolvedRoot: string): boolean {
+  let current = resolvedRoot;
+  const stop = path.parse(resolvedRoot).root;
+  while (current !== stop && current !== path.dirname(current)) {
+    const leaf = path.basename(current);
+    if (leaf === ".e2e-sandbox" || leaf === ".e2e-isolated") {
+      return true;
+    }
+    current = path.dirname(current);
+  }
+  return false;
+}
+
+/** User-data red line (vendor-neutral): only ephemeral sandbox roots may be cleared. */
+export function guardMacosIsolatedDataRoot(
+  repoRoot: string,
+  strategy: string,
+  isolatedDataRoot: string | undefined,
+): MacosResetTargetGuard {
+  if (strategy === "uninstall_reinstall" || strategy === "keychain_reset") {
+    return {
+      allowed: false,
+      reasonCode: "unsupportedOperation",
+      message: `reset_app_state strategy '${strategy}' is not implemented for macOS.`,
+      suggestions: ["Use strategy 'clear_data' with an explicit isolatedDataRoot sandbox."],
+    };
+  }
+  if (!isolatedDataRoot || isolatedDataRoot.trim().length === 0) {
+    return {
+      allowed: false,
+      reasonCode: "policyDenied",
+      message: "macOS reset_app_state requires an explicit isolatedDataRoot; refusing to touch real user data.",
+      suggestions: [
+        "Pass isolatedDataRoot under os.tmpdir(), /tmp, /private/tmp, /private/var/folders, <repoRoot>/.tmp, or a directory named .e2e-sandbox / .e2e-isolated.",
+      ],
+    };
+  }
+
+  const resolvedRoot = path.resolve(isolatedDataRoot);
+  const home = os.homedir();
+  const topLevelRoots = [
+    path.parse(resolvedRoot).root,
+    path.join(path.parse(resolvedRoot).root, "Users"),
+    home,
+    "/Applications",
+    "/System",
+    "/Library",
+    "/tmp",
+    "/private/tmp",
+    "/private/var/folders",
+    path.resolve(os.tmpdir()),
+  ];
+  if (topLevelRoots.some((root) => resolvedRoot === path.resolve(root))) {
+    return {
+      allowed: false,
+      reasonCode: "policyDenied",
+      message: `Refusing to clear top-level root ${resolvedRoot}; only a dedicated sandbox subdirectory may be cleared.`,
+      suggestions: ["Use a strict subdirectory of os.tmpdir(), <repoRoot>/.tmp, or a .e2e-sandbox/.e2e-isolated directory."],
+    };
+  }
+
+  const protectedUserRoots = [
+    path.join(home, "Library"),
+    path.join(home, "Documents"),
+    path.join(home, "Desktop"),
+    path.join(home, "Downloads"),
+    path.join(home, "Pictures"),
+    path.join(home, "Movies"),
+    path.join(home, "Music"),
+  ];
+  const forbidden = protectedUserRoots.find((root) => isWithin(resolvedRoot, root));
+  if (forbidden) {
+    return {
+      allowed: false,
+      reasonCode: "policyDenied",
+      message: `Refusing to clear ${resolvedRoot}: it is inside protected user data root ${forbidden}.`,
+      suggestions: ["Real user data (application databases and containers) must never be cleared; use a named .e2e-sandbox outside protected directories."],
+    };
+  }
+
+  const ephemeralRoots = [
+    os.tmpdir(),
+    "/tmp",
+    "/private/tmp",
+    "/private/var/folders",
+  ];
+  const inEphemeralSubdir = ephemeralRoots.some((root) => isStrictDescendant(resolvedRoot, root));
+  const inRepoRuntimeTmp = isWithin(resolvedRoot, path.resolve(repoRoot, ".tmp"));
+  if (!inEphemeralSubdir && !inRepoRuntimeTmp && !isInsideNamedSandbox(resolvedRoot)) {
+    return {
+      allowed: false,
+      reasonCode: "policyDenied",
+      message: `Refusing to clear ${resolvedRoot}: not located in an approved ephemeral sandbox root.`,
+      suggestions: ["Use a strict subdirectory of os.tmpdir(), <repoRoot>/.tmp, or a .e2e-sandbox/.e2e-isolated directory."],
+    };
+  }
+  return { allowed: true, resolvedRoot };
+}
+
+export interface MacosResetOutcome {
+  commandLabels: string[];
+  commands: string[][];
+  exitCode: number | null;
+  isolatedDataRoot: string;
+}
+
+export async function resetMacosIsolatedDataRoot(
+  resolvedRoot: string,
+  dryRun: boolean,
+): Promise<MacosResetOutcome> {
+  const outcome: MacosResetOutcome = {
+    commandLabels: ["clear-isolated-data-root", "recreate-isolated-data-root"],
+    commands: [],
+    exitCode: dryRun ? 0 : null,
+    isolatedDataRoot: resolvedRoot,
+  };
+  if (dryRun) {
+    return outcome;
+  }
+  await rm(resolvedRoot, { recursive: true, force: true });
+  await mkdir(resolvedRoot, { recursive: true });
+  outcome.exitCode = 0;
+  return outcome;
+}
+
+// --- Window-scoped capture (WP3) ---
+
+export interface MacosWindowScreenshotOutcome {
+  command: string[];
+  exitCode: number | null;
+  stderr: string;
+  windowId: number;
+}
 
 /**
- * Phase 0 macOS device-runtime stub.
- *
- * These hooks exist only to complete the `Record<Platform, ...>` registry. They
- * never construct or execute adb / simctl / axe / wda commands: every command
- * builder returns an empty command array, so even an accidental caller cannot
- * dispatch a mobile command against a desktop target. Tool-level entrypoints
- * short-circuit macOS earlier with REASON_CODES.unsupportedOperation.
+ * Resolves the target application's own on-screen window before capture. When no
+ * window exists the caller must fail closed instead of capturing the whole desktop.
  */
+export async function captureMacosWindowScreenshot(
+  repoRoot: string,
+  options: { appId: string; windowId?: number; absoluteOutputPath: string },
+): Promise<MacosWindowScreenshotOutcome> {
+  const list = await macosListWindows(repoRoot, options.appId);
+  if (!list.data.running) {
+    throw new MacosWindowUnavailableError("APPLICATION_NOT_RUNNING", `Application ${options.appId} is not running.`);
+  }
+  const windows = list.data.windows;
+  const selected = options.windowId !== undefined
+    ? windows.find((window) => window.windowId === options.windowId)
+    : windows.find((window) => window.isMain) ?? windows[0];
+  if (!selected) {
+    throw new MacosWindowUnavailableError("NO_VISIBLE_WINDOW", `Application ${options.appId} has no visible window to capture.`);
+  }
+  await mkdir(path.dirname(options.absoluteOutputPath), { recursive: true });
+  const command = [
+    MACOS_SCREENCAPTURE_BINARY,
+    "-x",
+    "-o",
+    "-l",
+    String(selected.windowId),
+    options.absoluteOutputPath,
+  ];
+  const execution = await executeRunnerWithTestHooks(command, repoRoot, process.env);
+  return {
+    command,
+    exitCode: execution.exitCode,
+    stderr: execution.stderr,
+    windowId: selected.windowId,
+  };
+}
 
+export function buildMacosScreenshotDryRunCommand(): string[] {
+  return [MACOS_SCREENCAPTURE_BINARY, "-x", "-o", "-l", "<CGWindowID>", "<outputPath>"];
+}
+
+// --- Native logs / crash evidence (WP3) ---
+
+export function buildMacosLogCommand(appId: string, sinceSeconds: number): string[] {
+  const escaped = appId.replaceAll("'", "\\'");
+  const predicate = `processImagePath CONTAINS[c] '${escaped}' OR eventMessage CONTAINS[c] '${escaped}'`;
+  return [
+    MACOS_LOG_BINARY,
+    "show",
+    "--style",
+    "compact",
+    "--last",
+    `${String(Math.max(1, sinceSeconds))}s`,
+    "--predicate",
+    predicate,
+  ];
+}
+
+export async function collectMacosLogs(
+  repoRoot: string,
+  options: { appId: string; sinceSeconds: number; lines: number; absoluteOutputPath: string },
+): Promise<{ command: string[]; exitCode: number | null; stderr: string; content: string }> {
+  const command = buildMacosLogCommand(options.appId, options.sinceSeconds);
+  const execution = await executeRunnerWithTestHooks(command, repoRoot, process.env);
+  const lines = execution.stdout
+    .replaceAll("\r", "")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .slice(-options.lines);
+  const content = lines.join("\n");
+  await mkdir(path.dirname(options.absoluteOutputPath), { recursive: true });
+  await writeFile(options.absoluteOutputPath, content, "utf8");
+  return { command, exitCode: execution.exitCode, stderr: execution.stderr, content };
+}
+
+export interface MacosCrashReportEntry {
+  name: string;
+  path: string;
+  modifiedAt: string;
+  sizeBytes: number;
+}
+
+export async function collectMacosCrashReports(
+  options: { appId: string; lines: number; sinceSeconds?: number },
+): Promise<MacosCrashReportEntry[]> {
+  let entries: MacosCrashReportEntry[];
+  try {
+    entries = (await readdir(MACOS_CRASH_REPORTS_DIR, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && /\.(ips|crash)$/.test(entry.name))
+      .map((entry) => ({
+        name: entry.name,
+        path: path.join(MACOS_CRASH_REPORTS_DIR, entry.name),
+        modifiedAt: "",
+        sizeBytes: 0,
+      }));
+  } catch {
+    return [];
+  }
+  const processName = path.basename(options.appId);
+  const cutoff = options.sinceSeconds && options.sinceSeconds > 0
+    ? Date.now() - options.sinceSeconds * 1000
+    : undefined;
+  const matched: MacosCrashReportEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.name.includes(processName)) {
+      continue;
+    }
+    try {
+      const info = await stat(entry.path);
+      if (cutoff !== undefined && info.mtimeMs < cutoff) {
+        continue;
+      }
+      if (options.lines > 0) {
+        // Read-only tail probe: never mutate real DiagnosticReports.
+        await readFile(entry.path, "utf8");
+      }
+      matched.push({
+        name: entry.name,
+        path: entry.path,
+        modifiedAt: info.mtime.toISOString(),
+        sizeBytes: info.size,
+      });
+    } catch {
+      continue;
+    }
+  }
+  return matched;
+}
+
+/** Phase 0 compatibility hooks; tool entrypoints no longer route macOS through them. */
 export function createMacosDeviceRuntimeHooks(): DeviceRuntimePlatformHooks {
   return {
     platform: "macos",
@@ -21,20 +401,20 @@ export function createMacosDeviceRuntimeHooks(): DeviceRuntimePlatformHooks {
       commandLabels: [],
       commands: [],
       supportLevel: "partial",
-      unsupportedReason: `${MACOS_PHASE0_UNSUPPORTED_NOTE} Cannot apply reset strategy '${strategy}'.`,
+      unsupportedReason: `macOS reset must use an isolatedDataRoot sandbox; strategy '${strategy}' is not dispatched through mobile hooks.`,
     }),
     buildTerminateCommand: () => [],
     buildScreenshotCommand: () => [],
     screenshotUsesStdoutCapture: false,
     screenshotSupportLevel: "partial",
-    screenshotDryRunSuggestion: MACOS_PHASE0_UNSUPPORTED_NOTE,
-    screenshotFailureSuggestion: MACOS_PHASE0_UNSUPPORTED_NOTE,
+    screenshotDryRunSuggestion: "Use window-scoped screencapture -x -o -l <CGWindowID> on macOS.",
+    screenshotFailureSuggestion: "Verify TCC Screen Recording permission and that the target app has a visible window.",
     buildRecordScreenPlan: () => ({
       commandLabels: [],
       commands: [],
       supportLevel: "partial",
-      dryRunSuggestion: MACOS_PHASE0_UNSUPPORTED_NOTE,
-      failureSuggestion: MACOS_PHASE0_UNSUPPORTED_NOTE,
+      dryRunSuggestion: "macOS screen recording remains unsupported in Phase 1.",
+      failureSuggestion: "macOS screen recording remains unsupported in Phase 1.",
     }),
     buildGetLogsCapturePlan: (params) => ({
       relativeOutputPath: params.outputPath ?? "",
@@ -44,7 +424,7 @@ export function createMacosDeviceRuntimeHooks(): DeviceRuntimePlatformHooks {
       sinceSeconds: params.sinceSeconds,
       appFilterApplied: false,
       actualLevelFilterApplied: false,
-      platformLevelNote: MACOS_PHASE0_UNSUPPORTED_NOTE,
+      platformLevelNote: "Use the macOS native log show path.",
     }),
     buildGetCrashSignalsCapturePlan: (params) => ({
       relativeOutputPath: params.outputPath ?? "",
@@ -55,7 +435,7 @@ export function createMacosDeviceRuntimeHooks(): DeviceRuntimePlatformHooks {
     }),
     executeCrashSignalsCapture: async ({ capture }) => ({
       exitCode: null,
-      stderr: MACOS_PHASE0_UNSUPPORTED_NOTE,
+      stderr: "",
       commands: capture.commands,
       entries: [],
       signalCount: 0,

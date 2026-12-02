@@ -10,7 +10,12 @@ import type {
   UiBounds,
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
-import { buildMacosUnsupportedResult } from "./macos-phase0.js";
+import {
+  captureMacosUiSnapshot,
+  isMacosUiSnapshotFailure,
+  resolveMacosAppId,
+} from "./ui-runtime-macos.js";
+import { macosListWindows } from "./macos-ax-helper-runtime.js";
 import { resolveRepoPath } from "./harness-config.js";
 import {
   buildDefaultDeviceId,
@@ -102,13 +107,7 @@ export async function cropElementScreenshot(
 ): Promise<ToolResult<ElementScreenshotData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
-  		fullScreenshotPath: "",
-  		croppedElementPath: "",
-  		elementBounds: { x: 0, y: 0, width: 0, height: 0 },
-  		cropPadding: input.cropPadding ?? 0,
-  		confidence: 0,
-  	} satisfies ElementScreenshotData);
+    return cropMacosElementScreenshot(input, startTime);
   }
   const repoRoot = resolveRepoPath();
   const platform = input.platform;
@@ -295,6 +294,7 @@ async function cropFromNodes(
   cropPadding: number,
   sessionId: string,
   startTime: number,
+  coordinateTransform?: { originX: number; originY: number; scale: number },
 ): Promise<ToolResult<ElementScreenshotData>> {
   const matchResult = findElementBounds(nodes, input.selector);
 
@@ -327,10 +327,11 @@ async function cropFromNodes(
   const imageWidth = fullImage.bitmap.width;
   const imageHeight = fullImage.bitmap.height;
 
-  const cropX = bounds.left - cropPadding;
-  const cropY = bounds.top - cropPadding;
-  const cropW = bounds.width + cropPadding * 2;
-  const cropH = bounds.height + cropPadding * 2;
+  const scale = coordinateTransform?.scale ?? 1;
+  const cropX = (bounds.left - (coordinateTransform?.originX ?? 0)) * scale - cropPadding;
+  const cropY = (bounds.top - (coordinateTransform?.originY ?? 0)) * scale - cropPadding;
+  const cropW = bounds.width * scale + cropPadding * 2;
+  const cropH = bounds.height * scale + cropPadding * 2;
 
   const clamped = clampCrop(cropX, cropY, cropW, cropH, imageWidth, imageHeight);
 
@@ -367,4 +368,126 @@ async function cropFromNodes(
     },
     nextSuggestions: [],
   };
+}
+
+
+/** macOS element crop: map global AX points into window-screenshot pixels. */
+async function cropMacosElementScreenshot(
+  input: ElementScreenshotInput,
+  startTime: number,
+): Promise<ToolResult<ElementScreenshotData>> {
+  const repoRoot = resolveRepoPath();
+  const cropPadding = input.cropPadding ?? DEFAULT_CROP_PADDING;
+  const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
+  const emptyData: ElementScreenshotData = {
+    fullScreenshotPath: "",
+    croppedElementPath: "",
+    elementBounds: { x: 0, y: 0, width: 0, height: 0 },
+    cropPadding,
+    confidence: 0,
+  };
+  const appId = await resolveMacosAppId(repoRoot, input.sessionId, input.appId);
+  if (!appId) {
+    return {
+      status: "failed",
+      reasonCode: REASON_CODES.configurationError,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: emptyData,
+      nextSuggestions: ["Pass an explicit appId (bundle id) to crop a macOS element screenshot."],
+    };
+  }
+  if (input.dryRun) {
+    return {
+      status: "partial",
+      reasonCode: REASON_CODES.ok,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: emptyData,
+      nextSuggestions: ["Run without dryRun to perform a window-scoped screencapture and crop."],
+    };
+  }
+
+  const windows = await macosListWindows(repoRoot, appId);
+  const window = windows.data.windows.find((candidate) => candidate.isMain) ?? windows.data.windows[0];
+  if (!window) {
+    return {
+      status: "failed",
+      reasonCode: REASON_CODES.deviceUnavailable,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: emptyData,
+      nextSuggestions: ["No visible window for the target app; refusing to capture the whole desktop."],
+    };
+  }
+
+  const screenshotDir = path.join(repoRoot, evidencePaths.elementScreenshots(), input.sessionId);
+  await mkdir(screenshotDir, { recursive: true });
+  const fullScreenshotPath = path.join(screenshotDir, `full-macos-${runnerProfile}.png`);
+  const croppedOutputPath = input.outputPath
+    ? path.isAbsolute(input.outputPath) ? input.outputPath : path.resolve(repoRoot, input.outputPath)
+    : path.join(screenshotDir, `element-${Date.now()}.png`);
+
+  const screenshotResult = await takeScreenshotWithRuntime({
+    sessionId: input.sessionId,
+    platform: "macos",
+    runnerProfile,
+    harnessConfigPath: input.harnessConfigPath,
+    deviceId: input.deviceId,
+    appId,
+    outputPath: fullScreenshotPath,
+    dryRun: false,
+  });
+  if (screenshotResult.status === "failed" || screenshotResult.data.exitCode !== 0) {
+    return {
+      status: "failed",
+      reasonCode: screenshotResult.reasonCode,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: screenshotResult.artifacts,
+      data: { ...emptyData, fullScreenshotPath: screenshotResult.data.outputPath },
+      nextSuggestions: ["Verify TCC Screen Recording permission and that the target window is visible."],
+    };
+  }
+
+  const snapshot = await captureMacosUiSnapshot(repoRoot, {
+    appId,
+    sessionId: input.sessionId,
+    runnerProfile,
+    query: { sessionId: input.sessionId, platform: "macos" },
+  });
+  if (isMacosUiSnapshotFailure(snapshot)) {
+    return {
+      status: "failed",
+      reasonCode: snapshot.reasonCode,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [fullScreenshotPath],
+      data: { ...emptyData, fullScreenshotPath },
+      nextSuggestions: [snapshot.message],
+    };
+  }
+
+  return cropFromNodes(
+    snapshot.nodes,
+    fullScreenshotPath,
+    croppedOutputPath,
+    input,
+    cropPadding,
+    input.sessionId,
+    startTime,
+    {
+      originX: window.frame.x,
+      originY: window.frame.y,
+      scale: window.backingScaleFactor,
+    },
+  );
 }

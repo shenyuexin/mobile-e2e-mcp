@@ -28,6 +28,16 @@ import type {
 import { assertNever, isSupportedPlatform, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import { buildCapabilityProfile } from "./capability-model.js";
 import {
+  buildMacosLogCommand,
+  buildMacosScreenshotDryRunCommand,
+  buildMacosTerminateDryRunCommand,
+  collectMacosCrashReports,
+  collectMacosLogs,
+  captureMacosWindowScreenshot,
+} from "./device-runtime-macos.js";
+import { macosTerminate } from "./macos-ax-helper-runtime.js";
+import { resolveMacosAppId } from "./ui-runtime-macos.js";
+import {
   buildMacosUnsupportedCommandEnvelope,
   buildMacosUnsupportedCommandsEnvelope,
   buildMacosUnsupportedResult,
@@ -569,10 +579,77 @@ export async function collectHarnessChecks(repoRoot: string): Promise<DoctorChec
 export async function terminateAppWithRuntime(input: TerminateAppInput): Promise<ToolResult<TerminateAppData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-      appId: input.appId ?? "",
-    } satisfies TerminateAppData);
+    const appId = input.appId;
+    if (!appId) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: { dryRun: Boolean(input.dryRun), runnerProfile: "native_macos", appId: "", command: [], exitCode: null },
+        nextSuggestions: ["Pass appId (bundle id) for native macOS termination."],
+      };
+    }
+    const repoRoot = resolveRepoPath();
+    if (input.dryRun) {
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: true,
+          runnerProfile: "native_macos",
+          appId,
+          command: buildMacosTerminateDryRunCommand(appId),
+          exitCode: 0,
+        },
+        nextSuggestions: ["Run terminate_app without dryRun to stop the target macOS application."],
+      };
+    }
+    try {
+      const termination = await macosTerminate(repoRoot, appId);
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: false,
+          runnerProfile: "native_macos",
+          appId,
+          command: termination.command,
+          exitCode: termination.exitCode,
+          terminatedCount: termination.data.terminatedCount,
+        },
+        nextSuggestions: termination.data.terminatedCount > 0
+          ? []
+          : ["No running process matched the bundle id at termination time."],
+      };
+    } catch (error) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.deviceUnavailable,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          dryRun: false,
+          runnerProfile: "native_macos",
+          appId,
+          command: buildMacosTerminateDryRunCommand(appId),
+          exitCode: null,
+        },
+        nextSuggestions: [error instanceof Error ? error.message : String(error)],
+      };
+    }
   }
   if (!input.platform) {
     return {
@@ -614,10 +691,86 @@ export async function terminateAppWithRuntime(input: TerminateAppInput): Promise
 export async function takeScreenshotWithRuntime(input: ScreenshotInput): Promise<ToolResult<ScreenshotData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-      outputPath: input.outputPath ?? "",
-    } satisfies ScreenshotData);
+    const repoRoot = resolveRepoPath();
+    const runnerProfile = input.runnerProfile ?? "native_macos";
+    const appId = await resolveMacosAppId(repoRoot, input.sessionId, input.appId);
+    const relativeOutputPath = input.outputPath
+      ?? path.posix.join(evidencePaths.screenshots(), input.sessionId, `macos-${runnerProfile}.png`);
+    const absoluteOutputPath = path.resolve(repoRoot, relativeOutputPath);
+    const emptyData: ScreenshotData = {
+      dryRun: Boolean(input.dryRun),
+      runnerProfile,
+      outputPath: relativeOutputPath,
+      command: [],
+      exitCode: null,
+    };
+    if (!appId) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: emptyData,
+        nextSuggestions: [
+          "Pass an explicit appId (bundle id) to capture a window-scoped macOS screenshot; whole-desktop capture is intentionally disabled.",
+        ],
+      };
+    }
+    if (input.dryRun) {
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: {
+          ...emptyData,
+          dryRun: true,
+          exitCode: 0,
+          command: buildMacosScreenshotDryRunCommand(),
+          evidence: [buildExecutionEvidence("screenshot", relativeOutputPath, "partial", "Planned window-scoped macOS screenshot.")],
+        },
+        nextSuggestions: ["Run without dryRun to capture the target application window (screencapture -x -o -l <CGWindowID>)."],
+      };
+    }
+    try {
+      const capture = await captureMacosWindowScreenshot(repoRoot, {
+        appId,
+        absoluteOutputPath,
+      });
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [toRelativePath(repoRoot, absoluteOutputPath)],
+        data: {
+          ...emptyData,
+          dryRun: false,
+          command: capture.command,
+          exitCode: capture.exitCode,
+          evidence: [buildExecutionEvidence("screenshot", relativeOutputPath, "partial", `Captured macOS window ${String(capture.windowId)} with screencapture -x -o -l.`)],
+        },
+        nextSuggestions: [],
+      };
+    } catch (error) {
+      const helperError = error as { errorCode?: string; message?: string };
+      const noWindow = helperError.errorCode === "NO_VISIBLE_WINDOW" || helperError.errorCode === "APPLICATION_NOT_RUNNING";
+      return {
+        status: "failed",
+        reasonCode: noWindow ? REASON_CODES.noMatch : REASON_CODES.deviceUnavailable,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: emptyData,
+        nextSuggestions: [helperError.message ?? "Window-scoped macOS screenshot failed."],
+      };
+    }
   }
   if (!input.platform) {
     return {
@@ -999,14 +1152,77 @@ export async function recordScreenWithRuntime(input: RecordScreenInput): Promise
 export async function getLogsWithRuntime(input: GetLogsInput): Promise<ToolResult<GetLogsData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-      outputPath: input.outputPath ?? "",
+    const repoRoot = resolveRepoPath();
+    const runnerProfile = input.runnerProfile ?? "native_macos";
+    const appId = await resolveMacosAppId(repoRoot, input.sessionId, input.appId);
+    const sinceSeconds = normalizePositiveInteger(input.sinceSeconds, 300);
+    const lines = normalizePositiveInteger(input.lines, 200);
+    const relativeOutputPath = input.outputPath
+      ?? path.posix.join(evidencePaths.logs(), input.sessionId, `macos-${runnerProfile}.log`);
+    const emptyData: GetLogsData = {
+      dryRun: Boolean(input.dryRun),
+      runnerProfile,
+      outputPath: relativeOutputPath,
+      command: [],
+      exitCode: null,
       supportLevel: "partial",
       lineCount: 0,
-      sinceSeconds: 0,
+      linesRequested: lines,
+      sinceSeconds,
+      appId,
       appFilterApplied: false,
-    } satisfies GetLogsData);
+      query: input.query,
+    };
+    if (!appId) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: emptyData,
+        nextSuggestions: ["Pass an explicit appId (bundle id) to filter native macOS logs."],
+      };
+    }
+    const command = buildMacosLogCommand(appId, sinceSeconds);
+    if (input.dryRun) {
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: { ...emptyData, dryRun: true, command, exitCode: 0, appFilterApplied: true },
+        nextSuggestions: ["Run without dryRun to capture native log show output."],
+      };
+    }
+    const capture = await collectMacosLogs(repoRoot, {
+      appId,
+      sinceSeconds,
+      lines,
+      absoluteOutputPath: path.resolve(repoRoot, relativeOutputPath),
+    });
+    return {
+      status: capture.exitCode === 0 ? "success" : "partial",
+      reasonCode: capture.exitCode === 0 ? REASON_CODES.ok : REASON_CODES.adapterError,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: capture.exitCode === 0 ? [relativeOutputPath] : [],
+      data: {
+        ...emptyData,
+        dryRun: false,
+        command: capture.command,
+        exitCode: capture.exitCode,
+        lineCount: countNonEmptyLines(capture.content),
+        appFilterApplied: true,
+        content: capture.content,
+        summary: buildLogSummary(capture.content, input.query),
+      },
+      nextSuggestions: capture.exitCode === 0 ? [] : [capture.stderr.trim() || "log show did not return successfully."],
+    };
   }
   if (!input.platform) {
     return {
@@ -1119,13 +1335,71 @@ export async function getLogsWithRuntime(input: GetLogsInput): Promise<ToolResul
 export async function getCrashSignalsWithRuntime(input: GetCrashSignalsInput): Promise<ToolResult<GetCrashSignalsData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-    return buildMacosUnsupportedResult(input.sessionId, startTime, {
-      ...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
-      outputPath: input.outputPath ?? "",
+    const repoRoot = resolveRepoPath();
+    const runnerProfile = input.runnerProfile ?? "native_macos";
+    const appId = await resolveMacosAppId(repoRoot, input.sessionId, input.appId);
+    const lines = normalizePositiveInteger(input.lines, 200);
+    const relativeOutputPath = input.outputPath
+      ?? path.posix.join(evidencePaths.crashSignals(), input.sessionId, `macos-${runnerProfile}.log`);
+    const emptyData: GetCrashSignalsData = {
+      dryRun: Boolean(input.dryRun),
+      runnerProfile,
+      outputPath: relativeOutputPath,
+      commands: [],
+      exitCode: null,
       supportLevel: "partial",
       signalCount: 0,
+      linesRequested: lines,
+      appId,
       entries: [],
-    } satisfies GetCrashSignalsData);
+    };
+    if (!appId) {
+      return {
+        status: "failed",
+        reasonCode: REASON_CODES.configurationError,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: emptyData,
+        nextSuggestions: ["Pass an explicit appId (bundle id) to scan native macOS crash reports."],
+      };
+    }
+    if (input.dryRun) {
+      return {
+        status: "success",
+        reasonCode: REASON_CODES.ok,
+        sessionId: input.sessionId,
+        durationMs: Date.now() - startTime,
+        attempts: 1,
+        artifacts: [],
+        data: emptyData,
+        nextSuggestions: ["Run without dryRun to scan ~/Library/Logs/DiagnosticReports read-only."],
+      };
+    }
+    const reports = await collectMacosCrashReports({ appId, lines });
+    const entries = reports.map((report) => `${report.name} (${report.modifiedAt}, ${String(report.sizeBytes)} bytes)`);
+    const content = reports.map((report) => `${report.name}: ${report.path}`).join("\n");
+    await mkdir(path.dirname(path.resolve(repoRoot, relativeOutputPath)), { recursive: true });
+    await writeFile(path.resolve(repoRoot, relativeOutputPath), content, "utf8");
+    return {
+      status: "success",
+      reasonCode: REASON_CODES.ok,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: reports.length > 0 ? [relativeOutputPath] : [],
+      data: {
+        ...emptyData,
+        dryRun: false,
+        exitCode: 0,
+        signalCount: reports.length,
+        entries,
+        content,
+        summary: buildLogSummary(content),
+      },
+      nextSuggestions: [],
+    };
   }
   if (!input.platform) {
     return {

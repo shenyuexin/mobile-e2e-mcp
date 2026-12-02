@@ -1,3 +1,4 @@
+import { runMacosScrollOnly } from "./ui-action-macos.js";
 /**
  * Scroll-and-resolve UI target tool.
  *
@@ -523,14 +524,7 @@ export async function scrollOnlyWithMaestroTool(
 ): Promise<ToolResult<ScrollOnlyData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
-  		...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commandHistory"),
-  		swipeDurationMs: 0,
-  		countRequested: input.count ?? 0,
-  		swipesPerformed: 0,
-  		supportLevel: "partial",
-  		gestureApplied: { direction: "up", mode: "default" },
-  	} satisfies ScrollOnlyData);
+    return runMacosScrollOnly(input, startTime);
   }
   const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 
@@ -565,8 +559,7 @@ export async function scrollOnlyWithMaestroTool(
     };
   }
 
-  // Missing platform guard
-  if (!input.platform) {
+if (!input.platform) {
     const swipeDurationMs =
       typeof input.swipeDurationMs === "number" && input.swipeDurationMs > 0
         ? Math.floor(input.swipeDurationMs)

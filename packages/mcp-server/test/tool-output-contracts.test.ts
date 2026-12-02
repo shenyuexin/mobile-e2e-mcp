@@ -115,6 +115,17 @@ function buildValidPayload(toolName: string): Record<string, unknown> {
           readiness: "ready",
         },
       };
+    case "press_key":
+      return {
+        dryRun: false,
+        runnerProfile: "native_macos",
+        key: "r",
+        modifiers: ["cmd", "shift"],
+        repeat: 1,
+        command: ["/mock/macos-ax-helper", "press-key", "--key", "r"],
+        exitCode: 0,
+        supportLevel: "partial",
+      };
     case "navigate_back":
       return {
         dryRun: true,

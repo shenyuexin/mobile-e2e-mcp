@@ -25,6 +25,9 @@
     },
     "navigate_back": {
       "$ref": "./navigate_back.schema.json"
+    },
+    "press_key": {
+      "$ref": "./press_key.schema.json"
     }
   },
   "metadata": {

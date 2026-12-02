@@ -5,6 +5,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Platform } from "@mobile-e2e-mcp/contracts";
 import { buildDeviceLeaseRecordRelativePath, listLeases, loadLeaseByDevice, persistLease, removeLease } from "../src/device-lease-store.ts";
+import { acquireLease, releaseLease } from "../src/execution-coordinator.ts";
+import { buildSessionRecordRelativePath, persistStartedSession } from "../src/session-record-store.ts";
+import type { Session } from "@mobile-e2e-mcp/contracts";
 import type { DeviceLease } from "../src/device-lease-store.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -98,5 +101,73 @@ test("device lease store persists and validates a macOS lease with deviceId maco
     assert.equal(removed.removed, true);
   } finally {
     await cleanupLease("macos", deviceId);
+  }
+});
+
+
+test("macOS desktop lease is exclusive across deviceIds on the same host", async () => {
+  const stamp = Date.now();
+  const firstSessionId = `macos-desktop-a-${stamp}`;
+  const secondSessionId = `macos-desktop-b-${stamp}`;
+  const firstDeviceId = `macos-first-${stamp}`;
+  const secondDeviceId = `macos-second-${stamp}`;
+  const makeSession = (sessionId: string, deviceId: string): Session => ({
+    sessionId,
+    platform: "macos",
+    deviceId,
+    appId: "com.mobilee2e.macos.fixture",
+    policyProfile: "interactive",
+    startedAt: new Date().toISOString(),
+    artifactsRoot: "output/evidence",
+    timeline: [],
+  });
+  const sessionPaths = [
+    path.resolve(repoRoot, buildSessionRecordRelativePath(firstSessionId)),
+    path.resolve(repoRoot, buildSessionRecordRelativePath(secondSessionId)),
+  ];
+  try {
+    await persistStartedSession(repoRoot, makeSession(firstSessionId, firstDeviceId));
+    await persistStartedSession(repoRoot, makeSession(secondSessionId, secondDeviceId));
+
+    const first = await acquireLease(repoRoot, {
+      sessionId: firstSessionId,
+      platform: "macos",
+      deviceId: firstDeviceId,
+    });
+    assert.equal(first.acquired, true);
+
+    const second = await acquireLease(repoRoot, {
+      sessionId: secondSessionId,
+      platform: "macos",
+      deviceId: secondDeviceId,
+    });
+    assert.equal(second.acquired, false);
+    assert.equal(second.reason, "busy");
+    assert.equal(second.lease?.sessionId, firstSessionId);
+
+    const released = await releaseLease(repoRoot, {
+      sessionId: firstSessionId,
+      platform: "macos",
+      deviceId: firstDeviceId,
+    });
+    assert.equal(released.released, true);
+
+    const secondRetry = await acquireLease(repoRoot, {
+      sessionId: secondSessionId,
+      platform: "macos",
+      deviceId: secondDeviceId,
+    });
+    assert.equal(secondRetry.acquired, true);
+    await releaseLease(repoRoot, {
+      sessionId: secondSessionId,
+      platform: "macos",
+      deviceId: secondDeviceId,
+    });
+  } finally {
+    for (const sessionPath of sessionPaths) {
+      await rm(sessionPath, { force: true });
+    }
+    await cleanupLease("macos", firstDeviceId);
+    await cleanupLease("macos", secondDeviceId);
   }
 });

@@ -336,7 +336,7 @@ export function requiredPolicyScopesForTool(toolName: string): string[] {
   if (toolName === "perform_action_with_evidence") {
     return ["tap", "type", "swipe"];
   }
-  if (["type_text", "type_into_element"].includes(toolName)) {
+  if (["type_text", "type_into_element", "press_key"].includes(toolName)) {
     return ["type"];
   }
   if (["scroll_only", "scroll_and_resolve_ui_target", "scroll_and_tap_element", "perform_gesture"].includes(toolName)) {

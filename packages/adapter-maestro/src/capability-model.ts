@@ -88,6 +88,7 @@ function buildAndroidToolCapabilities(): ToolCapability[] {
     buildToolCapability(TOOL_NAMES.terminateApp, FULL, "Android app termination is supported."),
     buildToolCapability(TOOL_NAMES.typeText, FULL, "Android text input is supported."),
     buildToolCapability(TOOL_NAMES.typeIntoElement, FULL, "Android element text input is supported after resolution."),
+    buildToolCapability(TOOL_NAMES.pressKey, UNSUPPORTED, "press_key is a desktop-only canonical key primitive in Phase 1; Android uses adb keyevent flows instead."),
     buildToolCapability(TOOL_NAMES.waitForUi, FULL, "Android UI polling is supported."),
     buildToolCapability(TOOL_NAMES.waitForUiStable, FULL, "Android UI stabilization polling waits for the visible hierarchy to stop animating before returning."),
     buildToolCapability(TOOL_NAMES.auditUiSurface, FULL, "Android UI surface audit checks Material 48dp touch targets, overlaps, edge clipping, missing/duplicate IDs, and raw i18n keys."),
@@ -134,6 +135,7 @@ function buildIosToolCapabilities(): ToolCapability[] {
   buildToolCapability(TOOL_NAMES.navigateBack, CONDITIONAL, `iOS app-level back supports selector_tap, auto header discovery with bounded edge_swipe fallback (iosStrategy: 'auto'), and edge_swipe. iOS system back is unsupported (no universal OS back primitive). ${IOS_CONDITIONAL_NOTE}`, true, undefined, IOS_CONDITIONAL_NOTE),
     buildToolCapability(TOOL_NAMES.terminateApp, FULL, "iOS simulator app termination is supported."),
   buildToolCapability(TOOL_NAMES.typeText, CONDITIONAL, `Direct iOS text input uses axe (simulators) or WDA HTTP API (physical devices). Physical-device execution remains signing-dependent and platform-dependent. ${IOS_CONDITIONAL_NOTE}`, true, undefined, IOS_CONDITIONAL_NOTE),
+  buildToolCapability(TOOL_NAMES.pressKey, UNSUPPORTED, "press_key is a desktop-only canonical key primitive in Phase 1; iOS uses axe/WDA key flows instead."),
   buildToolCapability(TOOL_NAMES.typeIntoElement, CONDITIONAL, `iOS element text input resolves targets through axe-backed hierarchy (simulators) or WDA HTTP API (physical devices), records keyboardState and AppleKeyboards IME diagnostics, and runs typed postcondition checks. Physical-device execution remains platform-dependent. ${IOS_CONDITIONAL_NOTE}`, true, undefined, IOS_CONDITIONAL_NOTE),
     buildToolCapability(TOOL_NAMES.waitForUi, FULL, "iOS wait_for_ui polls axe hierarchy capture for simulators; physical device wait uses WDA /source polling."),
   buildToolCapability(TOOL_NAMES.waitForUiStable, FULL, "iOS UI stabilization polling waits for the visible hierarchy to stop animating before returning."),
@@ -142,39 +144,86 @@ function buildIosToolCapabilities(): ToolCapability[] {
   ];
 }
 
-const MACOS_PHASE0_NOTE = "macOS native execution (AXUIElement + CGEvent) is planned for Phase 1; Phase 0 only provides contract and registry decoupling.";
+export const MACOS_CONDITIONAL_NOTE = "Supported on macOS Darwin desktop hosts via native_macos (AXUIElement + CGEvent + window screencapture); requires an active GUI session and TCC Accessibility / Screen Recording permissions.";
 
-/** Tools whose Phase 0 macOS path returns structured session/registry results only. */
-const MACOS_PHASE0_SUPPORTED_TOOLS = new Set<string>([
+/** Phase 1 desktop execution tools whose support is conditional on Darwin + GUI + TCC. */
+const MACOS_CONDITIONAL_TOOLS = [
+  TOOL_NAMES.launchApp,
+  TOOL_NAMES.terminateApp,
+  TOOL_NAMES.resetAppState,
+  TOOL_NAMES.inspectUi,
+  TOOL_NAMES.queryUi,
+  TOOL_NAMES.resolveUiTarget,
+  TOOL_NAMES.waitForUi,
+  TOOL_NAMES.waitForUiStable,
+  TOOL_NAMES.auditUiSurface,
+  TOOL_NAMES.tap,
+  TOOL_NAMES.tapElement,
+  TOOL_NAMES.typeText,
+  TOOL_NAMES.typeIntoElement,
+  TOOL_NAMES.pressKey,
+  TOOL_NAMES.scrollOnly,
+  TOOL_NAMES.navigateBack,
+  TOOL_NAMES.takeScreenshot,
+  TOOL_NAMES.captureElementScreenshot,
+  TOOL_NAMES.getLogs,
+  TOOL_NAMES.getCrashSignals,
+  TOOL_NAMES.collectDebugEvidence,
+] as const;
+
+/** Explicit allowlist of platform-independent macOS tools (session/discovery/offline analysis only). */
+const MACOS_FULL_TOOLS = [
   TOOL_NAMES.describeCapabilities,
   TOOL_NAMES.doctor,
   TOOL_NAMES.listDevices,
   TOOL_NAMES.startSession,
   TOOL_NAMES.endSession,
   TOOL_NAMES.getSessionState,
-]);
+  TOOL_NAMES.requestManualHandoff,
+  TOOL_NAMES.explainLastFailure,
+  TOOL_NAMES.findSimilarFailures,
+  TOOL_NAMES.getActionOutcome,
+  TOOL_NAMES.rankFailureCandidates,
+  TOOL_NAMES.suggestKnownRemediation,
+  TOOL_NAMES.compareAgainstBaseline,
+  TOOL_NAMES.compareVisualBaseline,
+] as const;
 
-const MACOS_PHASE0_NO_SESSION_TOOLS = new Set<string>([
+const MACOS_NO_SESSION_TOOLS = [
   TOOL_NAMES.describeCapabilities,
   TOOL_NAMES.doctor,
   TOOL_NAMES.listDevices,
   TOOL_NAMES.startSession,
-]);
+] as const;
 
 function buildMacosToolCapabilities(): ToolCapability[] {
+  const conditional = new Set<string>(MACOS_CONDITIONAL_TOOLS);
+  const full = new Set<string>(MACOS_FULL_TOOLS);
+  const noSession = new Set<string>(MACOS_NO_SESSION_TOOLS);
   return Object.values(TOOL_NAMES).map((toolName) => {
-    if (MACOS_PHASE0_SUPPORTED_TOOLS.has(toolName)) {
+    if (conditional.has(toolName)) {
+      return buildToolCapability(
+        toolName,
+        CONDITIONAL,
+        `${toolName} is implemented by the native_macos execution backbone. ${MACOS_CONDITIONAL_NOTE}`,
+        true,
+        undefined,
+        MACOS_CONDITIONAL_NOTE,
+      );
+    }
+    if (full.has(toolName)) {
       return buildToolCapability(
         toolName,
         FULL,
-        `macOS Phase 0 exposes ${toolName} as structured contract/registry support. ${MACOS_PHASE0_NOTE}`,
-        !MACOS_PHASE0_NO_SESSION_TOOLS.has(toolName),
+        `${toolName} is platform-independent session, discovery, or offline analysis and is fully available on macOS.`,
+        !noSession.has(toolName),
       );
     }
+    // Fail closed: anything not explicitly landed for macOS is unsupported.
     return buildToolCapability(
       toolName,
       UNSUPPORTED,
-      `${toolName} is not implemented for macOS in Phase 0. ${MACOS_PHASE0_NOTE}`,
+      `${toolName} is not implemented for macOS in Phase 1 and fails closed.`,
     );
   });
 }
@@ -239,7 +288,7 @@ export function buildCapabilityProfile(platform: Platform, runnerProfile: Runner
       summarizeGroup(toolCapabilities, CAPABILITY_GROUPS.appLifecycle, [TOOL_NAMES.installApp, TOOL_NAMES.launchApp, TOOL_NAMES.terminateApp, TOOL_NAMES.resetAppState], "Install, launch, terminate, and reset application workflows."),
       summarizeGroup(toolCapabilities, CAPABILITY_GROUPS.artifactsAndDiagnostics, [TOOL_NAMES.takeScreenshot, TOOL_NAMES.recordScreen, TOOL_NAMES.getLogs, TOOL_NAMES.getCrashSignals, TOOL_NAMES.collectDebugEvidence, TOOL_NAMES.collectDiagnostics, TOOL_NAMES.diagnoseNetworkFailure, TOOL_NAMES.inspectNetworkPolicy, TOOL_NAMES.measureAndroidPerformance, TOOL_NAMES.measureIosPerformance], "Evidence capture, diagnostics collection, release policy diagnosis/inspection, and lightweight performance analysis tools."),
       summarizeGroup(toolCapabilities, CAPABILITY_GROUPS.uiInspection, [TOOL_NAMES.inspectUi, TOOL_NAMES.queryUi, TOOL_NAMES.resolveUiTarget, TOOL_NAMES.waitForUi, TOOL_NAMES.waitForUiStable, TOOL_NAMES.auditUiSurface, TOOL_NAMES.scrollAndResolveUiTarget], "Hierarchy capture, querying, target resolution, wait logic, UI stabilization polling, and structural/HIG UI audits."),
-      summarizeGroup(toolCapabilities, CAPABILITY_GROUPS.uiActions, [TOOL_NAMES.tap, TOOL_NAMES.tapElement, TOOL_NAMES.typeText, TOOL_NAMES.typeIntoElement, TOOL_NAMES.scrollOnly, TOOL_NAMES.performGesture, TOOL_NAMES.navigateBack], "Coordinate, text, scroll, and multi-touch/canvas gesture action tooling including back navigation."),
+      summarizeGroup(toolCapabilities, CAPABILITY_GROUPS.uiActions, [TOOL_NAMES.tap, TOOL_NAMES.tapElement, TOOL_NAMES.typeText, TOOL_NAMES.typeIntoElement, TOOL_NAMES.pressKey, TOOL_NAMES.scrollOnly, TOOL_NAMES.performGesture, TOOL_NAMES.navigateBack], "Coordinate, text, scroll, and multi-touch/canvas gesture action tooling including back navigation."),
     ],
   };
 }

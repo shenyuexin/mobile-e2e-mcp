@@ -5,10 +5,14 @@ import type {
 } from "@mobile-e2e-mcp/contracts";
 import { ACTION_TYPES, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
-  buildMacosUnsupportedCommandEnvelope,
-  buildMacosUnsupportedResult,
-} from "./macos-phase0.js";
-import { resolveUiToolSupportLevel } from "./platform-value-model.js";
+  buildMacosDescribeUiDryRunCommand,
+  captureMacosUiRuntimeSnapshot,
+  resolveMacosAppId,
+} from "./ui-runtime-macos.js";
+import {
+  resolveDefaultUiRunnerProfile,
+  resolveUiToolSupportLevel,
+} from "./platform-value-model.js";
 import {
 	buildDefaultDeviceId,
 	DEFAULT_HARNESS_CONFIG_PATH,
@@ -47,23 +51,6 @@ export async function waitForUiWithMaestroTool(
 	input: WaitForUiInput,
 ): Promise<ToolResult<WaitForUiData>> {
 	const startTime = Date.now();
-	if (input.platform === "macos") {
-		return buildMacosUnsupportedResult(input.sessionId, startTime, {
-			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-			outputPath: buildPlatformUiDumpOutputPath({
-				sessionId: input.sessionId,
-				runnerProfile: "native_macos",
-				platform: "macos",
-			}),
-			query: buildUiQuery(input),
-			timeoutMs: 0,
-			intervalMs: 0,
-			waitUntil: "visible",
-			polls: 0,
-			result: { query: buildUiQuery(input), totalMatches: 0, matches: [] },
-			supportLevel: "partial",
-		} satisfies WaitForUiData);
-	}
 	if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
@@ -108,7 +95,8 @@ export async function waitForUiWithMaestroTool(
 	const repoRoot = resolveRepoPath();
 	const platform = input.platform;
 	const runtimeHooks = resolveUiRuntimePlatformHooks(platform);
-	const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
+	const runnerProfile = input.runnerProfile
+    ?? resolveDefaultUiRunnerProfile(platform);
 	const query = buildUiQuery(input);
 	const timeoutMs =
 		typeof input.timeoutMs === "number" && input.timeoutMs > 0
@@ -154,10 +142,42 @@ export async function waitForUiWithMaestroTool(
 		};
 	}
 
-	if (platform === "ios") {
+	const macosAppId = platform === "macos"
+		? await resolveMacosAppId(repoRoot, input.sessionId, input.appId)
+		: undefined;
+	if (platform === "macos" && !macosAppId) {
+		return {
+			status: "failed",
+			reasonCode: REASON_CODES.configurationError,
+			sessionId: input.sessionId,
+			durationMs: Date.now() - startTime,
+			attempts: 1,
+			artifacts: [],
+			data: {
+				dryRun: Boolean(input.dryRun),
+				runnerProfile,
+				outputPath: defaultOutputPath,
+				query,
+				timeoutMs,
+				intervalMs,
+				waitUntil,
+				polls: 0,
+				command: [],
+				exitCode: null,
+				result: { query, totalMatches: 0, matches: [] },
+				supportLevel: resolveUiToolSupportLevel(platform),
+			},
+			nextSuggestions: [
+				"Could not resolve a desktop appId. Pass appId explicitly or open a macOS session with a bundle id.",
+			],
+		};
+	}
+
+	if (platform === "ios" || platform === "macos") {
 		const deviceId = input.deviceId ?? buildDefaultDeviceId(platform);
-		const idbCommand =
-			runtimeHooks.buildHierarchyCapturePreviewCommand(deviceId);
+		const idbCommand = platform === "macos"
+			? buildMacosDescribeUiDryRunCommand(macosAppId)
+			: runtimeHooks.buildHierarchyCapturePreviewCommand(deviceId);
 		if (input.dryRun) {
 			return {
 				status: "partial",
@@ -194,20 +214,28 @@ export async function waitForUiWithMaestroTool(
 			defaultOutputPath,
 			previewCommand: idbCommand,
 			captureSnapshot: () =>
-				captureIosUiRuntimeSnapshot(
-					repoRoot,
-					deviceId,
-					input.sessionId,
-					runnerProfile,
-					input.outputPath,
-					buildIosSnapshotOptions({
+				platform === "macos" && macosAppId
+					? captureMacosUiRuntimeSnapshot(repoRoot, {
+						appId: macosAppId,
 						sessionId: input.sessionId,
 						runnerProfile,
-						harnessConfigPath: input.harnessConfigPath,
-						deviceId,
 						outputPath: input.outputPath,
-					}, query),
-				),
+						query: { sessionId: input.sessionId, platform: "macos", ...query },
+					  })
+					: captureIosUiRuntimeSnapshot(
+						repoRoot,
+						deviceId,
+						input.sessionId,
+						runnerProfile,
+						input.outputPath,
+						buildIosSnapshotOptions({
+							sessionId: input.sessionId,
+							runnerProfile,
+							harnessConfigPath: input.harnessConfigPath,
+							deviceId,
+							outputPath: input.outputPath,
+						}, query),
+					),
 		});
 
 		if (waitOutcome.outcome === "failure") {

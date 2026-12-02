@@ -52,13 +52,25 @@ test("capability profiles cover every supported platform including macOS", () =>
 
   const macosProfile = buildCapabilityProfile("macos");
   for (const tool of macosProfile.toolCapabilities) {
-    if (tool.supportLevel !== "unsupported") {
-      assert.ok(
-        ["describe_capabilities", "doctor", "list_devices", "start_session", "end_session", "get_session_state"].includes(tool.toolName),
-        `${tool.toolName} must not be advertised as supported on macOS Phase 0`,
+    if (tool.supportLevel === "conditional") {
+      assert.match(
+        tool.note,
+        /native_macos execution backbone/,
+        `${tool.toolName} must carry the macOS Phase 1 conditional caveat`,
+      );
+    }
+    if (tool.supportLevel === "unsupported") {
+      assert.match(
+        tool.note,
+        /Phase 2|not implemented/,
+        `${tool.toolName} must be honestly marked unsupported`,
       );
     }
   }
+  assert.equal(
+    macosProfile.toolCapabilities.find((tool) => tool.toolName === "press_key")?.supportLevel,
+    "conditional",
+  );
 });
 
 test("Android and iOS capability profiles expose perform_gesture honestly in ui_actions", () => {

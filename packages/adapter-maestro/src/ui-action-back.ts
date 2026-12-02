@@ -13,6 +13,7 @@ import type {
 import {
 	type Platform, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import { buildMacosUnsupportedResult } from "./macos-phase0.js";
+import { runMacosNavigateBack } from "./ui-action-macos.js";
 import {
   DEFAULT_HARNESS_CONFIG_PATH,
   DEFAULT_RUNNER_PROFILE,
@@ -375,15 +376,7 @@ export async function navigateBackWithMaestroTool(
 ): Promise<ToolResult<NavigateBackData>> {
   const startTime = Date.now();
   if (input.platform === "macos") {
-  	return buildMacosUnsupportedResult(input.sessionId, startTime, {
-  		dryRun: Boolean(input.dryRun),
-  		target: input.target ?? "app",
-  		executedStrategy: "unsupported",
-  		supportLevel: "unsupported",
-  		fallbackUsed: false,
-  		exitCode: null,
-  		commandHistory: [],
-  	} satisfies NavigateBackData);
+    return runMacosNavigateBack(input, startTime);
   }
   const platform = input.platform;
   const target: BackTarget = input.target ?? "app";

@@ -80,8 +80,33 @@ async function withDeviceLeaseLock<T>(repoRoot: string, platform: Platform, devi
   }
 }
 
+const MACOS_DESKTOP_LOCK_DEVICE_ID = "macos-local";
+
+/**
+ * All macOS sessions share one WindowServer cursor and frontmost focus, so a
+ * lease on any macOS deviceId must conflict with every other macOS session.
+ * Sessions whose record is missing or closed are released as stale leases.
+ */
+async function findActiveMacosDesktopLease(
+  repoRoot: string,
+  sessionId: string,
+): Promise<DeviceLease | undefined> {
+  for (const lease of await listLeases(repoRoot)) {
+    if (lease.platform !== "macos" || lease.sessionId === sessionId) {
+      continue;
+    }
+    const session = await loadSessionRecord(repoRoot, lease.sessionId);
+    if (!session || session.closed) {
+      await removeLease(repoRoot, lease.platform, lease.deviceId);
+      continue;
+    }
+    return lease;
+  }
+  return undefined;
+}
+
 export async function acquireLease(repoRoot: string, input: AcquireLeaseInput): Promise<AcquireLeaseResult> {
-  return withDeviceLeaseLock(repoRoot, input.platform, input.deviceId, async () => {
+  const acquireDeviceLease = (): Promise<AcquireLeaseResult> => withDeviceLeaseLock(repoRoot, input.platform, input.deviceId, async () => {
     const existing = await loadLeaseByDevice(repoRoot, input.platform, input.deviceId);
     if (existing && existing.sessionId !== input.sessionId) {
       const existingSession = await loadSessionRecord(repoRoot, existing.sessionId);
@@ -130,6 +155,17 @@ export async function acquireLease(repoRoot: string, input: AcquireLeaseInput): 
       lease,
       relativePath,
     };
+  });
+
+  if (input.platform !== "macos") {
+    return acquireDeviceLease();
+  }
+  return withDeviceLeaseLock(repoRoot, "macos", MACOS_DESKTOP_LOCK_DEVICE_ID, async () => {
+    const existingMacosLease = await findActiveMacosDesktopLease(repoRoot, input.sessionId);
+    if (existingMacosLease) {
+      return { acquired: false, reason: "busy", lease: existingMacosLease };
+    }
+    return acquireDeviceLease();
   });
 }
 

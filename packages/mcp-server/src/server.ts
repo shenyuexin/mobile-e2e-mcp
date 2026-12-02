@@ -77,6 +77,8 @@ import type {
 	PerformActionWithEvidenceInput,
 	PerformGestureData,
 	PerformGestureInput,
+	PressKeyData,
+	PressKeyInput,
 	QueryUiData,
 	QueryUiInput,
 	RankFailureCandidatesData,
@@ -279,6 +281,7 @@ export interface MobileE2EMcpToolContractMap {
 		MeasureIosPerformanceData
 	>;
 	navigate_back: ToolContract<NavigateBackInput, NavigateBackData>;
+	press_key: ToolContract<PressKeyInput, PressKeyData>;
 	perform_action_with_evidence: ToolContract<
 		PerformActionWithEvidenceInput,
 		PerformActionWithEvidenceData

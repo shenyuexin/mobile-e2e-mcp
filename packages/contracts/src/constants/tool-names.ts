@@ -63,6 +63,7 @@ export const TOOL_NAMES = {
   tapElement: "tap_element",
   typeText: "type_text",
   typeIntoElement: "type_into_element",
+  pressKey: "press_key",
   scrollAndResolveUiTarget: "scroll_and_resolve_ui_target",
   scrollOnly: "scroll_only",
   scrollAndTapElement: "scroll_and_tap_element",

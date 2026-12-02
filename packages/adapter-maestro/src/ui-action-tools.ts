@@ -1,3 +1,4 @@
+import { runMacosTap, runMacosTypeText, runMacosTapElement, runMacosTypeIntoElement } from "./ui-action-macos.js";
 import type {
 	ReasonCode,
 	ScrollAndResolveUiTargetData,
@@ -271,14 +272,38 @@ export async function tapWithMaestroTool(
 	input: TapInput,
 ): Promise<ToolResult<TapData>> {
 	const startTime = Date.now();
-	if (input.platform === "macos") {
-		return buildMacosUnsupportedResult(input.sessionId, startTime, {
-			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-			x: input.x,
-			y: input.y,
-		} satisfies TapData);
-	}
-	if (!input.platform) {
+  if (input.platform === "macos") {
+    return runMacosTap(input, startTime);
+  }
+  if (
+    input.platform !== undefined
+    && (
+      (input.button !== undefined && input.button !== "left")
+      || (input.clickCount !== undefined && input.clickCount !== 1)
+      || (input.modifiers !== undefined && input.modifiers.length > 0)
+    )
+  ) {
+    return {
+      status: "failed",
+      reasonCode: REASON_CODES.unsupportedOperation,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        dryRun: Boolean(input.dryRun),
+        runnerProfile: input.runnerProfile ?? DEFAULT_RUNNER_PROFILE,
+        x: input.x,
+        y: input.y,
+        command: [],
+        exitCode: null,
+      },
+      nextSuggestions: [
+        "Desktop mouse button, clickCount and modifiers are only supported on platform macos; mobile taps stay left-click/single.",
+      ],
+    };
+  }
+if (!input.platform) {
 		return {
 			status: "failed",
 			reasonCode: REASON_CODES.configurationError,
@@ -460,13 +485,10 @@ export async function typeTextWithMaestroTool(
 	input: TypeTextInput,
 ): Promise<ToolResult<TypeTextData>> {
 	const startTime = Date.now();
-	if (input.platform === "macos") {
-		return buildMacosUnsupportedResult(input.sessionId, startTime, {
-			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-			text: input.text,
-		} satisfies TypeTextData);
-	}
-	if (!input.platform) {
+  if (input.platform === "macos") {
+    return runMacosTypeText(input, startTime);
+  }
+if (!input.platform) {
 		return {
 			status: "failed",
 			reasonCode: REASON_CODES.configurationError,
@@ -633,14 +655,38 @@ export async function tapElementWithMaestroTool(
 	input: TapElementInput,
 ): Promise<ToolResult<TapElementData>> {
 	const startTime = Date.now();
-	if (input.platform === "macos") {
-		return buildMacosUnsupportedResult(input.sessionId, startTime, {
-			...buildMacosUnsupportedCommandEnvelope(input.dryRun, "command"),
-			query: buildUiQuery(input),
-			supportLevel: "partial",
-		} satisfies TapElementData);
-	}
-	if (!input.platform) {
+  if (input.platform === "macos") {
+    return runMacosTapElement(input, startTime);
+  }
+  if (
+    input.platform !== undefined
+    && (
+      (input.button !== undefined && input.button !== "left")
+      || (input.clickCount !== undefined && input.clickCount !== 1)
+      || (input.modifiers !== undefined && input.modifiers.length > 0)
+    )
+  ) {
+    return {
+      status: "failed",
+      reasonCode: REASON_CODES.unsupportedOperation,
+      sessionId: input.sessionId,
+      durationMs: Date.now() - startTime,
+      attempts: 1,
+      artifacts: [],
+      data: {
+        dryRun: Boolean(input.dryRun),
+        runnerProfile: input.runnerProfile ?? DEFAULT_RUNNER_PROFILE,
+        query: buildUiQuery(input),
+        command: [],
+        exitCode: null,
+        supportLevel: "partial",
+      },
+      nextSuggestions: [
+        "Desktop mouse button, clickCount and modifiers are only supported on platform macos.",
+      ],
+    };
+  }
+if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
 		return {
@@ -862,16 +908,10 @@ export async function typeIntoElementWithMaestroTool(
 	input: TypeIntoElementInput,
 ): Promise<ToolResult<TypeIntoElementData>> {
 	const startTime = Date.now();
-	if (input.platform === "macos") {
-		return buildMacosUnsupportedResult(input.sessionId, startTime, {
-			...buildMacosUnsupportedCommandsEnvelope(input.dryRun, "commands"),
-			query: buildUiQuery(input),
-			value: input.value,
-			resolution: buildMacosUnsupportedUiTargetResolution(buildUiQuery(input)),
-			supportLevel: "partial",
-		} satisfies TypeIntoElementData);
-	}
-	if (!input.platform) {
+  if (input.platform === "macos") {
+    return runMacosTypeIntoElement(input, startTime);
+  }
+if (!input.platform) {
 		const runnerProfile = input.runnerProfile ?? DEFAULT_RUNNER_PROFILE;
 		const query = buildUiQuery(input);
 		return {
