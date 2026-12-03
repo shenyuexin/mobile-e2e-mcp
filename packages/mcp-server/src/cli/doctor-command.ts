@@ -3,14 +3,16 @@ import {
   type IosSimulatorKeyboardReorderResult,
 } from "@mobile-e2e-mcp/adapter-maestro";
 import path from "node:path";
-import { TOOL_NAMES, type DoctorData, type DoctorInput, type ToolResult } from "@mobile-e2e-mcp/contracts";
+import { TOOL_NAMES, type DoctorData, type DoctorInput, type Platform, type ToolResult } from "@mobile-e2e-mcp/contracts";
 import type { MobileE2EMcpServer } from "../server.js";
 import { auditSelectorContracts } from "./selector-contract-audit.js";
+import { parseCliPlatform } from "./types.js";
 
 export interface DoctorCommandOptions {
   json: boolean;
   includeUnavailable: boolean;
   fixKeyboard: boolean;
+  platform?: Platform;
   checkSelectors?: string;
   appSource?: string;
   help: boolean;
@@ -56,11 +58,12 @@ export function buildVersionWarnings(result: ToolResult<DoctorData>): string[] {
 function printDoctorHelp(): void {
   console.log(`Usage: mobile-e2e-mcp doctor [options]
 
-Check local Android/iOS toolchains, booted devices, and host readiness.
+Check local Android/iOS/macOS toolchains, booted devices, and host readiness.
 
 Options:
   --json                 Print raw structured JSON result
   --include-unavailable  Include unavailable / offline devices in output
+  --platform <ios|android|macos>  Scope checks and device probes to one platform
   --fix-keyboard         Reorder booted iOS simulator AppleKeyboards so en_* sits first
   --check-selectors [dir]  Audit flow/journey selectors against app source (default: cwd)
   --app-source <dir>     App source directory used by --check-selectors
@@ -82,6 +85,27 @@ export function parseDoctorArgs(argv: string[]): DoctorCommandOptions {
       options.includeUnavailable = true;
     } else if (arg === "--fix-keyboard") {
       options.fixKeyboard = true;
+    } else if (arg === "--platform") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("-")) {
+        options.error = "--platform requires a value (ios, android, or macos).";
+        return options;
+      }
+      const parsed = parseCliPlatform(next);
+      if (!parsed) {
+        options.error = `Invalid --platform "${next}". Expected one of: android, ios, macos.`;
+        return options;
+      }
+      options.platform = parsed;
+      i += 1;
+    } else if (arg.startsWith("--platform=")) {
+      const value = arg.slice("--platform=".length);
+      const parsed = parseCliPlatform(value);
+      if (!parsed) {
+        options.error = `Invalid --platform "${value}". Expected one of: android, ios, macos.`;
+        return options;
+      }
+      options.platform = parsed;
     } else if (arg === "--check-selectors") {
       const next = argv[i + 1];
       options.checkSelectors = next && !next.startsWith("-") ? next : process.cwd();
@@ -127,12 +151,19 @@ export function formatDoctorReport(result: ToolResult<DoctorData>): string {
   lines.push("");
   const androidDevices = result.data.devices?.android ?? [];
   const iosDevices = result.data.devices?.ios ?? [];
-  lines.push(`Devices detected: Android=${androidDevices.length}, iOS=${iosDevices.length}`);
+  const macosDevices = result.data.devices?.macos ?? [];
+  const showMacos = macosDevices.length > 0 || result.data.platform === "macos";
+  lines.push(
+    `Devices detected: Android=${androidDevices.length}, iOS=${iosDevices.length}${showMacos ? `, macOS=${macosDevices.length}` : ""}`,
+  );
   for (const device of androidDevices) {
     lines.push(`  - [android] ${device.id}${device.name ? ` (${device.name})` : ""} state=${device.state ?? "unknown"}`);
   }
   for (const device of iosDevices) {
     lines.push(`  - [ios]     ${device.id}${device.name ? ` (${device.name})` : ""} state=${device.state ?? "unknown"}`);
+  }
+  for (const device of macosDevices) {
+    lines.push(`  - [macos]   ${device.id}${device.name ? ` (${device.name})` : ""} state=${device.state ?? "unknown"}`);
   }
 
   const actionableGuidance = (result.data.guidance ?? []).filter((item) => item.status !== "pass");
@@ -181,6 +212,7 @@ export async function executeDoctor(
 
   let result = await server.invoke(TOOL_NAMES.doctor, {
     includeUnavailable: options.includeUnavailable,
+    ...(options.platform ? { platform: options.platform } : {}),
   } satisfies DoctorInput);
 
   let keyboardFixes: IosSimulatorKeyboardReorderResult[] | undefined;
@@ -196,6 +228,7 @@ export async function executeDoctor(
     if (keyboardFixes.some((item) => item.changed)) {
       result = await server.invoke(TOOL_NAMES.doctor, {
         includeUnavailable: options.includeUnavailable,
+        ...(options.platform ? { platform: options.platform } : {}),
       } satisfies DoctorInput);
     }
   }

@@ -33,6 +33,8 @@ export interface SessionContext {
   platform: Platform;
   runnerProfile: RunnerProfile;
   deviceId?: string;
+  appId?: string;
+  appBundlePath?: string;
 }
 
 /** Args for navigateBack. */
@@ -58,6 +60,7 @@ export interface McpToolInterface {
     launchEnv?: Record<string, string>;
     terminateRunning?: boolean;
     launchUrl?: string;
+    appBundlePath?: string;
   }): Promise<ToolResult<LaunchAppData>>;
   terminateApp?(args: { appId: string }): Promise<ToolResult<TerminateAppData>>;
   waitForUiStable(args: { timeoutMs: number }): Promise<ToolResult<WaitForUiStableData>>;
@@ -106,6 +109,7 @@ export function createMcpAdapter(
     platform: ctx.platform,
     runnerProfile: ctx.runnerProfile,
     deviceId: ctx.deviceId,
+    ...(ctx.platform === "macos" && ctx.appId ? { appId: ctx.appId } : {}),
   });
 
   return {
@@ -113,6 +117,7 @@ export function createMcpAdapter(
       invoke("launch_app", {
         ...baseInput(),
         appId: args.appId,
+        ...(args.appBundlePath ?? ctx.appBundlePath ? { appBundlePath: args.appBundlePath ?? ctx.appBundlePath } : {}),
         ...(args.launchEnv ? { launchEnv: args.launchEnv } : {}),
         ...(args.launchUrl ? { launchUrl: args.launchUrl } : {}),
         ...(args.terminateRunning !== undefined ? { terminateRunning: args.terminateRunning } : {}),

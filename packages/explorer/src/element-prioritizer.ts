@@ -46,6 +46,8 @@ const INTERACTIVE_TYPES = new Set([
   "ListItem",
   "Link",
   "Image",
+  "PopUpButton",
+  "RadioButton",
   // Android fully-qualified class names
   "android.widget.Button",
   "android.widget.ListView",
@@ -95,6 +97,14 @@ const NON_INTERACTIVE_TYPES = new Set([
   "GenericElement",
   "Heading",
   "Application",
+  "Window",
+  "MenuBar",
+  "MenuBarItem",
+  "Toolbar",
+  "SplitGroup",
+  "ScrollArea",
+  "WindowControl",
+  "SortButton",
   // Android fully-qualified class names
   "android.widget.TextView",
   "android.widget.ImageView",
@@ -357,6 +367,14 @@ export function isNonInteractive(el: UiHierarchy): boolean {
     return true;
   }
 
+  // macOS window traffic lights and table sort headers are AX chrome: even when
+  // AX reports an AXPress action they have no navigable destination. The helper
+  // maps their locale-independent subroles to these exact normalized types.
+  const elementType = el.elementType ?? el.className ?? "";
+  if (elementType === "WindowControl" || elementType === "SortButton") {
+    return true;
+  }
+
   // Generic layout containers
   if (
     NON_INTERACTIVE_TYPES.has(el.elementType ?? "") ||
@@ -532,6 +550,9 @@ export function findClickableElements(
 ): ClickableTarget[] {
   const isIosPlatform =
     config.platform === "ios-simulator" || config.platform === "ios-device";
+  // macOS window traffic-light controls and untitled AX widgets have no stable
+  // identifier; tapping them cannot navigate and would trip the circuit breaker.
+  const isMacosPlatform = config.platform === "macos";
   const presentationRoot = isIosPlatform
     ? inspectIosPresentationScope(uiTree).activeRoot
     : uiTree;
@@ -546,8 +567,9 @@ export function findClickableElements(
       if (!isElementWithinScopeBounds(el, config.scopeBounds)) return false;
       // Exclude UIKit/SwiftUI popover dismissal backdrop
       if (isPopoverDismissRegion(el)) return false;
-      // Must be interactive
+      // Must be interactive and enabled
       if (!isInteractive(el)) return false;
+      if (el.enabled === false) return false;
       // Exclude toggles (SPEC §4.4)
       if (isToggle(el)) return false;
       // Exclude text inputs
@@ -574,6 +596,9 @@ export function findClickableElements(
         el.text ||
         getSemanticLabel(el)
       );
+      if (isMacosPlatform && !(el.resourceId || el.contentDesc || el.accessibilityLabel || el.text)) {
+        return false;
+      }
       if (containerClassPattern.test(el.className || '') && !hasStableId) {
         return false;
       }

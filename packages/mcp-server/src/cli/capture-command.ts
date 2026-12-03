@@ -257,7 +257,7 @@ with optional iOS simulator appearance / 9:41 showcase status-bar lifecycle mana
 
 Options:
   --config <path>                Project config path (default: .e2e/config.yaml)
-  --platform <ios|android>       Target platform override
+  --platform <ios|android|macos>  Target platform override
   --device-id <id>               Target device ID or simulator UDID
   --device-family <family>       Auto-select idle iOS simulator (ipad|ipad-mini|iphone|duo|any)
   --slot-prefix <prefix>         Worktree simulator slot prefix (e.g. App-UT-)

@@ -6,7 +6,7 @@
  * Accuracy target: >=95% across >=30 operations.
  */
 
-import type { McpToolInterface, UiHierarchy } from "./types.js";
+import type { ExplorerPlatform, McpToolInterface, UiHierarchy } from "./types.js";
 import type { BackAffordance, BacktrackLadderContext, BacktrackTapSelector, CachedBackStrategy } from "./backtrack-core.js";
 import { runAndroidBacktrackLadder } from "./backtrack-android.js";
 import { runIosBacktrackLadder } from "./backtrack-ios.js";
@@ -24,7 +24,7 @@ import { hashUiStructure } from "./page-registry.js";
  */
 export function createBacktracker(
   mcp: McpToolInterface,
-  platform: "ios-simulator" | "ios-device" | "android-emulator" | "android-device" = "ios-simulator",
+  platform: ExplorerPlatform = "ios-simulator",
   appId?: string,
 ) {
   const platformHooks = resolveExplorerPlatformHooks(platform);

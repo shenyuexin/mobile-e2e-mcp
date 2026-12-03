@@ -32,6 +32,7 @@ export interface ExploreFlags {
   failureStrategy?: FailureStrategy;
   destructiveActionPolicy?: DestructiveActionPolicy;
   deviceId?: string;
+  appBundlePath?: string;
   launchEnv?: Record<string, string>;
   exportFlows?: string;
   seedFlow?: string;
@@ -45,7 +46,7 @@ export interface ExploreFlags {
 }
 
 const VALID_MODES: ExplorationMode[] = ["smoke", "scoped", "full"];
-const VALID_PLATFORMS: ExplorerPlatform[] = ["ios-simulator", "ios-device", "android-emulator", "android-device"];
+const VALID_PLATFORMS: ExplorerPlatform[] = ["ios-simulator", "ios-device", "android-emulator", "android-device", "macos"];
 
 function printHelp(): void {
   console.log(`
@@ -54,8 +55,9 @@ Usage: mobile-e2e-mcp explore [options]
 Options:
   --mode <mode>             Exploration mode: smoke, scoped (default), full
   --app-id <id>             Application Bundle ID / Package Name
-  --platform <platform>     Target platform: ios-simulator, ios-device, android-emulator, android-device
+  --platform <platform>     Target platform: ios-simulator, ios-device, android-emulator, android-device, macos
   --device-id <udid>        Target device or simulator UDID
+  --app-bundle-path <path>  Native macOS .app bundle to launch
   --launch-env <KEY=VAL>    Inject app launch env var (repeatable, iOS SIMCTL_CHILD_*)
   --max-depth <n>           Maximum exploration depth (default: mode-based: 5/8/∞)
   --timeout-ms <ms>         Total timeout in milliseconds (default: 300000)
@@ -293,6 +295,14 @@ export function parseExploreFlags(argv: string[]): ExploreFlags {
       }
       flags.deviceId = next;
       i++;
+    } else if (arg === "--app-bundle-path") {
+      const missing = requireFlagValue(arg, next);
+      if (missing) {
+        flags.error = missing;
+        return flags;
+      }
+      flags.appBundlePath = next;
+      i++;
     } else if (arg === "--launch-env") {
       const missing = requireFlagValue(arg, next, true);
       if (missing) {
@@ -355,6 +365,7 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
   if (flags.scopeContainerId) overrides.scopeContainerId = flags.scopeContainerId;
   if (flags.scopeBounds) overrides.scopeBounds = flags.scopeBounds;
   if (flags.deviceId) overrides.deviceId = flags.deviceId;
+  if (flags.appBundlePath) overrides.appBundlePath = flags.appBundlePath;
   if (flags.redact) {
     overrides.redaction = {
       enabled: true,
@@ -397,6 +408,7 @@ export async function explore(argv: string[], server: InvokableServer): Promise<
   const result = await runExplore(server, {
     ...finalConfig,
     deviceId: flags.deviceId ?? finalConfig.deviceId,
+    appBundlePath: flags.appBundlePath ?? finalConfig.appBundlePath,
     launchEnv: flags.launchEnv,
     configPath: flags.configPath,
     skipInterview: flags.noPrompt,

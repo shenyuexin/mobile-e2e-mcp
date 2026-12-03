@@ -46,7 +46,7 @@ import {
   type ResolveUiTargetData,
   type ResolveUiTargetInput,
   type DeviceInfo,
-  type DoctorCheck,
+  type DoctorData,
   type DoctorInput,
   type ExecuteIntentData,
   type ExecuteIntentInput,
@@ -873,9 +873,7 @@ export async function installAppWithMaestro(input: InstallAppInput): Promise<Too
   return installAppWithRuntime(input);
 }
 
-export async function runDoctor(
-  input: DoctorInput = {},
-): Promise<ToolResult<{ checks: DoctorCheck[]; devices: { android: DeviceInfo[]; ios: DeviceInfo[] }; guidance: Array<{ dependency: string; status: "pass" | "warn" | "fail"; platformScope: "android" | "ios" | "cross"; installCommands: string[]; verifyCommands: string[]; envHints: string[] }> }>> {
+export async function runDoctor(input: DoctorInput = {}): Promise<ToolResult<DoctorData>> {
   return runDoctorWithMaestro(input);
 }
 

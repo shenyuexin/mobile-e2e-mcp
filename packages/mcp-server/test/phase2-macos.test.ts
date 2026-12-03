@@ -7,7 +7,6 @@ import {
   isSupportedRunnerProfile,
   SUPPORTED_RUNNER_PROFILES,
 } from "@mobile-e2e-mcp/contracts";
-import { MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE } from "@mobile-e2e-mcp/explorer";
 import { defaultRecordingExtensionForPlatform } from "../src/cli/run-command.ts";
 import { executeVerifyJourney } from "../src/cli/verify-journeys.ts";
 import {
@@ -125,15 +124,25 @@ test("CLI verify --platform macos --dry-run exits 0", async () => {
   }
 });
 
-test("CLI verify --platform macos --explore exits 2 with Explorer rejection", async () => {
+test("CLI verify --platform macos --explore is accepted and skipped in dry-run", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-phase2-cli-explore-"));
+  const flowPath = path.join(dir, "desktop.yaml");
+  await mkdir(path.join(dir, ".e2e"), { recursive: true });
+  await writeFile(flowPath, FLOW, "utf8");
+  await writeFile(path.join(dir, ".e2e", "config.yaml"), "version: 1\nplatform: macos\nappId: " + BUNDLE_ID + "\n", "utf8");
+  const invocations: Invocation[] = [];
   try {
     const out = await captureConsole(() =>
-      runUnifiedCli(["verify", "--platform", "macos", "--explore"], {}, dir),
+      runUnifiedCli(
+        ["verify", "--platform", "macos", "--app-id", BUNDLE_ID, "--flows", flowPath, "--explore", "--dry-run", "--json"],
+        { createServer: () => createMockServer(invocations) },
+        dir,
+      ),
     );
-    assert.equal(out.result, 2);
-    assert.match(out.stderr, /Explorer|not supported in Phase 0/);
-    assert.match(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE, /AXUIElement/);
+    assert.equal(out.result, 0, `verify failed: ${out.stderr}`);
+    assert.equal(out.stderr.includes("not supported in Phase 0"), false);
+    const summary = JSON.parse(out.stdout);
+    assert.equal(summary.explorer.status, "skipped_dry_run");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

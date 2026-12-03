@@ -6,11 +6,12 @@ import type {
 	DeviceInfo,
 	DoctorCheck,
 	DoctorInput,
+	Platform,
 	ReasonCode,
 	RunnerProfile,
 	ToolResult,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { assertNever, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import {
 	collectHarnessChecks,
 	getInstallArtifactSpec,
@@ -18,6 +19,7 @@ import {
 	resolveInstallArtifactPath,
 	summarizeInfoCheck,
 } from "./device-runtime.js";
+import { buildCapabilityProfile } from "./capability-model.js";
 import {
 	buildDoctorGuidance,
 	type DoctorGuidanceItem,
@@ -50,8 +52,9 @@ const DEFAULT_DEVICE_COMMAND_TIMEOUT_MS = 5000;
 
 type DoctorToolData = {
 	checks: DoctorCheck[];
-	devices: { android: DeviceInfo[]; ios: DeviceInfo[] };
+	devices: { android: DeviceInfo[]; ios: DeviceInfo[]; macos?: DeviceInfo[] };
 	guidance: DoctorGuidanceItem[];
+	platform?: Platform;
 };
 
 function summarizeDeviceCheck(name: string, count: number): DoctorCheck {
@@ -860,19 +863,38 @@ export async function collectMacosTccChecks(
 	}
 }
 
-export function isDoctorCriticalFailure(check: DoctorCheck): boolean {
-	return [
-		"node",
-		"pnpm",
-		"python3",
-		"adb",
-		"xcrun simctl",
-		"maestro",
-		"sample harness config",
-	].includes(check.name);
+const UNSCOPED_CRITICAL_CHECKS: readonly string[] = [
+	"node",
+	"pnpm",
+	"python3",
+	"adb",
+	"xcrun simctl",
+	"maestro",
+	"sample harness config",
+];
+
+/** Exhaustive per-platform critical check names; desktop drops mobile-only probes. */
+function criticalChecksForPlatform(platform: Platform): readonly string[] {
+	switch (platform) {
+		case "android":
+			return ["node", "pnpm", "python3", "adb", "maestro", "sample harness config"];
+		case "ios":
+			return ["node", "pnpm", "python3", "xcrun simctl", "maestro", "sample harness config"];
+		case "macos":
+			return ["node", "pnpm", "xcrun swiftc", "macos desktop host", "sample harness config"];
+		default:
+			return assertNever(platform, "doctor critical checks");
+	}
 }
 
-export function classifyDoctorOutcome(checks: DoctorCheck[]): {
+export function isDoctorCriticalFailure(check: DoctorCheck, platform?: Platform): boolean {
+	if (platform === undefined) {
+		return UNSCOPED_CRITICAL_CHECKS.includes(check.name);
+	}
+	return criticalChecksForPlatform(platform).includes(check.name);
+}
+
+export function classifyDoctorOutcome(checks: DoctorCheck[], platform?: Platform): {
 	status: ToolResult<{
 		checks: DoctorCheck[];
 		devices: { android: DeviceInfo[]; ios: DeviceInfo[] };
@@ -881,7 +903,7 @@ export function classifyDoctorOutcome(checks: DoctorCheck[]): {
 } {
 	if (
 		checks.some(
-			(check) => check.status === "fail" && isDoctorCriticalFailure(check),
+			(check) => check.status === "fail" && isDoctorCriticalFailure(check, platform),
 		)
 	) {
 		return { status: "failed", reasonCode: REASON_CODES.configurationError };
@@ -892,12 +914,367 @@ export function classifyDoctorOutcome(checks: DoctorCheck[]): {
 	return { status: "success", reasonCode: REASON_CODES.ok };
 }
 
-export async function runDoctorWithMaestro(
-	input: DoctorInput = {},
+function buildMacosDeviceList(includeUnavailable: boolean): DeviceInfo[] {
+	const darwinHost = process.platform === "darwin";
+	if (!darwinHost && !includeUnavailable) return [];
+	return [
+		{
+			id: "macos-local",
+			name: "macOS local desktop host",
+			platform: "macos",
+			state: darwinHost ? "available" : "unavailable",
+			available: darwinHost,
+			capabilities: buildCapabilityProfile("macos", "native_macos"),
+		},
+	];
+}
+
+function scopeDoctorDevices(
+	devices: { android: DeviceInfo[]; ios: DeviceInfo[] },
+	includeUnavailable: boolean,
+	platform?: Platform,
+): DoctorToolData["devices"] {
+	switch (platform) {
+		case undefined:
+			return {
+				android: devices.android,
+				ios: devices.ios,
+				macos: buildMacosDeviceList(includeUnavailable),
+			};
+		case "macos":
+			return { android: [], ios: [], macos: buildMacosDeviceList(includeUnavailable) };
+		case "ios":
+			return { android: [], ios: devices.ios, macos: [] };
+		case "android":
+			return { android: devices.android, ios: [], macos: [] };
+		default:
+			return assertNever(platform, "doctor scoped devices");
+	}
+}
+
+function finalizeDoctorResult({
+	checks,
+	devices,
+	platform,
+	includeUnavailable,
+	startTime,
+	sessionId,
+}: {
+	checks: DoctorCheck[];
+	devices: { android: DeviceInfo[]; ios: DeviceInfo[] };
+	platform?: Platform;
+	includeUnavailable: boolean;
+	startTime: number;
+	sessionId: string;
+}): ToolResult<DoctorToolData> {
+	const { status, reasonCode } = classifyDoctorOutcome(checks, platform);
+	const { guidance, nextSuggestions } = buildDoctorGuidance(checks);
+	return {
+		status,
+		reasonCode,
+		sessionId,
+		durationMs: Date.now() - startTime,
+		attempts: 1,
+		artifacts: [],
+		data: {
+			checks,
+			devices: scopeDoctorDevices(devices, includeUnavailable, platform),
+			guidance,
+			...(platform ? { platform } : {}),
+		},
+		nextSuggestions,
+	};
+}
+
+async function collectWdaCheck(): Promise<DoctorCheck> {
+	// Lightweight pre-flight probe only; must stay on /status, not /source hierarchy capture.
+	const wdaBackend = new WdaRealDeviceBackend();
+	const wdaProbe = await wdaBackend.probePreflightReadiness(
+		process.env.DEVICE_ID ?? "doctor",
+	);
+	return summarizeInfoCheck(
+		"wda",
+		wdaProbe.available ? "pass" : "warn",
+		wdaProbe.available
+			? "WDA lightweight pre-flight probe is responding on localhost:8100."
+			: (wdaProbe.error ??
+					"WDA is not responding on localhost:8100. Run 'iproxy 8100 8100 --udid <udid> &' first."),
+	);
+}
+
+async function collectTraceProcessorCheck(repoRoot: string): Promise<DoctorCheck> {
+	try {
+		const resolvedTraceProcessorPath = resolveTraceProcessorPath();
+		return resolvedTraceProcessorPath
+			? await checkCommandVersion(
+					repoRoot,
+					resolvedTraceProcessorPath,
+					["--help"],
+					"trace_processor",
+				)
+			: summarizeInfoCheck(
+					"trace_processor",
+					"fail",
+					"trace_processor was not found on PATH and no known fallback location was detected.",
+				);
+	} catch (error) {
+		return summarizeInfoCheck(
+			"trace_processor",
+			"fail",
+			error instanceof Error ? error.message : String(error),
+		);
+	}
+}
+
+async function collectDeprecatedIdbChecks(repoRoot: string): Promise<DoctorCheck[]> {
+	const checks: DoctorCheck[] = [];
+	let idbCliPath: string | undefined;
+	let idbCompanionPath: string | undefined;
+	try {
+		idbCliPath = resolveIdbCliPath();
+		idbCompanionPath = resolveIdbCompanionPath();
+		if (idbCliPath) {
+			const idbCheck = await checkCommandVersion(
+				repoRoot,
+				idbCliPath,
+				["--help"],
+				"idb (deprecated)",
+			);
+			if (idbCheck.status === "pass") {
+				idbCheck.status = "warn";
+				idbCheck.detail =
+					"idb is available but deprecated. WARNING: idb is deprecated, migrate to xcrun simctl/devicectl.";
+			}
+			checks.push(idbCheck);
+		} else {
+			checks.push(
+				summarizeInfoCheck(
+					"idb (deprecated)",
+					"warn",
+					"idb not configured (deprecated - migrate to xcrun simctl/devicectl).",
+				),
+			);
+		}
+		checks.push(
+			summarizeInfoCheck(
+				"idb companion (deprecated)",
+				"warn",
+				idbCompanionPath
+					? "idb_companion available but deprecated."
+					: "idb_companion not configured (deprecated).",
+			),
+		);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		checks.push(summarizeInfoCheck("idb (deprecated)", "fail", message));
+		checks.push(summarizeInfoCheck("idb companion (deprecated)", "warn", message));
+	}
+	try {
+		const idbTargetResult = await executeRunner(
+			buildIdbCommand(["list-targets"]),
+			repoRoot,
+			process.env,
+			{ timeoutMs: DEFAULT_DEVICE_COMMAND_TIMEOUT_MS },
+		);
+		const targetUdid = process.env.SIM_UDID ?? DEFAULT_IOS_SIMULATOR_UDID;
+		checks.push(
+			summarizeInfoCheck(
+				"idb target visibility (deprecated)",
+				"warn",
+				idbTargetResult.exitCode === 0 &&
+					idbTargetResult.stdout.includes(targetUdid)
+					? `idb can see target ${targetUdid} (deprecated - migrate to simctl).`
+					: `idb could not confirm target ${targetUdid} (deprecated backend).`,
+			),
+		);
+	} catch {
+		checks.push(
+			summarizeInfoCheck(
+				"idb target visibility (deprecated)",
+				"warn",
+				"idb target visibility check skipped (deprecated backend).",
+			),
+		);
+	}
+	return checks;
+}
+
+async function collectIosToolChecks(repoRoot: string): Promise<DoctorCheck[]> {
+	const checks: DoctorCheck[] = [];
+	checks.push(
+		await checkCommandVersion(repoRoot, "xcrun", ["simctl", "help"], "xcrun simctl"),
+		await checkCommandVersion(repoRoot, "xcrun", ["xctrace", "version"], "xcrun xctrace"),
+		await checkCommandVersion(repoRoot, "xcrun", ["devicectl", "help"], "xcrun devicectl"),
+		await checkCommandVersion(repoRoot, "axe", ["--version"], "axe"),
+		await checkCommandVersion(repoRoot, "iproxy", ["--version"], "iproxy"),
+		await collectWdaCheck(),
+	);
+	checks.push(...(await collectDeprecatedIdbChecks(repoRoot)));
+	return checks;
+}
+
+async function collectAndroidToolChecks(repoRoot: string): Promise<DoctorCheck[]> {
+	return [
+		await checkCommandVersion(repoRoot, "adb", ["version"], "adb"),
+		await checkCommandVersion(repoRoot, "maestro", ["--version"], "maestro"),
+		await collectTraceProcessorCheck(repoRoot),
+	];
+}
+
+/** Mobile runner artifacts have no macOS counterpart (desktop apps launch from a bundle path). */
+function includeInstallArtifactChecks(platform?: Platform): boolean {
+	switch (platform) {
+		case undefined:
+		case "android":
+		case "ios":
+			return true;
+		case "macos":
+			return false;
+		default:
+			return assertNever(platform, "doctor artifact checks");
+	}
+}
+
+/** Mobile launch-URL/adb probes are advisory and must not gate a desktop host. */
+function filterHarnessChecks(checks: DoctorCheck[], platform?: Platform): DoctorCheck[] {
+	switch (platform) {
+		case "macos":
+			return checks.filter((check) => check.name.startsWith("sample "));
+		case undefined:
+		case "ios":
+		case "android":
+			return checks;
+		default:
+			return assertNever(platform, "doctor harness checks");
+	}
+}
+
+async function collectSharedChecks(repoRoot: string, platform?: Platform): Promise<DoctorCheck[]> {
+	const checks: DoctorCheck[] = [
+		await checkCommandVersion(repoRoot, "node", ["--version"], "node"),
+		await checkCommandVersion(repoRoot, "pnpm", ["--version"], "pnpm"),
+		...filterHarnessChecks(await collectHarnessChecks(repoRoot), platform),
+	];
+	if (includeInstallArtifactChecks(platform)) {
+		checks.push(...collectArtifactChecks(repoRoot));
+	}
+	return checks;
+}
+
+async function collectCommonChecks(repoRoot: string): Promise<DoctorCheck[]> {
+	return [
+		await checkCommandVersion(repoRoot, "python3", ["--version"], "python3"),
+		...(await collectInstallStateChecks(repoRoot)),
+		...(await collectRuntimeStateChecks(repoRoot)),
+	];
+}
+
+async function runMacosDoctor(
+	input: DoctorInput,
+	repoRoot: string,
+	startTime: number,
+	sessionId: string,
 ): Promise<ToolResult<DoctorToolData>> {
-	const repoRoot = resolveRepoPath();
-	const startTime = Date.now();
-	const sessionId = `doctor-${Date.now()}`;
+	const checks = await collectSharedChecks(repoRoot, "macos");
+	checks.push(
+		await checkCommandVersion(repoRoot, "xcrun", ["--find", "swiftc"], "xcrun swiftc"),
+	);
+	const isDarwin = process.platform === "darwin";
+	checks.push({
+		name: "macos desktop host",
+		status: isDarwin ? "pass" : "fail",
+		detail: isDarwin
+			? "macOS desktop host is available."
+			: "macOS desktop checks require a Darwin host.",
+	});
+	checks.push(...(await collectMacosTccChecks(repoRoot, { force: true })));
+	return finalizeDoctorResult({
+		checks,
+		devices: { android: [], ios: [] },
+		platform: "macos",
+		includeUnavailable: input.includeUnavailable ?? false,
+		startTime,
+		sessionId,
+	});
+}
+
+async function runIosDoctor(
+	input: DoctorInput,
+	repoRoot: string,
+	startTime: number,
+	sessionId: string,
+): Promise<ToolResult<DoctorToolData>> {
+	const checks: DoctorCheck[] = [
+		...(await collectSharedChecks(repoRoot)),
+		...(await collectCommonChecks(repoRoot)),
+	];
+	const devices = await listAvailableDevicesRuntime(
+		repoRoot,
+		input.includeUnavailable ?? false,
+	);
+	checks.push(...(await collectIosToolChecks(repoRoot)));
+	checks.push(
+		summarizeDeviceCheck(
+			"ios simulators",
+			devices.ios.filter((device) => device.available).length,
+		),
+	);
+	checks.push(
+		...(await collectIosPerformanceEnvironmentChecks(repoRoot, devices.ios)),
+	);
+	checks.push(
+		...(await collectIosKeyboardDoctorChecks(repoRoot, devices.ios)),
+	);
+	return finalizeDoctorResult({
+		checks,
+		devices,
+		platform: "ios",
+		includeUnavailable: input.includeUnavailable ?? false,
+		startTime,
+		sessionId,
+	});
+}
+
+async function runAndroidDoctor(
+	input: DoctorInput,
+	repoRoot: string,
+	startTime: number,
+	sessionId: string,
+): Promise<ToolResult<DoctorToolData>> {
+	const checks: DoctorCheck[] = [
+		...(await collectSharedChecks(repoRoot)),
+		...(await collectCommonChecks(repoRoot)),
+	];
+	const devices = await listAvailableDevicesRuntime(
+		repoRoot,
+		input.includeUnavailable ?? false,
+	);
+	checks.push(...(await collectAndroidToolChecks(repoRoot)));
+	checks.push(
+		summarizeDeviceCheck(
+			"android devices",
+			devices.android.filter((device) => device.available).length,
+		),
+	);
+	checks.push(
+		...(await collectPerformanceEnvironmentChecks(repoRoot, devices.android)),
+	);
+	return finalizeDoctorResult({
+		checks,
+		devices,
+		platform: "android",
+		includeUnavailable: input.includeUnavailable ?? false,
+		startTime,
+		sessionId,
+	});
+}
+
+async function runUnscopedDoctor(
+	input: DoctorInput,
+	repoRoot: string,
+	startTime: number,
+	sessionId: string,
+): Promise<ToolResult<DoctorToolData>> {
 	const checks: DoctorCheck[] = [];
 
 	checks.push(
@@ -941,123 +1318,13 @@ export async function runDoctorWithMaestro(
 		await checkCommandVersion(repoRoot, "iproxy", ["--version"], "iproxy"),
 	);
 
-	// WDA lightweight pre-flight probe (must stay on /status, not /source hierarchy capture)
-	const wdaBackend = new WdaRealDeviceBackend();
-	const wdaProbe = await wdaBackend.probePreflightReadiness(
-		process.env.DEVICE_ID ?? "doctor",
-	);
-	checks.push(
-		summarizeInfoCheck(
-			"wda",
-			wdaProbe.available ? "pass" : "warn",
-			wdaProbe.available
-				? "WDA lightweight pre-flight probe is responding on localhost:8100."
-				: (wdaProbe.error ??
-						"WDA is not responding on localhost:8100. Run 'iproxy 8100 8100 --udid <udid> &' first."),
-		),
-	);
+	checks.push(await collectWdaCheck());
 
 	checks.push(
 		await checkCommandVersion(repoRoot, "maestro", ["--version"], "maestro"),
 	);
-	try {
-		const resolvedTraceProcessorPath = resolveTraceProcessorPath();
-		checks.push(
-			resolvedTraceProcessorPath
-				? await checkCommandVersion(
-						repoRoot,
-						resolvedTraceProcessorPath,
-						["--help"],
-						"trace_processor",
-					)
-				: summarizeInfoCheck(
-						"trace_processor",
-						"fail",
-						"trace_processor was not found on PATH and no known fallback location was detected.",
-					),
-		);
-	} catch (error) {
-		checks.push(
-			summarizeInfoCheck(
-				"trace_processor",
-				"fail",
-				error instanceof Error ? error.message : String(error),
-			),
-		);
-	}
-	let idbCliPath: string | undefined;
-	let idbCompanionPath: string | undefined;
-	try {
-		idbCliPath = resolveIdbCliPath();
-		idbCompanionPath = resolveIdbCompanionPath();
-		if (idbCliPath) {
-			const idbCheck = await checkCommandVersion(
-				repoRoot,
-				idbCliPath,
-				["--help"],
-				"idb (deprecated)",
-			);
-			if (idbCheck.status === "pass") {
-				idbCheck.status = "warn";
-				idbCheck.detail =
-					"idb is available but deprecated. WARNING: idb is deprecated, migrate to xcrun simctl/devicectl.";
-			}
-			checks.push(idbCheck);
-		} else {
-			checks.push(
-				summarizeInfoCheck(
-					"idb (deprecated)",
-					"warn",
-					"idb not configured (deprecated - migrate to xcrun simctl/devicectl).",
-				),
-			);
-		}
-		checks.push(
-			summarizeInfoCheck(
-				"idb companion (deprecated)",
-				"warn",
-				idbCompanionPath
-					? "idb_companion available but deprecated."
-					: "idb_companion not configured (deprecated).",
-			),
-		);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		checks.push(summarizeInfoCheck("idb (deprecated)", "fail", message));
-		checks.push(
-			summarizeInfoCheck("idb companion (deprecated)", "warn", message),
-		);
-	}
-	try {
-		const idbTargetResult = await executeRunner(
-			buildIdbCommand(["list-targets"]),
-			repoRoot,
-			process.env,
-			{ timeoutMs: DEFAULT_DEVICE_COMMAND_TIMEOUT_MS },
-		);
-		const targetUdid = process.env.SIM_UDID ?? DEFAULT_IOS_SIMULATOR_UDID;
-		checks.push(
-			summarizeInfoCheck(
-				"idb target visibility (deprecated)",
-				idbTargetResult.exitCode === 0 &&
-					idbTargetResult.stdout.includes(targetUdid)
-					? "warn"
-					: "warn",
-				idbTargetResult.exitCode === 0 &&
-					idbTargetResult.stdout.includes(targetUdid)
-					? `idb can see target ${targetUdid} (deprecated - migrate to simctl).`
-					: `idb could not confirm target ${targetUdid} (deprecated backend).`,
-			),
-		);
-	} catch {
-		checks.push(
-			summarizeInfoCheck(
-				"idb target visibility (deprecated)",
-				"warn",
-				"idb target visibility check skipped (deprecated backend).",
-			),
-		);
-	}
+	checks.push(await collectTraceProcessorCheck(repoRoot));
+	checks.push(...(await collectDeprecatedIdbChecks(repoRoot)));
 
 	checks.push(...(await collectHarnessChecks(repoRoot)));
 	checks.push(...collectArtifactChecks(repoRoot));
@@ -1091,25 +1358,32 @@ export async function runDoctorWithMaestro(
 	);
 	checks.push(...(await collectMacosTccChecks(repoRoot)));
 
-	const { status, reasonCode } = classifyDoctorOutcome(checks);
-
-	const { guidance, nextSuggestions } = buildDoctorGuidance(checks);
-
-	return {
-		status,
-		reasonCode,
+	return finalizeDoctorResult({
+		checks,
+		devices,
+		includeUnavailable: input.includeUnavailable ?? false,
+		startTime,
 		sessionId,
-		durationMs: Date.now() - startTime,
-		attempts: 1,
-		artifacts: [],
-		data: {
-			checks,
-			devices: {
-				android: devices.android,
-				ios: devices.ios,
-			},
-			guidance,
-		},
-		nextSuggestions,
-	};
+	});
+}
+
+/** Platform-scoped doctor entrypoint. Unscoped behavior is unchanged. */
+export async function runDoctorWithMaestro(
+	input: DoctorInput = {},
+): Promise<ToolResult<DoctorToolData>> {
+	const repoRoot = resolveRepoPath();
+	const startTime = Date.now();
+	const sessionId = `doctor-${Date.now()}`;
+	switch (input.platform) {
+		case undefined:
+			return runUnscopedDoctor(input, repoRoot, startTime, sessionId);
+		case "android":
+			return runAndroidDoctor(input, repoRoot, startTime, sessionId);
+		case "ios":
+			return runIosDoctor(input, repoRoot, startTime, sessionId);
+		case "macos":
+			return runMacosDoctor(input, repoRoot, startTime, sessionId);
+		default:
+			return assertNever(input.platform, "doctor platform");
+	}
 }

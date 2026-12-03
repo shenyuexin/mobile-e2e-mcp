@@ -86,6 +86,13 @@ const EDGE_CLIP_EXEMPT_CLASSES = new Set([
   "androidx.recyclerview.widget.recyclerview",
 ]);
 
+/** Collapsed macOS menus expose no screen frame; their AX items are not tappable targets. */
+const ZERO_SIZE_EXEMPT_CLASSES = new Set([
+  "menubar",
+  "menubaritem",
+  "menuitem",
+]);
+
 const RAW_I18N_KEY_PATTERN = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_-]+){2,}$/;
 
 export interface UiAuditProfile {
@@ -377,6 +384,9 @@ export function auditUiNodes(
     }
     const label = resolveNodeLabel(node);
     if (bounds.width <= 0 || bounds.height <= 0) {
+      if (ZERO_SIZE_EXEMPT_CLASSES.has((node.className ?? "").toLowerCase())) {
+        continue;
+      }
       zeroSize.push({
         ...(node.className ? { className: node.className } : {}),
         ...(node.resourceId ? { resourceId: node.resourceId } : {}),

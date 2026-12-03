@@ -7,6 +7,7 @@ This directory contains the canonical repo-tracked skill sources for the first w
 - `mobile-e2e-readiness-baseline`
 - `android-e2e-readiness`
 - `ios-e2e-readiness`
+- `macos-e2e-readiness`
 
 ## Which Skill To Use
 
@@ -16,6 +17,7 @@ This directory contains the canonical repo-tracked skill sources for the first w
 - **retry later passes but the root cause is unclear** → start with baseline
 - **Compose/View or hybrid Android ownership is part of the failure** → use Android
 - **SwiftUI/UIKit or interruption handling is part of the failure** → use iOS
+- **AppKit/SwiftUI desktop surfaces, TCC, menu bar, or isolated sandbox state is involved** → use macOS
 
 ### Start with baseline when:
 
@@ -36,9 +38,15 @@ This directory contains the canonical repo-tracked skill sources for the first w
 - SwiftUI, UIKit, or mixed-surface ownership is part of the diagnosis
 - the team is collapsing the issue into SwiftUI timing without checking launch/reset, interruption, or identifier contracts
 
+### Use macOS when:
+
+- the issue is clearly desktop-specific
+- TCC trust, window/menu scope, AppKit/SwiftUI mixed ownership, or isolated sandbox state is involved
+- the team is collapsing the issue into pointer timing without checking AX identity, focus, or screen evidence
+
 ## Decision Rule
 
-1. If the diagnosis is still shared across Android and iOS, use `mobile-e2e-readiness-baseline` first.
+1. If the diagnosis is still shared across Android, iOS, and macOS, use `mobile-e2e-readiness-baseline` first.
 2. If the baseline says the issue is platform-specific, switch to the matching platform skill.
 3. Do not skip baseline unless the platform boundary is already obvious.
 
@@ -47,13 +55,13 @@ This directory contains the canonical repo-tracked skill sources for the first w
 Use the first-wave skills in this order:
 
 1. `mobile-e2e-readiness-baseline` — decide whether the failure is really a readiness/contract issue.
-2. `android-e2e-readiness` or `ios-e2e-readiness` — decide which platform-specific contract is weak.
+2. `android-e2e-readiness`, `ios-e2e-readiness`, or `macos-e2e-readiness` — decide which platform-specific contract is weak.
 3. platform-development skill or code-level debugging — implement the fix after the contract gap is clear.
 
 ### Typical handoff
 
-- baseline → `android-e2e-readiness` / `ios-e2e-readiness` when the failure layer is clearly platform-specific
-- platform readiness skill → `android-development` / `ios-development` when the contract gap is already clear and the next task is changing app code
+- baseline → `android-e2e-readiness` / `ios-e2e-readiness` / `macos-e2e-readiness` when the failure layer is clearly platform-specific
+- platform readiness skill → `android-development` / `ios-development` / `macos-development` when the contract gap is already clear and the next task is changing app code
 
 These readiness skills are for **triage and problem location first**. They do not replace broader implementation skills.
 

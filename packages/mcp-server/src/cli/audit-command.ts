@@ -43,7 +43,7 @@ Run audit_ui_surface inside a governed session and report UI/accessibility issue
 Reads defaults from .e2e/config.yaml when present (including an \`audit\` section).
 
 Options:
-  --platform <ios|android>     Target platform
+  --platform <ios|android|macos>  Target platform
   --device-id <id>              Target device ID or simulator UDID
   --device-name <name>          Device name recorded into baseline metadata
   --appearance <light|dark>     Appearance recorded into baseline metadata

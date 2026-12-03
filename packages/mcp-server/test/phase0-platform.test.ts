@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildDeviceLeaseRecordRelativePath, buildSessionRecordRelativePath } from "@mobile-e2e-mcp/core";
-import { MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE } from "@mobile-e2e-mcp/explorer";
 import { createServer } from "../src/index.ts";
 import {
   assertExplorerPlatformSupported,
@@ -64,30 +63,34 @@ test("start_session and describe_capabilities complete a macOS Phase 0 loop", as
   }
 });
 
-test("toExplorerPlatform is exhaustive and rejects macOS instead of falling back to Android", () => {
+test("toExplorerPlatform maps macos explicitly and rejects only unknown values", () => {
   assert.equal(toExplorerPlatform("ios"), "ios-simulator");
   assert.equal(toExplorerPlatform("android"), "android-emulator");
-  assert.throws(() => toExplorerPlatform("macos"), /native AXUIElement|not supported in Phase 0/);
-  assert.throws(() => assertExplorerPlatformSupported("macos"), /not supported in Phase 0/);
+  assert.equal(toExplorerPlatform("macos"), "macos");
+  assert.doesNotThrow(() => assertExplorerPlatformSupported("macos"));
   assert.doesNotThrow(() => assertExplorerPlatformSupported("ios-device"));
+  assert.throws(() => assertExplorerPlatformSupported("windows"), /Unsupported Explorer platform/);
 });
 
-test("normalizeExploreArgs rejects macOS from CLI flags and project config", () => {
-  assert.throws(
-    () => normalizeExploreArgs(["--platform", "macos"]),
-    (error: unknown) => error instanceof Error && error.message === MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE,
-  );
-  assert.throws(
-    () => normalizeExploreArgs(["--platform=macos"]),
-    (error: unknown) => error instanceof Error && error.message === MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE,
-  );
-  assert.throws(
-    () => normalizeExploreArgs(["--no-prompt"], {
+test("normalizeExploreArgs passes macOS through CLI flags and project config", () => {
+  assert.deepEqual(normalizeExploreArgs(["--platform", "macos"]), ["--platform", "macos"]);
+  assert.deepEqual(normalizeExploreArgs(["--platform=macos"]), ["--platform", "macos"]);
+  assert.deepEqual(
+    normalizeExploreArgs(["--no-prompt"], {
       version: 1,
       platform: "macos",
       appId: "com.example.app",
+      appBundlePath: "/tmp/SampleDesktopApp.app",
     }),
-    (error: unknown) => error instanceof Error && error.message === MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE,
+    [
+      "--no-prompt",
+      "--app-id",
+      "com.example.app",
+      "--app-bundle-path",
+      "/tmp/SampleDesktopApp.app",
+      "--platform",
+      "macos",
+    ],
   );
   assert.deepEqual(normalizeExploreArgs(["--platform", "ios-simulator"]), [
     "--platform",
@@ -95,7 +98,7 @@ test("normalizeExploreArgs rejects macOS from CLI flags and project config", () 
   ]);
 });
 
-test("unified CLI explore --platform macos exits with an error before invoking the explorer", async () => {
+test("unified CLI explore --platform macos invokes the explorer", async () => {
   const originalError = console.error;
   const errors: string[] = [];
   let exploreCalls = 0;
@@ -111,9 +114,9 @@ test("unified CLI explore --platform macos exits with an error before invoking t
       },
       repoRoot,
     );
-    assert.equal(exitCode, 2);
-    assert.equal(exploreCalls, 0);
-    assert.match(errors.join(" "), /not supported in Phase 0/);
+    assert.equal(exitCode, 0);
+    assert.equal(exploreCalls, 1);
+    assert.equal(errors.join(" ").includes("not supported in Phase 0"), false);
   } finally {
     console.error = originalError;
   }

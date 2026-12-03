@@ -896,6 +896,31 @@ test("server invoke returns iOS skill-guided remediation on Phase F lookup tools
   assert.equal(remediation.data.skillGuidance?.handoffSkill, "ios-development");
 });
 
+test("server invoke returns macOS skill-guided remediation on Phase F lookup tools", async () => {
+  const server = createServer();
+  const sessionId = "server-phase-f-macos-dry-run";
+  await server.invoke("perform_action_with_evidence", {
+    sessionId,
+    platform: "macos",
+    dryRun: true,
+    action: {
+      actionType: "tap_element",
+      contentDesc: "View products",
+    },
+  });
+
+  const remediation = await server.invoke("suggest_known_remediation", { sessionId, platform: "macos" });
+
+  assert.equal(remediation.reasonCode, "OK");
+  assert.deepEqual(remediation.data.skillGuidance?.route, [
+    "mobile-e2e-readiness-baseline",
+    "macos-e2e-readiness",
+  ]);
+  assert.equal(typeof remediation.data.skillGuidance?.mostLikelyGap, "string");
+  assert.equal(Array.isArray(remediation.data.skillGuidance?.askForNext), true);
+  assert.equal(remediation.data.skillGuidance?.handoffSkill, "macos-development");
+});
+
 test("server invoke keeps wait_for_ui iOS partial semantics", async () => {
   const server = createServer();
   const result = await server.invoke("wait_for_ui", {

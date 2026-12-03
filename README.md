@@ -39,7 +39,7 @@ By default, the MCP stdio server exposes the **`core` toolset (21 high-frequency
 
 ### Platform support
 
-- **macOS (`native_macos`, Phase 0–3, CONDITIONAL)**: native AXUIElement/CGEvent actions, window-scoped `screencapture`, declarative desktop flows, `.mov` recording, and `press_key`. Requires a Darwin host with an active GUI session and TCC Accessibility / Screen Recording permission for the host terminal or Node process. `reset_app_state` requires an explicit `isolatedDataRoot` sandbox; Explorer traversal is unsupported on `macos` and fails closed. Compiled helper source is bundled as `bundle/macos-ax-helper/main.swift` and cached outside external workspaces.
+- **macOS (`native_macos`, Phase 0–4, CONDITIONAL)**: native AXUIElement/CGEvent actions, window-scoped `screencapture`, declarative desktop flows, `.mov` recording, and `press_key`. Requires a Darwin host with an active GUI session and TCC Accessibility / Screen Recording permission for the host terminal or Node process. `doctor --platform macos` scopes checks to the desktop host and TCC trust; `explore --platform macos` and `verify --platform macos --explore` run bounded, window-scoped traversal that strips menu bar nodes and skips window controls. `reset_app_state` requires an explicit `isolatedDataRoot` sandbox; `macos-e2e-readiness` skill covers host, window, and sandbox contracts. Live real-window verification (flow, polyline ink gesture, menu bar tap, recording, audit, capture, verify) passes with 0 TCC skips on an authorized host. Compiled helper source is bundled as `bundle/macos-ax-helper/main.swift` and cached outside external workspaces.
 - Android and iOS remain the fully supported mobile platforms.
 
 ### Unified CLI Commands

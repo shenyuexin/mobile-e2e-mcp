@@ -39,7 +39,7 @@
 
 ### 平台支持
 
-- **macOS（`native_macos`，Phase 0–3，CONDITIONAL）**：原生 AXUIElement/CGEvent 操作、窗口范围 `screencapture`、声明式桌面 flow、`.mov` 录制与 `press_key`。需要 Darwin 主机、活动 GUI 会话，并为主机终端或 Node 进程授予 TCC 辅助功能与屏幕录制权限。`reset_app_state` 必须提供显式 `isolatedDataRoot` 沙盒；`macos` 不支持 Explorer 遍历（直接拒绝）。原生 helper 源码随包发布为 `bundle/macos-ax-helper/main.swift`，缓存目录位于外部工作区之外。
+- **macOS（`native_macos`，Phase 0–4，CONDITIONAL）**：原生 AXUIElement/CGEvent 操作、窗口范围 `screencapture`、声明式桌面 flow、`.mov` 录制与 `press_key`。需要 Darwin 主机、活动 GUI 会话，并为主机终端或 Node 进程授予 TCC 辅助功能与屏幕录制权限。`doctor --platform macos` 只检查桌面主机与 TCC 信任；`explore --platform macos` 与 `verify --platform macos --explore` 运行有界的窗口范围遍历，剔除菜单栏节点并跳过窗口控制按钮。`reset_app_state` 必须提供显式 `isolatedDataRoot` 沙盒；`macos-e2e-readiness` 技能覆盖主机、窗口与沙盒契约。在已授权主机上，真窗验证（flow、折线 ink 手势、菜单栏点击、录制、audit、capture、verify）0 skip 全通过。原生 helper 源码随包发布为 `bundle/macos-ax-helper/main.swift`，缓存目录位于外部工作区之外。
 - Android 与 iOS 仍是完整支持的移动平台。
 
 ### 统一单入口 CLI

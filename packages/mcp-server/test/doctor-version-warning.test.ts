@@ -151,3 +151,63 @@ test("doctor --fix-keyboard defaults to false and reorders booted simulator Appl
     console.log = origLog;
   }
 });
+
+test("parseDoctorArgs accepts --platform macos and --platform=<value>, rejects unknown platforms", async () => {
+  assert.equal(parseDoctorArgs(["--platform", "macos"]).platform, "macos");
+  assert.equal(parseDoctorArgs(["--platform=ios"]).platform, "ios");
+  assert.equal(parseDoctorArgs([]).platform, undefined);
+
+  const origErr = console.error;
+  console.error = () => {};
+  try {
+    const invocations: unknown[] = [];
+    const server = {
+      invoke: async (_name: string, input: unknown) => {
+        invocations.push(input);
+        return doctorResult("axe 2.2.0");
+      },
+    } as never;
+    assert.equal(await executeDoctor(server, ["--platform", "windows"]), 2);
+    assert.deepEqual(invocations, []);
+  } finally {
+    console.error = origErr;
+  }
+});
+
+test("executeDoctor forwards --platform to doctor invocations", async () => {
+  const origLog = console.log;
+  console.log = () => {};
+  try {
+    const invocations: unknown[] = [];
+    const server = {
+      invoke: async (_name: string, input: unknown) => {
+        invocations.push(input);
+        return doctorResult("axe 2.2.0");
+      },
+    } as never;
+    assert.equal(await executeDoctor(server, ["--platform", "macos"]), 0);
+    assert.deepEqual(invocations, [{ includeUnavailable: false, platform: "macos" }]);
+  } finally {
+    console.log = origLog;
+  }
+});
+
+test("formatDoctorReport prints macOS devices for scoped results", () => {
+  const scoped: ToolResult<DoctorData> = {
+    ...doctorResult("axe 2.2.0"),
+    data: {
+      checks: [],
+      devices: {
+        android: [],
+        ios: [],
+        macos: [{ id: "macos-local", name: "macOS local desktop host", platform: "macos", state: "available", available: true }],
+      },
+      guidance: [],
+      platform: "macos",
+    },
+  };
+  const report = formatDoctorReport(scoped);
+  assert.match(report, /macOS=1/);
+  assert.match(report, /- \[macos\]   macos-local \(macOS local desktop host\) state=available/);
+  assert.doesNotMatch(formatDoctorReport(doctorResult("axe 2.2.0")), /macOS=/);
+});

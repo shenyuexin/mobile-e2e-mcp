@@ -1,11 +1,15 @@
 import { assertNever, type Platform } from "@mobile-e2e-mcp/contracts";
-import { MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE, type ExplorerPlatform } from "@mobile-e2e-mcp/explorer";
+import type { ExplorerPlatform } from "@mobile-e2e-mcp/explorer";
 
-/**
- * Single conversion from a CLI `Platform` to the Explorer's full platform id.
- * There is no implicit "else -> android-emulator": every platform is handled
- * explicitly and macOS fails loudly in Phase 0.
- */
+const SUPPORTED_EXPLORER_PLATFORMS: readonly string[] = [
+  "ios-simulator",
+  "ios-device",
+  "android-emulator",
+  "android-device",
+  "macos",
+];
+
+/** Single exhaustive conversion from a CLI `Platform` to the Explorer platform id. */
 export function toExplorerPlatform(platform: Platform): ExplorerPlatform {
   switch (platform) {
     case "ios":
@@ -13,18 +17,17 @@ export function toExplorerPlatform(platform: Platform): ExplorerPlatform {
     case "android":
       return "android-emulator";
     case "macos":
-      throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
+      return "macos";
     default:
       return assertNever(platform, "toExplorerPlatform");
   }
 }
 
-/**
- * Guard for `--explore-platform` values that bypass the short platform parser.
- * Full mobile platform ids pass through; macOS is rejected explicitly.
- */
+/** Guard for `--platform` values that bypass the short platform parser. */
 export function assertExplorerPlatformSupported(value: string): void {
-  if (value === "macos") {
-    throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
+  if (!SUPPORTED_EXPLORER_PLATFORMS.includes(value)) {
+    throw new Error(
+      `Unsupported Explorer platform "${value}". Expected one of: ${SUPPORTED_EXPLORER_PLATFORMS.join(", ")}.`,
+    );
   }
 }

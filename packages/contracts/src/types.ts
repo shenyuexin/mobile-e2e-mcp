@@ -569,8 +569,8 @@ export interface DeviceInfo {
 }
 export interface DoctorCheck { name: string; status: "pass" | "warn" | "fail"; detail: string; }
 export interface DoctorGuidanceItem { dependency: string; status: "pass" | "warn" | "fail"; platformScope: "android" | "ios" | "cross"; installCommands: string[]; verifyCommands: string[]; envHints: string[]; }
-export interface DoctorData { checks: DoctorCheck[]; devices: { android: DeviceInfo[]; ios: DeviceInfo[] }; guidance: DoctorGuidanceItem[]; }
-export interface DoctorInput { includeUnavailable?: boolean; }
+export interface DoctorData { checks: DoctorCheck[]; devices: { android: DeviceInfo[]; ios: DeviceInfo[]; macos?: DeviceInfo[] }; guidance: DoctorGuidanceItem[]; platform?: Platform; }
+export interface DoctorInput { includeUnavailable?: boolean; platform?: Platform; }
 export interface InspectUiNode {
   index?: number;
   depth?: number;

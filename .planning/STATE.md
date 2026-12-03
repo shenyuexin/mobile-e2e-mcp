@@ -25,10 +25,10 @@ See: .planning/PROJECT.md (updated 2026-03-28)
 
 ## Current Position
 
-Phase: Phase 72 Production Hardening, Unified Verify Suite & iOS Depth Parity
-Plan: Landed Route A (single-write Explorer reports, `latest.json`, strict CLI validation, `run <dir> --output`, tarball smoke CI/release gate) and Route B (unified `verify` acceptance suite, iOS `type_into_element` keyboard/IME parity, and `navigate_back` `iosStrategy: "auto"`). Phase 71 evidence redaction (`--redact` / `--redact-pattern`) and full E2E harness upgrades (AXe selected-screen one-shot fallback, `capture`, visual+AX+matrix `diff` strips/wipe-videos/export, `sdk`, simulator lock + idle family/worktree allocation + sandbox cleanup, phased/proxy-bypass/dual-bound ratchet probes, git provenance, `prune --list/--freeze`) completed cleanly while preserving 68 total / 20 core MCP tools.
-Status: Phase 72 implemented and verified for `0.1.23`.
-Last activity: 2026-11-26 -- Phase 72 hardening, `verify` suite, and iOS parity completed for `@shenyuexin/mobile-e2e-mcp@0.1.23`.
+Phase: Phase 73 Native macOS E2E Complete Parity & Live Real-Window Verification
+Plan: Phases 0–4 native macOS E2E architecture, native AX/CGEvent execution backbone, declarative desktop flows and gestures, window-scoped recording, platform-scoped `doctor --platform macos` with `devices.macos`, bounded window-scoped `explore` / `verify --explore` with menu bar stripping and window-control skipping, and the `macos-e2e-readiness` skill with `macos-development` remediation handoff are complete. Live TCC real-window verification passes with 0 skips on an authorized Darwin host (flow, polyline ink gesture, menu bar tap, `.mov` recording, audit, capture, non-dry-run `verify --explore`). MCP registry is 69 total / 21 core tools. Phase 72 unified `verify`, evidence redaction and iOS parity remain intact.
+Status: Phase 73 implemented and verified for `0.1.24`.
+Last activity: 2026-12-03 -- Phase 4 macOS complete parity and live TCC window suite completed for `@shenyuexin/mobile-e2e-mcp@0.1.24`.
 
 Progress: [██████████] 100%
 

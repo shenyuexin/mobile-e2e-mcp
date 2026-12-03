@@ -20,12 +20,7 @@ import {
   type ToolResult,
   type UiAuditBaselineMode,
 } from "@mobile-e2e-mcp/contracts";
-import {
-  MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE,
-  type ExplorerResult,
-  type InvokableServer,
-  type RunnerInput,
-} from "@mobile-e2e-mcp/explorer";
+import type { ExplorerResult, InvokableServer, RunnerInput } from "@mobile-e2e-mcp/explorer";
 import {
   guardMacosIsolatedDataRoot,
   resetMacosIsolatedDataRoot,
@@ -46,16 +41,16 @@ function defaultVerifyRunnerProfile(platform: Platform): RunnerProfile | undefin
   }
 }
 
-function toExplorerMobilePlatform(platform: Platform): "ios-simulator" | "android-emulator" {
+function toExplorerTargetPlatform(platform: Platform): "ios-simulator" | "android-emulator" | "macos" {
   switch (platform) {
     case "ios":
       return "ios-simulator";
     case "android":
       return "android-emulator";
     case "macos":
-      throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
+      return "macos";
     default:
-      return assertNever(platform, "toExplorerMobilePlatform");
+      return assertNever(platform, "toExplorerTargetPlatform");
   }
 }
 import { requireCliFlagValue } from "./cli-args.js";
@@ -548,6 +543,7 @@ async function executeSingleTargetVerify(params: {
   platform: Platform;
   deviceId?: string;
   appId?: string;
+  appBundlePath?: string;
   runnerProfile?: RunnerProfile;
   policyProfile?: string;
   harnessConfigPath?: string;
@@ -587,6 +583,7 @@ async function executeSingleTargetVerify(params: {
     platform,
     deviceId,
     appId,
+    appBundlePath,
     runnerProfile,
     policyProfile,
     harnessConfigPath,
@@ -604,10 +601,6 @@ async function executeSingleTargetVerify(params: {
     dryRun,
     deps,
   } = params;
-
-  if (platform === "macos" && exploreEnabled) {
-    throw new Error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
-  }
 
   const runTargetBody = async (): Promise<VerifySuiteSummary> => {
   mkdirSync(outputDirAbs, { recursive: true });
@@ -863,10 +856,11 @@ async function executeSingleTargetVerify(params: {
       const exploreReportDir = path.join(outputDirAbs, "explore");
       const expResult = await deps.runExplore(server as unknown as InvokableServer, {
         appId,
-        platform: toExplorerMobilePlatform(platform),
+        platform: toExplorerTargetPlatform(platform),
+        ...(appBundlePath ? { appBundlePath } : {}),
         deviceId,
         mode: params.exploreMode ?? "smoke",
-        maxDepth: params.exploreMaxDepth,
+        maxDepth: params.exploreMaxDepth ?? params.explorerConfig?.maxDepth,
         timeoutMs: params.exploreTimeoutMs,
         launchEnv: effectiveLaunchEnv,
         ...(params.explorerConfig?.seedFlow ? { seedFlow: params.explorerConfig.seedFlow } : {}),
@@ -1063,10 +1057,6 @@ export async function executeVerify(
 
   const verifyCfg = projectConfig?.verify;
   const platform: Platform = options.platform ?? projectConfig?.platform ?? "android";
-  if (platform === "macos" && (options.explore || verifyCfg?.explore)) {
-    console.error(MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE);
-    return 2;
-  }
   if (platform === "macos" && (options.cleanSandboxPaths?.length ?? 0) > 0) {
     const sandboxPaths = options.cleanSandboxPaths ?? [];
     for (const sandboxPath of sandboxPaths) {
@@ -1248,6 +1238,7 @@ export async function executeVerify(
       platform,
       deviceId,
       appId,
+      appBundlePath: projectConfig?.appBundlePath,
       runnerProfile,
       policyProfile,
       harnessConfigPath,
@@ -1301,6 +1292,7 @@ export async function executeVerify(
           platform: target.platform,
           deviceId: target.deviceId ?? deviceId,
           appId: target.appId ?? appId,
+          appBundlePath: projectConfig?.appBundlePath,
           runnerProfile: target.runnerProfile ?? runnerProfile,
           policyProfile,
           harnessConfigPath,

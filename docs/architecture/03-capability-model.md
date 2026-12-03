@@ -225,14 +225,17 @@ Without this definition, capability status is considered incomplete.
 | iOS secondary | simctl (lifecycle) | devicectl (lifecycle, PARTIAL) | — |
 | macOS | native AXUIElement driver (CONDITIONAL) | native desktop, no simulator/emulator (CONDITIONAL) | Native (`native_macos`); RN/Flutter not applicable |
 
-macOS Phase 1–3 exposes the native `AXUIElement` / `CGEvent` / `screencapture`
-adapter with `apple_ax_json` trees, `press_key`, desktop YAML flows and `.mov`
-window recording. Honest boundaries: Darwin GUI session plus TCC Accessibility /
-Screen Recording are prerequisites; `reset_app_state` requires an explicit
-`isolatedDataRoot` sandbox; Explorer, install, record sessions, performance,
-multi-touch gestures, network policy diagnosis and JS Metro debug are unsupported;
-the capability status is `conditional` rather than `full`. See
-[02-platform-adapters.md](./02-platform-adapters.md) §1.1.
+macOS Phase 1–4 exposes the native `AXUIElement` / `CGEvent` / `screencapture`
+adapter with `apple_ax_json` trees, `press_key`, desktop YAML flows, `.mov`
+window recording, scoped `doctor --platform macos`, bounded window-scoped
+`explore` / `verify --explore`, and the `macos-e2e-readiness` remediation skill.
+Honest boundaries: Darwin GUI session plus TCC Accessibility / Screen Recording
+are prerequisites; `reset_app_state` requires an explicit `isolatedDataRoot`
+sandbox; Explorer never clicks the menu bar during unattended traversal; install,
+record sessions, performance, multi-touch gestures, network policy diagnosis and
+JS Metro debug are unsupported; the capability status is `conditional` rather
+than `full`. Live TCC real-window verification passes on an authorized host.
+See [02-platform-adapters.md](./02-platform-adapters.md) §1.1.
 
 For detailed adapter design, see [02-platform-adapters.md](./02-platform-adapters.md).
 

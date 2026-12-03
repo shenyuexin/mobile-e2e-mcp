@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runDoctorWithMaestro } from "../src/doctor-runtime.js";
+import { isDoctorCriticalFailure, runDoctorWithMaestro } from "../src/doctor-runtime.js";
 import { resetExecuteRunnerForTesting, setExecuteRunnerForTesting } from "../src/runtime-shared.js";
 
 test.beforeEach(() => {
@@ -60,4 +60,57 @@ test("runDoctorWithMaestro data.guidance is an array", async () => {
   const result = await runDoctorWithMaestro({});
   assert.ok(result.data.guidance !== undefined, "data.guidance is missing");
   assert.ok(Array.isArray(result.data.guidance), "data.guidance is not an array");
+});
+
+test("runDoctorWithMaestro({ platform: 'macos' }) scopes checks and advertises macos-local", async () => {
+  const result = await runDoctorWithMaestro({ platform: "macos" });
+  const names = result.data.checks.map((check) => check.name);
+  assert.equal(result.data.platform, "macos");
+  assert.ok(names.includes("node"));
+  assert.ok(names.includes("pnpm"));
+  assert.ok(names.includes("xcrun swiftc"));
+  assert.ok(names.includes("macos desktop host"));
+  assert.ok(names.includes("macos_ax_trust"));
+  assert.ok(names.includes("macos_screen_capture_trust"));
+  assert.equal(names.includes("adb"), false);
+  assert.equal(names.includes("xcrun simctl"), false);
+  assert.equal(names.includes("maestro"), false);
+  assert.equal(names.some((name) => name.startsWith("idb")), false);
+  assert.deepEqual(
+    result.data.devices.macos?.map((device) => device.id),
+    ["macos-local"],
+  );
+  assert.equal(result.data.devices.macos?.[0]?.platform, "macos");
+  assert.deepEqual(result.data.devices.android, []);
+  assert.deepEqual(result.data.devices.ios, []);
+});
+
+test("runDoctorWithMaestro scopes ios and android probes and critical failures", async () => {
+  const ios = await runDoctorWithMaestro({ platform: "ios" });
+  const iosNames = ios.data.checks.map((check) => check.name);
+  assert.equal(ios.data.platform, "ios");
+  assert.ok(iosNames.includes("xcrun simctl"));
+  assert.ok(iosNames.includes("ios simulators"));
+  assert.equal(iosNames.includes("adb"), false);
+  assert.equal(iosNames.includes("macos desktop host"), false);
+  assert.deepEqual(ios.data.devices.android, []);
+  assert.deepEqual(ios.data.devices.macos, []);
+
+  const android = await runDoctorWithMaestro({ platform: "android" });
+  const androidNames = android.data.checks.map((check) => check.name);
+  assert.equal(android.data.platform, "android");
+  assert.ok(androidNames.includes("adb"));
+  assert.ok(androidNames.includes("android devices"));
+  assert.equal(androidNames.includes("xcrun simctl"), false);
+  assert.equal(androidNames.includes("macos desktop host"), false);
+  assert.deepEqual(android.data.devices.ios, []);
+  assert.deepEqual(android.data.devices.macos, []);
+
+  const failed = (name: string) => ({ name, status: "fail" as const, detail: "unavailable" });
+  assert.equal(isDoctorCriticalFailure(failed("adb")), true);
+  assert.equal(isDoctorCriticalFailure(failed("adb"), "macos"), false);
+  assert.equal(isDoctorCriticalFailure(failed("xcrun simctl"), "android"), false);
+  assert.equal(isDoctorCriticalFailure(failed("xcrun swiftc"), "macos"), true);
+  assert.equal(isDoctorCriticalFailure(failed("macos desktop host"), "macos"), true);
+  assert.equal(isDoctorCriticalFailure(failed("maestro"), "ios"), true);
 });

@@ -79,9 +79,10 @@ export async function checkAuth(
 
   if (process.env.EXPLORER_SKIP_PREFLIGHT_LAUNCH !== "1") {
     const isIos = config.platform.startsWith("ios");
-    if (isIos) {
-      // Never call resetAppState on iOS simulators: resetAppState runs `simctl uninstall`,
-      // which removes the app under test. Terminate + relaunch instead.
+    const isMacos = config.platform === "macos";
+    if (isIos || isMacos) {
+      // iOS resetAppState uninstalls the app; macOS has no isolated data root by
+      // default. Terminate + relaunch instead of resetting host state.
       try {
         await mcp.terminateApp?.({ appId: config.appId });
       } catch {
@@ -100,7 +101,7 @@ export async function checkAuth(
       appId: config.appId,
       ...(config.launchEnv ? { launchEnv: config.launchEnv } : {}),
       ...(config.seedUrl ? { launchUrl: config.seedUrl } : {}),
-      ...(isIos ? { terminateRunning: true } : {}),
+      ...(isIos || isMacos ? { terminateRunning: true } : {}),
     });
     if (launchResult.status !== "success" && launchResult.status !== "partial") {
       return {
@@ -115,6 +116,15 @@ export async function checkAuth(
         success: false,
         reason: "UI did not stabilize after app launch",
       };
+    }
+    if (isMacos) {
+      const verifyResult = await mcp.inspectUi();
+      if (verifyResult.status !== "success" && verifyResult.status !== "partial") {
+        return {
+          success: false,
+          reason: `macOS app launch could not be verified: ${verifyResult.reasonCode}`,
+        };
+      }
     }
   }
 

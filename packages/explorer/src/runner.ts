@@ -5,7 +5,7 @@
  */
 
 import { resolve } from "node:path";
-import type { Platform, RunnerProfile } from "@mobile-e2e-mcp/contracts";
+import { assertNever, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { checkAuth } from "./auth-preflight.js";
 import { ConfigStore } from "./config-store.js";
 import { buildDefaultConfig } from "./config.js";
@@ -24,17 +24,51 @@ import type {
   FailureStrategy,
 } from "./types.js";
 
-/** Map ExplorerPlatform to MCP Platform */
-function toMcpPlatform(platform: ExplorerPlatform): Platform {
-  if (platform.startsWith("ios")) return "ios";
-  return "android";
+/** Desktop sessions default to the single local host id; mobile ids stay caller-controlled. */
+function resolveExplorerDeviceId(platform: ExplorerPlatform, rawDeviceId?: string): string | undefined {
+	switch (platform) {
+		case "macos":
+			return rawDeviceId ?? "macos-local";
+		case "ios-simulator":
+		case "ios-device":
+		case "android-emulator":
+		case "android-device":
+			return rawDeviceId;
+		default:
+			return assertNever(platform, "resolveExplorerDeviceId");
+	}
 }
 
-/** Map ExplorerPlatform to MCP RunnerProfile */
+/** Map ExplorerPlatform to MCP Platform exhaustively. */
+function toMcpPlatform(platform: ExplorerPlatform): Platform {
+  switch (platform) {
+    case "ios-simulator":
+    case "ios-device":
+      return "ios";
+    case "android-emulator":
+    case "android-device":
+      return "android";
+    case "macos":
+      return "macos";
+    default:
+      return assertNever(platform, "toMcpPlatform");
+  }
+}
+
+/** Map ExplorerPlatform to MCP RunnerProfile exhaustively. */
 function toRunnerProfile(platform: ExplorerPlatform): RunnerProfile {
-  if (platform.startsWith("ios")) return "native_ios";
-  if (platform.startsWith("android")) return "native_android";
-  return "native_ios";
+  switch (platform) {
+    case "ios-simulator":
+    case "ios-device":
+      return "native_ios";
+    case "android-emulator":
+    case "android-device":
+      return "native_android";
+    case "macos":
+      return "native_macos";
+    default:
+      return assertNever(platform, "toRunnerProfile");
+  }
 }
 
 /** Input for the runner, can come from CLI args, config file, or defaults. */
@@ -42,6 +76,8 @@ export interface RunnerInput {
   mode?: ExplorationMode;
   appId?: string;
   platform?: ExplorerPlatform;
+  /** Native macOS app bundle path; overrides config.appBundlePath. */
+  appBundlePath?: string;
   failureStrategy?: FailureStrategy;
   destructiveActionPolicy?: DestructiveActionPolicy;
   maxDepth?: number;
@@ -149,7 +185,8 @@ export async function runExplore(
   const sessionId = `explorer-${Date.now()}`;
   const platform = toMcpPlatform(config.platform ?? "ios-simulator");
   const runnerProfile = toRunnerProfile(config.platform ?? "ios-simulator");
-  const deviceId = input.deviceId ?? config.deviceId ?? process.env.M2E_DEVICE_ID?.trim() ?? process.env.MCP_IOS_UDID?.trim() ?? undefined;
+  const rawDeviceId = input.deviceId ?? config.deviceId ?? process.env.M2E_DEVICE_ID?.trim() ?? process.env.MCP_IOS_UDID?.trim() ?? undefined;
+  const deviceId = resolveExplorerDeviceId(config.platform, rawDeviceId);
   const mergedLaunchEnv = {
     ...(parseLaunchEnvFromProcessEnv() ?? {}),
     ...(config.launchEnv ?? {}),
@@ -162,6 +199,8 @@ export async function runExplore(
     platform,
     runnerProfile,
     deviceId,
+    appId: config.appId,
+    appBundlePath: config.appBundlePath ?? input.appBundlePath,
   };
 
   logRunner(`[RUNNER]   sessionId=${sessionId}, platform=${platform}, runnerProfile=${runnerProfile}`);
@@ -169,6 +208,20 @@ export async function runExplore(
   // --- Stage 3: Pre-flight auth ---
   logRunner("[RUNNER] Stage 3/6: Auth pre-flight...");
   const mcp = createMcpAdapter(server, sessionCtx);
+  if (config.platform === "macos" && typeof server?.invoke === "function") {
+    // Explorer may be called standalone; open a governed session so policy tools work.
+    try {
+      await server.invoke("start_session", {
+        sessionId,
+        platform: "macos",
+        deviceId: sessionCtx.deviceId ?? "macos-local",
+        appId: config.appId,
+        profile: "native_macos",
+      });
+    } catch {
+      // Best-effort: the host lease is still enforced by the server.
+    }
+  }
   try {
     const authResult = await checkAuth(
       { auth: config.auth, appId: config.appId, platform: config.platform, launchEnv, seedUrl: config.seedUrl },
@@ -229,7 +282,10 @@ export async function runExplore(
 
   // --- Stage 6: Cleanup ---
   logRunner("[RUNNER] Stage 6/6: Cleanup...");
-  if (config.platform.startsWith("ios") && launchEnv && Object.keys(launchEnv).length > 0) {
+  if (
+    (config.platform.startsWith("ios") || config.platform === "macos") &&
+    ((launchEnv && Object.keys(launchEnv).length > 0) || Boolean(sessionCtx.appBundlePath))
+  ) {
     try {
       await mcp.terminateApp?.({ appId: config.appId });
     } catch {

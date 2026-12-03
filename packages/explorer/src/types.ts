@@ -120,7 +120,8 @@ export type ExplorerPlatform =
 	| "ios-simulator"
 	| "ios-device"
 	| "android-emulator"
-	| "android-device";
+	| "android-device"
+	| "macos";
 
 /**
  * Main configuration for the explorer engine.
@@ -155,6 +156,8 @@ export interface ExplorerConfig {
 	maxActionSuccessesPerContext?: number;
 	/** Bundle ID / package name of the target app. */
 	appId: string;
+	/** Native macOS app bundle path (launched instead of installing an artifact). */
+	appBundlePath?: string;
 	/** Optional target device/simulator UDID override. */
 	deviceId?: string;
 	/** Optional process environment variables injected at app launch (never persisted). */
@@ -234,6 +237,8 @@ export interface UiHierarchy {
 	frame?: { x: number; y: number; width: number; height: number };
 	/** iOS AXUniqueId for stable targeting. */
 	AXUniqueId?: string;
+	/** Native macOS AX element path (e.g. `w0/...` or `menu/...`). */
+	axPath?: string;
 	/** iOS AXValue for toggle state (e.g., "0"/"1", "On"/"Off"). */
 	AXValue?: string;
 	/** Element type label (className alias for classification). */

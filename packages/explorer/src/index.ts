@@ -93,6 +93,7 @@ export type { TapResult } from "./snapshot.js";
 
 // Explorer platform hooks
 export { MACOS_PHASE0_EXPLORER_UNSUPPORTED_NOTE, resolveExplorerPlatformHooks } from "./explorer-platform.js";
+export { createExplorerPlatformMacosHooks } from "./explorer-platform-macos.js";
 export type {
   ExplorerNavigateBackInput,
   ExplorerNavigateBackSelector,

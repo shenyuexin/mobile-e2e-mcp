@@ -28,7 +28,7 @@ export function printUnifiedHelp(): void {
 
 Usage:
   mobile-e2e-mcp [stdio] [--toolset core|full]    Start MCP stdio server (default: core, ${coreCount} tools)
-  mobile-e2e-mcp doctor [--json]                  Check local Android/iOS tools and devices
+  mobile-e2e-mcp doctor [--platform <ios|android|macos>] [--json]  Check scoped tools and devices
   mobile-e2e-mcp init [options]                   Generate .e2e/config.yaml in current project
   mobile-e2e-mcp explore [options]                Run automatic page exploration
   mobile-e2e-mcp run [flowPath] [options]         Run a deterministic flow or directory with session governance
@@ -48,7 +48,7 @@ Toolsets:
 Examples:
   mobile-e2e-mcp                                  Start MCP stdio server with core toolset
   mobile-e2e-mcp --toolset full                   Start MCP stdio server with all ${fullCount} tools
-  mobile-e2e-mcp doctor                           Check host environment & booted devices
+  mobile-e2e-mcp doctor --platform macos          Check macOS host readiness and TCC trust
   mobile-e2e-mcp init --platform ios --app-id com.example.app --no-prompt
   mobile-e2e-mcp explore --app-id com.example.app --platform android --output ./explore-report --export-flows ./flows/generated
   mobile-e2e-mcp run flows/smoke.yaml --dry-run
@@ -71,7 +71,7 @@ function hasFlag(args: readonly string[], flag: string): boolean {
   return args.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
 }
 
-/** Short CLI platforms are converted exhaustively; macOS throws instead of falling back to Android. */
+/** Short CLI platforms are converted exhaustively; full Explorer platform ids pass through. */
 function mapCliPlatformArg(value: string): string {
   const parsed = parseCliPlatform(value);
   if (parsed) return toExplorerPlatform(parsed);
@@ -107,6 +107,9 @@ export function normalizeExploreArgs(
 
   if (projectConfig.appId && !hasFlag(normalized, "--app-id")) {
     normalized.push("--app-id", projectConfig.appId);
+  }
+  if (projectConfig.appBundlePath && !hasFlag(normalized, "--app-bundle-path")) {
+    normalized.push("--app-bundle-path", projectConfig.appBundlePath);
   }
   if (projectConfig.platform && !hasFlag(normalized, "--platform")) {
     normalized.push("--platform", toExplorerPlatform(projectConfig.platform));

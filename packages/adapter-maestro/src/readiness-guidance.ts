@@ -70,6 +70,34 @@ export function buildSkillGuidedRemediation(
     };
   }
 
+  if (input.platform === "macos") {
+    if (affectedLayer === "interruption" || affectedLayer === "ui_state") {
+      return {
+        route: [...baselineRoute(), "macos-e2e-readiness"],
+        mostLikelyGap: "macOS blocked or interrupted desktop state is under-specified for this action.",
+        why: "The evidence fits a modal sheet, menu focus, TCC trust, or isolated sandbox state issue more than a pure pointer-timing problem.",
+        askForNext: [
+          "Capture the live AX hierarchy and window bounds at the action moment.",
+          "Check modal sheet, menu focus, Accessibility/Screen Recording trust, and isolated sandbox state.",
+        ],
+        firstFix: "Expose blocked-vs-ready desktop state before tuning pointer waits.",
+        handoffSkill: "macos-development",
+      };
+    }
+
+    return {
+      route: [...baselineRoute(), "macos-e2e-readiness"],
+      mostLikelyGap: "macOS contract gap around launch/sandbox isolation, NSAccessibility identifiers, or mixed AppKit/SwiftUI ownership.",
+      why: "The failure pattern is more consistent with a weak desktop readiness contract than with a simple coordinate-vs-timing choice.",
+      askForNext: [
+        "Verify the app launched from the expected bundle path with an isolated data root.",
+        "Check whether the target has a stable NSAccessibility identifier and a clear AppKit/SwiftUI owner, and whether the window is focused.",
+      ],
+      firstFix: "Fix launch isolation, identifiers, or window focus ownership before adding more waits.",
+      handoffSkill: "macos-development",
+    };
+  }
+
   return {
     route: baselineRoute(),
     mostLikelyGap: "Readiness contract gap around entry, locators, or actionable state.",

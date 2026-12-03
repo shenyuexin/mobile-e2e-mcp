@@ -192,6 +192,13 @@ func axRect(_ element: AXUIElement) -> CGRect? {
 func normalizedRole(_ element: AXUIElement) -> String {
     // AppKit reports AXTextField for both NSSearchField and NSSecureTextField.
     let subrole = axString(element, kAXSubroleAttribute) ?? ""
+    // Window traffic lights and table sort headers are locale-independent AX
+    // subroles; normalize them before the generic role switch so unattended
+    // exploration can skip them regardless of the host UI language.
+    if ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(subrole) {
+        return "WindowControl"
+    }
+    if subrole == "AXSortButton" { return "SortButton" }
     if subrole == "AXSearchField" { return "SearchField" }
     if subrole == "AXSecureTextField" { return "SecureTextField" }
     let role = axString(element, kAXRoleAttribute) ?? ""

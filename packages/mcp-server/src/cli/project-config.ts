@@ -67,6 +67,7 @@ export interface ProjectE2EVerifyConfig {
 export interface ProjectE2EConfig {
   version: 1;
   appId?: string;
+  appBundlePath?: string;
   platform?: Platform;
   deviceId?: string;
   runnerProfile?: RunnerProfile;
@@ -246,6 +247,9 @@ function parseContainmentRulesValue(raw: unknown): UiAuditContainmentRule[] | un
 function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
   const config: ProjectE2EConfig = { version: 1 };
   if (typeof rawObj.appId === "string" && rawObj.appId.length > 0) config.appId = rawObj.appId;
+  if (typeof rawObj.appBundlePath === "string" && rawObj.appBundlePath.length > 0) {
+    config.appBundlePath = rawObj.appBundlePath;
+  }
   const parsedPlatform = typeof rawObj.platform === "string" ? parseCliPlatform(rawObj.platform) : undefined;
   if (parsedPlatform) config.platform = parsedPlatform;
   if (typeof rawObj.deviceId === "string" && rawObj.deviceId.length > 0) config.deviceId = rawObj.deviceId;
@@ -445,6 +449,7 @@ export function serializeProjectConfigYaml(config: ProjectE2EConfig): string {
 
   if (config.platform) lines.push(`platform: ${config.platform}`);
   if (config.appId) lines.push(`appId: ${formatYamlScalar(config.appId)}`);
+  if (config.appBundlePath) lines.push(`appBundlePath: ${formatYamlScalar(config.appBundlePath)}`);
   if (config.deviceId) lines.push(`deviceId: ${formatYamlScalar(config.deviceId)}`);
   if (config.runnerProfile) lines.push(`runnerProfile: ${config.runnerProfile}`);
   if (config.buildCommand) lines.push(`buildCommand: ${formatYamlScalar(config.buildCommand)}`);

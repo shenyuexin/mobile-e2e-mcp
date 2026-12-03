@@ -77,8 +77,9 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
     `-V<seconds>`). Background `start` / `stop` uses the injectable child-process
     path and honors `discardOnStop`. Output defaults to `.mov`.
   - **CLI / journey**: `run`, `verify`, `verify-journeys` and `verify-matrix` accept
-    `macos` / `native_macos`. Explorer traversal stays mobile-only (exit code 2),
-    and a macOS target forces matrix concurrency to 1 (single WindowServer cursor).
+    `macos` / `native_macos`. `explore --platform macos` and
+    `verify --platform macos --explore` run bounded window-scoped Explorer passes;
+    a macOS target still forces matrix concurrency to 1 (single WindowServer cursor).
 - **Phase 3 desktop additions**:
   - The AX helper includes the menu bar only for unscoped `describe-ui`; a
     `--window-id` request returns strictly that window's subtree. `elementAtPath`
@@ -91,11 +92,26 @@ native execution backend, reported as `CONDITIONAL` in the capability matrix.
     AppKit/SwiftUI packages as `macos` / `native_macos`.
   - Unified CLI subcommands bind `workDir` to the caller's `cwd`, so an external
     repository's `.e2e/flows/*` and `output/*` resolve without `M2E_WORK_DIR`.
-- **Still unsupported after Phase 3**: install, record sessions, performance,
-  multi-touch gestures, network policy diagnosis, JS Metro debug, Explorer traversal.
+- **Phase 4 complete-parity additions**:
+  - `doctor --platform macos` scopes checks to the desktop host (`xcrun swiftc`,
+    macOS host, TCC trust) and skips Android/iOS probes; unscoped `doctor`
+    remains unchanged and advertises `devices.macos`.
+  - `@mobile-e2e-mcp/explorer` resolves `macos` hooks that normalize native AX
+    JSON (`title`/`identifier`/`bundleIdentifier`/`axPath`), strip menu bar
+    nodes, and skip window traffic-light controls. `verify --explore` forwards
+    `appBundlePath` from `.e2e/config.yaml`.
+  - `skills/macos-e2e-readiness` covers TCC, isolated sandbox roots, mixed
+    AppKit/SwiftUI ownership, menu bar scoping, ink gestures, and focus;
+    `suggest_known_remediation` routes macOS failures to it with a
+    `macos-development` handoff.
+  - Live real-window verification passes with 0 skips on an authorized Darwin
+    host: scoped doctor, native flow, polyline ink gesture, menu bar tap,
+    `.mov` recording, audit, capture and non-dry-run `verify --explore`.
+- **Still unsupported after Phase 4**: install, record sessions, performance,
+  multi-touch gestures, network policy diagnosis, JS Metro debug.
 - **Maturity**: CONDITIONAL / reproducible-demo (native compile + doctor run
   unconditionally on Darwin; GUI-injection closed loop runs only when TCC
-  Accessibility is granted; explorer remains mobile-only).
+  Accessibility and Screen Recording are granted; Explorer is window-scoped).
 
 ---
 

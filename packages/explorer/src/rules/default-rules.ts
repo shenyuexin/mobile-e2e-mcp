@@ -203,6 +203,18 @@ export const DEFAULT_EXPLORER_RULES: ExplorerRule[] = [
     match: { elementLabelPattern: "^(Back|Cancel|Done|Close|Dismiss)$" },
   },
   {
+    id: "default.macos.window-controls.element-skip",
+    category: "navigation-control",
+    action: "skip-element",
+    reason: "Skip macOS window traffic-light controls and Quit/Hide actions during unattended exploration",
+    source: "default",
+    supportLevel: "reproducible-demo",
+    match: {
+      elementLabelPattern: "^(close button|minimize button|zoom button|full screen button|Close|Minimize|Zoom|Enter Full Screen|Quit.*|Hide.*|关闭按钮|最小化按钮|缩放按钮|全屏按钮|进入全屏幕|退出.*|隐藏.*)$",
+      platform: ["macos"],
+    },
+  },
+  {
     id: "default.navigation.system-fonts-detail-back",
     category: "navigation-control",
     action: "defer-action",
