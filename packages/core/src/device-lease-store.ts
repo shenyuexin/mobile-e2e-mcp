@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { isSupportedPlatform, type Platform } from "@mobile-e2e-mcp/contracts";
+import { assertSafePathSegment, isRecord, writeJsonFileAtomic } from "./fs-utils.js";
 import { coreEvidencePaths, legacyCoreEvidencePaths } from "./output-paths.js";
 
 export type DeviceLeaseState = "leased" | "busy";
@@ -24,14 +24,8 @@ export interface DeviceLeaseConflict {
   lease?: DeviceLease;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function assertSafeSegment(input: string, label: string): void {
-  if (!/^[A-Za-z0-9._:-]+$/.test(input)) {
-    throw new Error(`Invalid ${label} for lease persistence: ${input}`);
-  }
+  assertSafePathSegment(input, `${label} for lease persistence`);
 }
 
 function isDeviceLease(value: unknown): value is DeviceLease {
@@ -80,18 +74,6 @@ function buildLegacyDeviceLeaseRecordAbsolutePath(repoRoot: string, platform: Pl
   return path.resolve(repoRoot, buildLegacyDeviceLeaseRecordRelativePath(platform, deviceId));
 }
 
-async function writeJsonFile(absolutePath: string, value: unknown): Promise<void> {
-  await mkdir(path.dirname(absolutePath), { recursive: true });
-  const tempPath = path.join(path.dirname(absolutePath), `.${path.basename(absolutePath)}.${randomUUID()}.tmp`);
-  try {
-    await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    await rename(tempPath, absolutePath);
-  } catch (error: unknown) {
-    await unlink(tempPath).catch(() => undefined);
-    throw error;
-  }
-}
-
 export async function loadLeaseByDevice(repoRoot: string, platform: Platform, deviceId: string): Promise<DeviceLease | undefined> {
   for (const absolutePath of [
     buildDeviceLeaseRecordAbsolutePath(repoRoot, platform, deviceId),
@@ -120,22 +102,27 @@ export async function loadLeaseByDevice(repoRoot: string, platform: Platform, de
 export async function persistLease(repoRoot: string, lease: DeviceLease): Promise<string> {
   const relativePath = buildDeviceLeaseRecordRelativePath(lease.platform, lease.deviceId);
   const absolutePath = buildDeviceLeaseRecordAbsolutePath(repoRoot, lease.platform, lease.deviceId);
-  await writeJsonFile(absolutePath, lease);
+  await writeJsonFileAtomic(absolutePath, lease);
   return relativePath;
+}
+
+async function unlinkIfPresent(absolutePath: string): Promise<boolean> {
+  try {
+    await unlink(absolutePath);
+    return true;
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export async function removeLease(repoRoot: string, platform: Platform, deviceId: string): Promise<{ removed: boolean; relativePath: string }> {
   const relativePath = buildDeviceLeaseRecordRelativePath(platform, deviceId);
-  const absolutePath = buildDeviceLeaseRecordAbsolutePath(repoRoot, platform, deviceId);
-  try {
-    await unlink(absolutePath);
-    return { removed: true, relativePath };
-  } catch (error: unknown) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { removed: false, relativePath };
-    }
-    throw error;
-  }
+  const primaryRemoved = await unlinkIfPresent(buildDeviceLeaseRecordAbsolutePath(repoRoot, platform, deviceId));
+  const legacyRemoved = await unlinkIfPresent(buildLegacyDeviceLeaseRecordAbsolutePath(repoRoot, platform, deviceId));
+  return { removed: primaryRemoved || legacyRemoved, relativePath };
 }
 
 export async function listLeases(repoRoot: string): Promise<DeviceLease[]> {

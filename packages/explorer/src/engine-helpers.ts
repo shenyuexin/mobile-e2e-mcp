@@ -163,50 +163,6 @@ function normalizeNavText(value: string | undefined): string {
 	return value?.trim().toLowerCase() ?? "";
 }
 
-function matchesStatefulKeyword(
-	value: string | undefined,
-	keywords: string[],
-): boolean {
-	const normalized = value?.trim().toLowerCase() ?? "";
-	return keywords.some((keyword) =>
-		new RegExp(
-			`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
-			"i",
-		).test(normalized),
-	);
-}
-
-export function isStatefulFormEntry(
-	element: ClickableTarget,
-	snapshot: PageSnapshot,
-	config: ExplorerConfig,
-): boolean {
-	if ((config.statefulFormPolicy ?? "skip") === "allow") {
-		return false;
-	}
-
-	const title = snapshot.screenTitle?.trim().toLowerCase() ?? "";
-	const label = element.label.trim().toLowerCase();
-	const entryKeywords = ["create", "add", "choose", "select"];
-	const domainKeywords = [
-		"address",
-		"shipping",
-		"payment",
-		"profile",
-		"account",
-		"location",
-	];
-
-	const hasEntrySignal =
-		matchesStatefulKeyword(title, entryKeywords) ||
-		matchesStatefulKeyword(label, entryKeywords);
-	const hasDomainSignal =
-		matchesStatefulKeyword(title, domainKeywords) ||
-		matchesStatefulKeyword(label, domainKeywords);
-
-	return hasEntrySignal && hasDomainSignal;
-}
-
 export function isEditorEntryAction(label: string): boolean {
 	const normalized = label.trim().toLowerCase();
 	const hasEntrySignal = /\b(create|add|new)\b/i.test(normalized);
@@ -378,8 +334,4 @@ export function handleFailure(
 		case "handoff":
 			return "handoff";
 	}
-}
-
-export function hasTimedOut(timeoutMs: number, startTime: number): boolean {
-	return Date.now() - startTime >= timeoutMs;
 }

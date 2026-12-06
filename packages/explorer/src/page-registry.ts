@@ -56,20 +56,50 @@ export function hashVisibleTexts(uiTree: UiHierarchy): string {
  * Creates a signature from element types, child counts, and nesting depth.
  * More robust than text hash for pages with dynamic content.
  */
-export function hashUiStructure(uiTree: UiHierarchy): string {
-  const structure = buildStructureSignature(uiTree);
-  return shortHash(structure);
+/** Build a structural signature for a UI tree node using a shared accumulator. */
+function appendStructureSignature(node: UiHierarchy, parts: string[]): void {
+  const type = node.elementType ?? node.className ?? "?";
+  const children = node.children;
+  const childCount = children?.length ?? 0;
+  parts.push(`${type}:${childCount}:`);
+  if (children && childCount > 0) {
+    for (let i = 0; i < childCount; i += 1) {
+      if (i > 0) parts.push(",");
+      appendStructureSignature(children[i], parts);
+    }
+  }
 }
 
-/** Build a structural signature for a UI tree node. */
-function buildStructureSignature(node: UiHierarchy, depth = 0): string {
-  const type = node.elementType ?? node.className ?? "?";
-  const childCount = node.children?.length ?? 0;
-  const childSigs =
-    node.children
-      ?.map((child) => buildStructureSignature(child, depth + 1))
-      .join(",") ?? "";
-  return `${type}:${childCount}:${childSigs}`;
+export function hashUiStructure(uiTree: UiHierarchy): string {
+  const parts: string[] = [];
+  appendStructureSignature(uiTree, parts);
+  return shortHash(parts.join(""));
+}
+
+const uiTreeHashesCache = new WeakMap<UiHierarchy, { textHash?: string; structHash?: string }>();
+
+function getCachedTextHash(uiTree: UiHierarchy): string {
+  let cached = uiTreeHashesCache.get(uiTree);
+  if (!cached) {
+    cached = {};
+    uiTreeHashesCache.set(uiTree, cached);
+  }
+  if (!cached.textHash) {
+    cached.textHash = hashVisibleTexts(uiTree);
+  }
+  return cached.textHash;
+}
+
+function getCachedStructHash(uiTree: UiHierarchy): string {
+  let cached = uiTreeHashesCache.get(uiTree);
+  if (!cached) {
+    cached = {};
+    uiTreeHashesCache.set(uiTree, cached);
+  }
+  if (!cached.structHash) {
+    cached.structHash = hashUiStructure(uiTree);
+  }
+  return cached.structHash;
 }
 
 // ---------------------------------------------------------------------------
@@ -85,6 +115,7 @@ function buildStructureSignature(node: UiHierarchy, depth = 0): string {
  */
 export class PageRegistry implements PageRegistryContract {
   private entries: PageEntry[] = [];
+  private byId = new Map<string, PageEntry>();
   private byTextHash = new Map<string, PageEntry[]>();
   private byStructureHash = new Map<string, PageEntry[]>();
   private counter = 0;
@@ -98,7 +129,7 @@ export class PageRegistry implements PageRegistryContract {
    */
   async dedup(snapshot: PageSnapshot, path?: string[]): Promise<DedupResult> {
     // L1: Text hash (fast path)
-    const textHash = hashVisibleTexts(snapshot.uiTree);
+    const textHash = getCachedTextHash(snapshot.uiTree);
     const textCandidates = this.byTextHash.get(textHash) ?? [];
     if (textCandidates.length > 0) {
       const matchedEntry = path
@@ -130,7 +161,7 @@ export class PageRegistry implements PageRegistryContract {
     }
 
     // L2: Structure hash
-    const structHash = hashUiStructure(snapshot.uiTree);
+    const structHash = getCachedStructHash(snapshot.uiTree);
     const structCandidates = this.byStructureHash.get(structHash) ?? [];
     if (structCandidates.length > 0) {
       // L3 would go here: compare screenshots with pixelmatch
@@ -177,20 +208,29 @@ export class PageRegistry implements PageRegistryContract {
       ruleDecisions: snapshot.ruleDecisions,
     };
     this.entries.push(entry);
+    this.byId.set(entry.id, entry);
 
     // Index by hashes for future dedup
-    const textHash = hashVisibleTexts(snapshot.uiTree);
-    const structHash = hashUiStructure(snapshot.uiTree);
-    const textEntries = this.byTextHash.get(textHash) ?? [];
-    this.byTextHash.set(textHash, [...textEntries, entry]);
+    const textHash = getCachedTextHash(snapshot.uiTree);
+    const structHash = getCachedStructHash(snapshot.uiTree);
+    const textEntries = this.byTextHash.get(textHash);
+    if (textEntries) {
+      textEntries.push(entry);
+    } else {
+      this.byTextHash.set(textHash, [entry]);
+    }
 
-    const existing = this.byStructureHash.get(structHash) ?? [];
-    this.byStructureHash.set(structHash, [...existing, entry]);
+    const existing = this.byStructureHash.get(structHash);
+    if (existing) {
+      existing.push(entry);
+    } else {
+      this.byStructureHash.set(structHash, [entry]);
+    }
   }
 
   /** Get a page entry by ID. */
   getEntry(id: string): PageEntry | undefined {
-    return this.entries.find((e) => e.id === id);
+    return this.byId.get(id);
   }
 
   /** Get all registered page entries. */

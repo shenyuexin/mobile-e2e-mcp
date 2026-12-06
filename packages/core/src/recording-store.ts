@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
 	Platform,
@@ -7,6 +6,7 @@ import type {
 	RecordedStep,
 	RecordSessionStatus,
 } from "@mobile-e2e-mcp/contracts";
+import { assertSafePathSegment, writeJsonFileAtomic } from "./fs-utils.js";
 import { coreEvidencePaths, legacyCoreEvidencePaths } from "./output-paths.js";
 
 export interface PersistedRecordSession {
@@ -45,9 +45,7 @@ export interface PersistRecordedStepsResult {
 }
 
 function assertSafeId(input: string): void {
-	if (!/^[A-Za-z0-9._-]+$/.test(input)) {
-		throw new Error(`Invalid recordSessionId for persistence: ${input}`);
-	}
+	assertSafePathSegment(input, "recordSessionId", /^[A-Za-z0-9._-]+$/);
 }
 
 export function buildRecordSessionRelativePath(recordSessionId: string): string {
@@ -104,21 +102,6 @@ function buildLegacyRecordedStepsAbsolutePath(repoRoot: string, recordSessionId:
 	return path.resolve(repoRoot, buildLegacyRecordedStepsRelativePath(recordSessionId));
 }
 
-async function writeJsonFile(absolutePath: string, value: unknown): Promise<void> {
-	await mkdir(path.dirname(absolutePath), { recursive: true });
-	const tempPath = path.join(
-		path.dirname(absolutePath),
-		`.${path.basename(absolutePath)}.${randomUUID()}.tmp`,
-	);
-	try {
-		await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-		await rename(tempPath, absolutePath);
-	} catch (error: unknown) {
-		await unlink(tempPath).catch(() => undefined);
-		throw error;
-	}
-}
-
 async function writeRecordSession(
 	repoRoot: string,
 	recordSessionId: string,
@@ -126,7 +109,7 @@ async function writeRecordSession(
 ): Promise<string> {
 	const relativePath = buildRecordSessionRelativePath(recordSessionId);
 	const absolutePath = buildRecordSessionAbsolutePath(repoRoot, recordSessionId);
-	await writeJsonFile(absolutePath, record);
+	await writeJsonFileAtomic(absolutePath, record);
 	return relativePath;
 }
 
@@ -137,7 +120,7 @@ async function writeRecordedSteps(
 ): Promise<string> {
 	const relativePath = buildRecordedStepsRelativePath(recordSessionId);
 	const absolutePath = buildRecordedStepsAbsolutePath(repoRoot, recordSessionId);
-	await writeJsonFile(absolutePath, steps);
+	await writeJsonFileAtomic(absolutePath, steps);
 	return relativePath;
 }
 

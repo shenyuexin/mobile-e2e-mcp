@@ -5,8 +5,6 @@ import type {
   EvidenceConfidence,
   EvidenceDeltaSummary,
   LogSummary,
-  NetworkReadinessProbe,
-  NetworkRecoveryStrategy,
   OrchestrationStepState,
   PerformActionWithEvidenceData,
   PostconditionStatus,
@@ -18,6 +16,10 @@ import type {
   ToolResult,
 } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
+import { isRecord } from "./harness-config.js";
+import { summarizeStateDelta } from "./session-state.js";
+
+export { summarizeStateDelta };
 
 export function mergeSignalSummaries(...summaries: Array<LogSummary | undefined>) {
   const merged = new Map<string, { category: string; count: number; sample: string }>();
@@ -252,17 +254,6 @@ export function buildCheckpointDecisionTraceForAction(params: {
     replayRefused: false,
     stableBoundaryReason: "No explicit checkpoint/replay decision was required for this action outcome.",
   };
-}
-
-export function summarizeStateDelta(previous: StateSummary | undefined, current: StateSummary): string[] {
-  if (!previous) return [];
-  return uniqueNonEmpty([
-    previous.appPhase !== current.appPhase ? `appPhase:${previous.appPhase}->${current.appPhase}` : undefined,
-    previous.readiness !== current.readiness ? `readiness:${previous.readiness}->${current.readiness}` : undefined,
-    JSON.stringify(previous.blockingSignals ?? []) !== JSON.stringify(current.blockingSignals ?? []) ? `blockingSignals:${(previous.blockingSignals ?? []).join(",")}->${(current.blockingSignals ?? []).join(",")}` : undefined,
-    previous.screenTitle !== current.screenTitle ? `screenTitle:${previous.screenTitle ?? "unknown"}->${current.screenTitle ?? "unknown"}` : undefined,
-    previous.screenId !== current.screenId ? `screenId:${previous.screenId ?? "unknown"}->${current.screenId ?? "unknown"}` : undefined,
-  ], 6);
 }
 
 export function buildActionabilityReview(params: {
@@ -620,64 +611,5 @@ export function buildActionEvidenceDelta(params: {
     logDeltaSummary: newSignals.length > 0 ? `New runtime signals: ${newSignals.slice(0, 3).join(" | ")}` : "No new high-confidence runtime signals after action.",
     runtimeDeltaSummary: newSignals.length > 0 ? newSignals.slice(0, 3).join(" | ") : "No new runtime delta detected.",
     networkDeltaSummary,
-  };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-export function classifyNetworkRecoveryStrategy(
-  probe: NetworkReadinessProbe,
-  _failureCategory?: string,
-): NetworkRecoveryStrategy {
-  // a. No network connectivity
-  if (!probe.connected) {
-    return {
-      strategy: "toggle_airplane_mode",
-      reason: "No network connectivity detected",
-      maxRetries: 1,
-    };
-  }
-
-  // b. High latency (> 1000ms)
-  if (probe.latencyMs && probe.latencyMs > 1000) {
-    return {
-      strategy: "retry_extended_timeout",
-      reason: "High latency detected",
-      timeoutMs: 30000,
-    };
-  }
-
-  // c. DNS resolution failed
-  if (!probe.dnsOk) {
-    return {
-      strategy: "check_network_config",
-      reason: "DNS resolution failed",
-    };
-  }
-
-  // d. Backend unreachable but network is up
-  if (!probe.backendReachable && probe.connected) {
-    return {
-      strategy: "wait_and_retry",
-      reason: "Backend unreachable but network is up — likely server-side issue",
-      maxRetries: 3,
-    };
-  }
-
-  // e. Connected but slow (latency > 500ms)
-  if (probe.connected && probe.latencyMs && probe.latencyMs > 500) {
-    return {
-      strategy: "bounded_wait_for_backend",
-      reason: "Slow network, bounded wait recommended",
-      timeoutMs: 15000,
-    };
-  }
-
-  // f. Default: network is healthy
-  return {
-    strategy: "none",
-    reason: "Network appears healthy",
   };
 }

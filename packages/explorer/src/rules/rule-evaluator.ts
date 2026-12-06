@@ -30,22 +30,47 @@ function toMatchResult(
 	};
 }
 
-function orderedRules(
-	registry: ExplorerRuleRegistry,
-): ExplorerRuleRegistry["rules"] {
-	return [...registry.rules].sort(
-		(left, right) => (right.priority ?? 0) - (left.priority ?? 0),
-	);
+interface PartitionedRules {
+  length: number;
+  pageRules: ExplorerRuleRegistry["rules"];
+  elementRules: ExplorerRuleRegistry["rules"];
+  samplingRules: ExplorerRuleRegistry["rules"];
+}
+
+const partitionedRulesCache = new WeakMap<ExplorerRuleRegistry["rules"], PartitionedRules>();
+
+function getPartitionedRules(registry: ExplorerRuleRegistry): PartitionedRules {
+  const cached = partitionedRulesCache.get(registry.rules);
+  if (cached && cached.length === registry.rules.length) {
+    return cached;
+  }
+  const sorted = [...registry.rules].sort(
+    (left, right) => (right.priority ?? 0) - (left.priority ?? 0),
+  );
+  const pageRules: ExplorerRuleRegistry["rules"] = [];
+  const elementRules: ExplorerRuleRegistry["rules"] = [];
+  const samplingRules: ExplorerRuleRegistry["rules"] = [];
+  for (const rule of sorted) {
+    if (rule.enabled === false) continue;
+    if (PAGE_ACTIONS.has(rule.action)) pageRules.push(rule);
+    else if (ELEMENT_ACTIONS.has(rule.action)) elementRules.push(rule);
+    else if (rule.action === "sample-children") samplingRules.push(rule);
+  }
+  const partitioned: PartitionedRules = {
+    length: registry.rules.length,
+    pageRules,
+    elementRules,
+    samplingRules,
+  };
+  partitionedRulesCache.set(registry.rules, partitioned);
+  return partitioned;
 }
 
 export function evaluatePageRules(
 	registry: ExplorerRuleRegistry,
 	input: ExplorerRuleEvaluationInput,
 ): ExplorerRuleMatchResult {
-	for (const rule of orderedRules(registry)) {
-		if (rule.enabled === false || !PAGE_ACTIONS.has(rule.action)) {
-			continue;
-		}
+	for (const rule of getPartitionedRules(registry).pageRules) {
 		if (matchesRuleCriteria(rule.match, input)) {
 			return toMatchResult(rule);
 		}
@@ -57,10 +82,7 @@ export function evaluateElementRules(
 	registry: ExplorerRuleRegistry,
 	input: ExplorerRuleEvaluationInput,
 ): ExplorerRuleMatchResult {
-	for (const rule of orderedRules(registry)) {
-		if (rule.enabled === false || !ELEMENT_ACTIONS.has(rule.action)) {
-			continue;
-		}
+	for (const rule of getPartitionedRules(registry).elementRules) {
 		if (matchesRuleCriteria(rule.match, input)) {
 			return toMatchResult(rule);
 		}
@@ -72,10 +94,7 @@ export function evaluateSamplingRules(
 	registry: ExplorerRuleRegistry,
 	input: ExplorerRuleEvaluationInput,
 ): ExplorerRuleMatchResult {
-	for (const rule of orderedRules(registry)) {
-		if (rule.enabled === false || rule.action !== "sample-children") {
-			continue;
-		}
+	for (const rule of getPartitionedRules(registry).samplingRules) {
 		if (matchesRuleCriteria(rule.match, input)) {
 			return toMatchResult(rule);
 		}

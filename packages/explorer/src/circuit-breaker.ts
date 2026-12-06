@@ -21,10 +21,14 @@ const DEFAULT_THRESHOLD = 3;
 export function createCircuitBreaker(
   threshold: number = DEFAULT_THRESHOLD,
 ): CircuitBreakerState {
+  const normalizedThreshold =
+    Number.isFinite(threshold) && threshold >= 1
+      ? Math.floor(threshold)
+      : DEFAULT_THRESHOLD;
   return {
     consecutiveFailedPages: 0,
     currentPageFailures: 0,
-    threshold,
+    threshold: normalizedThreshold,
   };
 }
 

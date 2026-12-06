@@ -5,15 +5,26 @@ export function normalizeRuleText(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+const COMPILED_REGEX_CACHE = new Map<string, RegExp | null>();
+const MAX_REGEX_CACHE_SIZE = 512;
+
 export function matchesRegexSafely(value: string | undefined, pattern: string | undefined): boolean {
   if (!value || !pattern) {
     return false;
   }
-  try {
-    return new RegExp(pattern, "i").test(value);
-  } catch {
-    return false;
+  let compiled = COMPILED_REGEX_CACHE.get(pattern);
+  if (compiled === undefined) {
+    try {
+      compiled = new RegExp(pattern, "i");
+    } catch {
+      compiled = null;
+    }
+    if (COMPILED_REGEX_CACHE.size >= MAX_REGEX_CACHE_SIZE) {
+      COMPILED_REGEX_CACHE.clear();
+    }
+    COMPILED_REGEX_CACHE.set(pattern, compiled);
   }
+  return compiled !== null && compiled.test(value);
 }
 
 export function matchesPathPrefix(path: string[], prefix: string[] | undefined): boolean {

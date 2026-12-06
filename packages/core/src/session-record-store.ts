@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
 	InterruptionEvent,
@@ -8,6 +7,7 @@ import type {
 	SessionTimelineEvent,
 	StateSummary,
 } from "@mobile-e2e-mcp/contracts";
+import { assertSafePathSegment, isRecord, writeJsonFileAtomic } from "./fs-utils.js";
 import {
 	buildSessionAuditRecord,
 	loadArtifactGovernanceConfig,
@@ -69,10 +69,6 @@ function buildLegacySessionAuditRelativePath(sessionId: string): string {
 	return path.posix.join(legacyCoreEvidencePaths.audit(), `${sessionId}.json`);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
 function isSessionRecordShape(value: unknown): value is PersistedSessionRecord {
 	if (!isRecord(value) || !isRecord(value.session)) {
 		return false;
@@ -92,9 +88,7 @@ function isSessionRecordShape(value: unknown): value is PersistedSessionRecord {
 }
 
 function assertSafeSessionId(sessionId: string): void {
-	if (!/^[A-Za-z0-9._-]+$/.test(sessionId)) {
-		throw new Error(`Invalid sessionId for persistence: ${sessionId}`);
-	}
+	assertSafePathSegment(sessionId, "sessionId", /^[A-Za-z0-9._-]+$/);
 }
 
 export function buildSessionRecordRelativePath(sessionId: string): string {
@@ -123,21 +117,6 @@ function buildLegacySessionAuditAbsolutePath(repoRoot: string, sessionId: string
 	return path.resolve(repoRoot, buildLegacySessionAuditRelativePath(sessionId));
 }
 
-async function writeJsonFile(absolutePath: string, value: unknown): Promise<void> {
-	await mkdir(path.dirname(absolutePath), { recursive: true });
-	const tempPath = path.join(
-		path.dirname(absolutePath),
-		`.${path.basename(absolutePath)}.${randomUUID()}.tmp`,
-	);
-	try {
-		await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-		await rename(tempPath, absolutePath);
-	} catch (error: unknown) {
-		await unlink(tempPath).catch(() => undefined);
-		throw error;
-	}
-}
-
 async function writeSessionRecord(
 	repoRoot: string,
 	sessionId: string,
@@ -145,7 +124,7 @@ async function writeSessionRecord(
 ): Promise<string> {
 	const relativePath = buildSessionRecordRelativePath(sessionId);
 	const absolutePath = buildSessionRecordAbsolutePath(repoRoot, sessionId);
-	await writeJsonFile(absolutePath, record);
+	await writeJsonFileAtomic(absolutePath, record);
 	return relativePath;
 }
 
@@ -156,7 +135,7 @@ async function writeSessionAuditRecord(
 ): Promise<string> {
 	const relativePath = buildSessionAuditRelativePath(sessionId);
 	const absolutePath = buildSessionAuditAbsolutePath(repoRoot, sessionId);
-	await writeJsonFile(absolutePath, record);
+	await writeJsonFileAtomic(absolutePath, record);
 	return relativePath;
 }
 

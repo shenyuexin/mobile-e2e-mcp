@@ -1,12 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-	mkdir,
-	readdir,
-	readFile,
-	rename,
-	unlink,
-	writeFile,
-} from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
 	ActionIntent,
@@ -20,6 +12,7 @@ import type {
 	RetryRecommendation,
 	ToolStatus,
 } from "@mobile-e2e-mcp/contracts";
+import { assertSafePathSegment, writeJsonFileAtomic } from "./fs-utils.js";
 import { coreEvidencePaths, legacyCoreEvidencePaths } from "./output-paths.js";
 import { loadSessionRecord, persistSessionArtifacts } from "./session-record-store.js";
 
@@ -54,9 +47,7 @@ export interface PersistActionRecordResult {
 }
 
 function assertSafeId(input: string): void {
-	if (!/^[A-Za-z0-9._-]+$/.test(input)) {
-		throw new Error(`Invalid action id for persistence: ${input}`);
-	}
+	assertSafePathSegment(input, "action id", /^[A-Za-z0-9._-]+$/);
 }
 
 export function buildActionRecordRelativePath(actionId: string): string {
@@ -103,21 +94,6 @@ function parseActionIdFromArtifactPath(artifactPath: string): string | undefined
 	return undefined;
 }
 
-async function writeJsonFile(absolutePath: string, value: unknown): Promise<void> {
-	await mkdir(path.dirname(absolutePath), { recursive: true });
-	const tempPath = path.join(
-		path.dirname(absolutePath),
-		`.${path.basename(absolutePath)}.${randomUUID()}.tmp`,
-	);
-	try {
-		await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-		await rename(tempPath, absolutePath);
-	} catch (error: unknown) {
-		await unlink(tempPath).catch(() => undefined);
-		throw error;
-	}
-}
-
 async function writeActionRecord(
 	repoRoot: string,
 	actionId: string,
@@ -125,7 +101,7 @@ async function writeActionRecord(
 ): Promise<string> {
 	const relativePath = buildActionRecordRelativePath(actionId);
 	const absolutePath = buildActionRecordAbsolutePath(repoRoot, actionId);
-	await writeJsonFile(absolutePath, record);
+	await writeJsonFileAtomic(absolutePath, record);
 	return relativePath;
 }
 

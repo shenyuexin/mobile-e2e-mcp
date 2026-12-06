@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ActionOutcomeSummary, ActionProgressMarker, CheckpointDivergence, FailureSignature, ReplayValue, StateChangeCategory, StateReadiness } from "@mobile-e2e-mcp/contracts";
+import { writeJsonFileAtomic } from "./fs-utils.js";
 import { coreEvidencePaths, legacyCoreEvidencePaths } from "./output-paths.js";
 
 export interface PersistedFailureIndexEntry {
@@ -56,21 +56,6 @@ async function readJsonFile<T>(absolutePath: string, fallback: T): Promise<T> {
 	}
 }
 
-async function writeJsonFile(absolutePath: string, value: unknown): Promise<void> {
-	await mkdir(path.dirname(absolutePath), { recursive: true });
-	const tempPath = path.join(
-		path.dirname(absolutePath),
-		`.${path.basename(absolutePath)}.${randomUUID()}.tmp`,
-	);
-	try {
-		await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-		await rename(tempPath, absolutePath);
-	} catch (error: unknown) {
-		await unlink(tempPath).catch(() => undefined);
-		throw error;
-	}
-}
-
 export async function recordFailureSignature(
 	repoRoot: string,
 	entry: PersistedFailureIndexEntry,
@@ -84,7 +69,7 @@ export async function recordFailureSignature(
 		entry,
 		...existing.filter((item) => item.actionId !== entry.actionId),
 	].slice(0, 200);
-	await writeJsonFile(absolutePath, next);
+	await writeJsonFileAtomic(absolutePath, next);
 }
 
 export async function loadFailureIndex(
@@ -116,7 +101,7 @@ export async function recordBaselineEntry(
 		entry,
 		...existing.filter((item) => item.actionId !== entry.actionId),
 	].slice(0, 200);
-	await writeJsonFile(absolutePath, next);
+	await writeJsonFileAtomic(absolutePath, next);
 }
 
 export async function loadBaselineIndex(

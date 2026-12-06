@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "yaml";
 import type {
@@ -166,19 +166,55 @@ function parseInterruptionRule(value: unknown, platform: Platform): Interruption
   };
 }
 
+interface CachedYamlEntry<T> {
+  mtimeMs: number;
+  size: number;
+  value: T;
+}
+
+const accessPolicyCache = new Map<string, CachedYamlEntry<AccessPolicyConfig>>();
+const interruptionPolicyCache = new Map<string, CachedYamlEntry<InterruptionPolicyConfig>>();
+
+function cloneAccessPolicyConfig(config: AccessPolicyConfig): AccessPolicyConfig {
+  return {
+    profiles: Object.fromEntries(
+      Object.entries(config.profiles).map(([name, profile]) => [
+        name,
+        { allow: [...profile.allow], deny: [...profile.deny] },
+      ]),
+    ),
+  };
+}
+
+function cloneInterruptionPolicyConfig(config: InterruptionPolicyConfig): InterruptionPolicyConfig {
+  return {
+    ...config,
+    rules: config.rules.map((rule) => ({ ...rule })),
+    notes: [...config.notes],
+  };
+}
+
 export async function loadAccessPolicyConfig(repoRoot: string, policyPath?: string): Promise<AccessPolicyConfig> {
   const isDefaultPath = policyPath === undefined;
   const resolvedPolicyPath = policyPath ?? DEFAULT_ACCESS_POLICY_PATH;
   const absolutePath = path.resolve(repoRoot, resolvedPolicyPath);
-  let content: string;
+  let fileStat: { mtimeMs: number; size: number };
   try {
-    content = await readFile(absolutePath, "utf8");
+    fileStat = await stat(absolutePath);
   } catch (error: unknown) {
+    accessPolicyCache.delete(absolutePath);
     if (isDefaultPath && isEnoentError(error)) {
       return cloneBuiltinAccessPolicyConfig();
     }
     throw error;
   }
+
+  const cached = accessPolicyCache.get(absolutePath);
+  if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+    return cloneAccessPolicyConfig(cached.value);
+  }
+
+  const content = await readFile(absolutePath, "utf8");
   const parsed: unknown = parse(content);
   if (!isRecord(parsed) || !isRecord(parsed.profiles)) {
     throw new Error(`Invalid access policy config: ${resolvedPolicyPath}`);
@@ -188,7 +224,9 @@ export async function loadAccessPolicyConfig(repoRoot: string, policyPath?: stri
     Object.entries(parsed.profiles).map(([profileName, profileValue]) => [profileName, parseAccessProfile(profileValue, profileName)]),
   );
 
-  return { profiles };
+  const result = { profiles };
+  accessPolicyCache.set(absolutePath, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, value: result });
+  return cloneAccessPolicyConfig(result);
 }
 
 export async function loadAccessProfile(repoRoot: string, profileName: string, policyPath?: string): Promise<AccessProfile | undefined> {
@@ -204,10 +242,12 @@ export async function loadInterruptionPolicyConfig(
   const isDefaultPath = policyPath === undefined;
   const resolvedPolicyPath = policyPath ?? path.posix.join(DEFAULT_INTERRUPTION_POLICY_DIR, `${platform}.yaml`);
   const absolutePath = path.resolve(repoRoot, resolvedPolicyPath);
-  let content: string;
+  const cacheKey = `${platform}:${absolutePath}`;
+  let fileStat: { mtimeMs: number; size: number };
   try {
-    content = await readFile(absolutePath, "utf8");
+    fileStat = await stat(absolutePath);
   } catch (error: unknown) {
+    interruptionPolicyCache.delete(cacheKey);
     if (isDefaultPath && isEnoentError(error)) {
       return {
         platform,
@@ -220,6 +260,13 @@ export async function loadInterruptionPolicyConfig(
     }
     throw error;
   }
+
+  const cached = interruptionPolicyCache.get(cacheKey);
+  if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+    return cloneInterruptionPolicyConfig(cached.value);
+  }
+
+  const content = await readFile(absolutePath, "utf8");
   const parsed: unknown = parse(content);
   if (!isRecord(parsed)) {
     throw new Error(`Invalid interruption policy config: ${resolvedPolicyPath}`);
@@ -230,16 +277,28 @@ export async function loadInterruptionPolicyConfig(
     .map((rule) => parseInterruptionRule(rule, platform))
     .filter((rule): rule is InterruptionPolicyRuleV2 => Boolean(rule));
 
-  return {
+  const result: InterruptionPolicyConfig = {
     platform,
     version: readOptionalString(parsed, "version"),
     rules,
     notes: readStringArray(parsed, "notes"),
   };
+  interruptionPolicyCache.set(cacheKey, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, value: result });
+  return cloneInterruptionPolicyConfig(result);
 }
 
 function signalMatchesRule(signals: InterruptionSignal[], rule: InterruptionPolicyRuleV2): boolean {
   if (!rule.signature) {
+    return false;
+  }
+
+  const hasConstraint =
+    (rule.signature.requiredSignals !== undefined && rule.signature.requiredSignals.length > 0)
+    || (rule.signature.anyText !== undefined && rule.signature.anyText.length > 0)
+    || Boolean(rule.signature.ownerPackage)
+    || Boolean(rule.signature.ownerBundle)
+    || Boolean(rule.signature.containerRole);
+  if (!hasConstraint) {
     return false;
   }
 
@@ -390,5 +449,7 @@ export function isReplayAllowedByPolicy(profile: AccessProfile, highRisk: boolea
   if (highRisk) {
     return false;
   }
-  return profile.allow.includes("tap") || profile.allow.includes("swipe");
+  const tapAllowed = profile.allow.includes("tap") && !profile.deny.includes("tap");
+  const swipeAllowed = profile.allow.includes("swipe") && !profile.deny.includes("swipe");
+  return tapAllowed || swipeAllowed;
 }

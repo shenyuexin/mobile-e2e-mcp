@@ -1,6 +1,71 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { resolveRepoPath, evidencePaths } from "@mobile-e2e-mcp/adapter-maestro";
+import {
+  auditUiSurfaceWithMaestro as auditUiSurface,
+  cancelRecordSessionWithMaestro as cancelRecordSession,
+  captureJsConsoleLogsWithMaestro as captureJsConsoleLogs,
+  captureJsNetworkEventsWithMaestro as captureJsNetworkEvents,
+  classifyInterruptionWithMaestro as classifyInterruption,
+  collectDebugEvidenceWithMaestro as collectDebugEvidence,
+  collectDiagnosticsWithMaestro as collectDiagnostics,
+  compareAgainstBaselineWithMaestro as compareAgainstBaseline,
+  completeTaskWithMaestro as completeTask,
+  cropElementScreenshot as captureElementScreenshot,
+  describeCapabilitiesWithMaestro as describeCapabilities,
+  detectInterruptionWithMaestro as detectInterruption,
+  diagnoseNetworkFailureWithMaestro as diagnoseNetworkFailure,
+  endRecordSessionWithMaestro as endRecordSession,
+  evidencePaths,
+  executeIntentPlanWithMaestro as executeIntent,
+  explainLastFailureWithMaestro as explainLastFailure,
+  findSimilarFailuresWithMaestro as findSimilarFailures,
+  getActionOutcomeWithMaestro as getActionOutcome,
+  getCrashSignalsWithMaestro as getCrashSignals,
+  getLogsWithMaestro as getLogs,
+  getPageContextWithMaestro as getPageContext,
+  getRecordSessionStatusWithMaestro as getRecordSessionStatus,
+  getScreenSummaryWithMaestro as getScreenSummary,
+  getSessionStateWithMaestro as getSessionState,
+  inspectNetworkPolicyWithMaestro as inspectNetworkPolicy,
+  inspectUiWithMaestro as inspectUi,
+  installAppWithMaestro as installApp,
+  launchAppWithMaestro as launchApp,
+  listAvailableDevices as listDevices,
+  listJsDebugTargetsWithMaestro as listJsDebugTargets,
+  measureAndroidPerformanceWithMaestro as measureAndroidPerformance,
+  measureIosPerformanceWithMaestro as measureIosPerformance,
+  navigateBackWithMaestro as navigateBack,
+  performActionWithEvidenceWithMaestro as performActionWithEvidence,
+  performGestureWithMaestro as performGesture,
+  pressKeyWithMaestro as pressKey,
+  probeNetworkReadiness as probeNetworkReadinessTool,
+  queryUiWithMaestro as queryUi,
+  rankFailureCandidatesWithMaestro as rankFailureCandidates,
+  recordScreenWithMaestro as recordScreen,
+  recoverToKnownStateWithMaestro as recoverToKnownState,
+  replayCheckpointChainWithMaestro as replayCheckpointChainTool,
+  replayLastStablePathWithMaestro as replayLastStablePath,
+  resetAppStateWithMaestro as resetAppState,
+  resolveRepoPath,
+  resolveUiTargetWithMaestro as resolveUiTarget,
+  resumeInterruptedActionWithMaestro as resumeInterruptedAction,
+  runDoctor as doctor,
+  runFlowWithMaestro as runFlow,
+  scrollAndResolveUiTargetWithMaestro as scrollAndResolveUiTarget,
+  scrollAndTapElementWithMaestro as scrollAndTapElement,
+  scrollOnlyWithMaestro as scrollOnly,
+  startRecordSessionWithMaestro as startRecordSession,
+  suggestKnownRemediationWithMaestro as suggestKnownRemediation,
+  takeScreenshotWithMaestro as takeScreenshot,
+  tapElementWithMaestro as tapElement,
+  tapWithMaestro as tap,
+  terminateAppWithMaestro as terminateApp,
+  typeIntoElementWithMaestro as typeIntoElement,
+  typeTextWithMaestro as typeText,
+  validateFlow as validateFlowTool,
+  waitForUiStableWithMaestro as waitForUiStable,
+  waitForUiWithMaestro as waitForUi,
+} from "@mobile-e2e-mcp/adapter-maestro";
 import type {
   ClassifyInterruptionInput,
   DetectInterruptionInput,
@@ -33,77 +98,15 @@ import {
 	type MobileE2EMcpToolName,
 	type MobileE2EMcpToolRegistry,
 } from "./server.js";
-import { cancelRecordSession } from "./tools/cancel-record-session.js";
-import { captureElementScreenshot } from "./tools/capture-element-screenshot.js";
-import { auditUiSurface } from "./tools/audit-ui-surface.js";
-import { captureJsConsoleLogs } from "./tools/capture-js-console-logs.js";
-import { captureJsNetworkEvents } from "./tools/capture-js-network-events.js";
-import { classifyInterruption } from "./tools/classify-interruption.js";
-import { collectDebugEvidence } from "./tools/collect-debug-evidence.js";
-import { collectDiagnostics } from "./tools/collect-diagnostics.js";
-import { compareAgainstBaseline } from "./tools/compare-against-baseline.js";
 import { compareVisualBaselineTool } from "./tools/compare-visual-baseline.js";
-import { completeTask } from "./tools/complete-task.js";
-import { describeCapabilities } from "./tools/describe-capabilities.js";
-import { detectInterruption } from "./tools/detect-interruption.js";
-import { diagnoseNetworkFailure } from "./tools/diagnose-network-failure.js";
-import { doctor } from "./tools/doctor.js";
-import { endRecordSession } from "./tools/end-record-session.js";
 import { endSession } from "./tools/end-session.js";
-import { executeIntent } from "./tools/execute-intent.js";
-import { explainLastFailure } from "./tools/explain-last-failure.js";
 import { exportSessionFlow } from "./tools/export-session-flow.js";
-import { findSimilarFailures } from "./tools/find-similar-failures.js";
-import { getActionOutcome } from "./tools/get-action-outcome.js";
-import { getCrashSignals } from "./tools/get-crash-signals.js";
-import { getLogs } from "./tools/get-logs.js";
-import { getPageContext } from "./tools/get-page-context.js";
-import { getRecordSessionStatus } from "./tools/get-record-session-status.js";
-import { getScreenSummary } from "./tools/get-screen-summary.js";
-import { getSessionState } from "./tools/get-session-state.js";
-import { inspectNetworkPolicy } from "./tools/inspect-network-policy.js";
-import { inspectUi } from "./tools/inspect-ui.js";
-import { installApp } from "./tools/install-app.js";
-import { launchApp } from "./tools/launch-app.js";
-import { listDevices } from "./tools/list-devices.js";
-import { listJsDebugTargets } from "./tools/list-js-debug-targets.js";
-import { measureAndroidPerformance } from "./tools/measure-android-performance.js";
-import { measureIosPerformance } from "./tools/measure-ios-performance.js";
-import { navigateBack } from "./tools/navigate-back.js";
 import { performActionWithAutoRemediation } from "./tools/perform-action-with-auto-remediation.js";
-import { performActionWithEvidence } from "./tools/perform-action-with-evidence.js";
-import { performGesture } from "./tools/perform-gesture.js";
-import { pressKey } from "./tools/press-key.js";
 import { persistSessionEvidenceCapture } from "./tools/persist-session-evidence.js";
-import { probeNetworkReadinessTool } from "./tools/probe-network-readiness.js";
-import { queryUi } from "./tools/query-ui.js";
-import { rankFailureCandidates } from "./tools/rank-failure-candidates.js";
-import { recordScreen } from "./tools/record-screen.js";
 import { recordTaskFlow } from "./tools/record-task-flow.js";
-import { recoverToKnownState } from "./tools/recover-to-known-state.js";
-import { replayCheckpointChainTool } from "./tools/replay-checkpoint-chain.js";
-import { replayLastStablePath } from "./tools/replay-last-stable-path.js";
 import { requestManualHandoff } from "./tools/request-manual-handoff.js";
-import { resetAppState } from "./tools/reset-app-state.js";
 import { resolveInterruption } from "./tools/resolve-interruption.js";
-import { resolveUiTarget } from "./tools/resolve-ui-target.js";
-import { resumeInterruptedAction } from "./tools/resume-interrupted-action.js";
-import { runFlow } from "./tools/run-flow.js";
-import { scrollAndResolveUiTarget } from "./tools/scroll-and-resolve-ui-target.js";
-import { scrollAndTapElement } from "./tools/scroll-and-tap-element.js";
-import { scrollOnly } from "./tools/scroll-only.js";
-import { startRecordSession } from "./tools/start-record-session.js";
 import { startSession } from "./tools/start-session.js";
-import { suggestKnownRemediation } from "./tools/suggest-known-remediation.js";
-import { takeScreenshot } from "./tools/take-screenshot.js";
-import { tap } from "./tools/tap.js";
-import { tapElement } from "./tools/tap-element.js";
-import { terminateApp } from "./tools/terminate-app.js";
-import { typeIntoElement } from "./tools/type-into-element.js";
-import { typeText } from "./tools/type-text.js";
-import { validateFlowTool } from "./tools/validate-flow.js";
-import { waitForUi } from "./tools/wait-for-ui.js";
-import { waitForUiStable } from "./tools/wait-for-ui-stable.js";
 
 interface ActiveSessionCandidate {
 	sessionId: string;

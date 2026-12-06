@@ -74,18 +74,22 @@ function readNonEmptyString(record: Record<string, unknown>, key: string): strin
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+const XML_ENTITY_REGEX = /&(quot|apos|lt|gt|amp|#10|#39);/g;
+const XML_ENTITY_MAP: Record<string, string> = {
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  amp: "&",
+  "#10": "\n",
+  "#39": "'",
+};
+
 function decodeXmlText(value: string | undefined): string | undefined {
-  if (!value) {
+  if (!value || !value.includes("&")) {
     return value;
   }
-  return value
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&")
-    .replaceAll("&#10;", "\n")
-    .replaceAll("&#39;", "'");
+  return value.replace(XML_ENTITY_REGEX, (full, entity: string) => XML_ENTITY_MAP[entity] ?? full);
 }
 
 export function normalizeQueryUiSelector(query: QueryUiSelector): QueryUiSelector {
@@ -171,27 +175,77 @@ export function extractIosEditableNodeValue(node: InspectUiNode | undefined): st
   return node?.text;
 }
 
+const ANDROID_NODE_REGEX = /<node([^>]*)\/?>(?:<\/node>)?/g;
+const ANDROID_ATTR_REGEX = /([\w:-]+)="([^"]*)"/g;
+
 export function parseAndroidUiHierarchyNodes(xml: string): InspectUiNode[] {
   const nodes: InspectUiNode[] = [];
-  const nodeRegex = /<node([^>]*)\/?>(?:<\/node>)?/g;
+  ANDROID_NODE_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
 
-  for (const match of xml.matchAll(nodeRegex)) {
+  while ((match = ANDROID_NODE_REGEX.exec(xml)) !== null) {
     const rawAttributes = match[1] ?? "";
-    const attributes = Object.fromEntries(
-      Array.from(rawAttributes.matchAll(/([\w:-]+)="([^"]*)"/g)).map(([, key, value]) => [key, decodeXmlText(value) ?? ""]),
-    );
+    let index: number | undefined;
+    let text: string | undefined;
+    let resourceId: string | undefined;
+    let className: string | undefined;
+    let packageName: string | undefined;
+    let contentDesc: string | undefined;
+    let clickable = false;
+    let enabled = true;
+    let scrollable = false;
+    let bounds: string | undefined;
+
+    ANDROID_ATTR_REGEX.lastIndex = 0;
+    let attrMatch: RegExpExecArray | null;
+    while ((attrMatch = ANDROID_ATTR_REGEX.exec(rawAttributes)) !== null) {
+      const key = attrMatch[1];
+      const rawValue = attrMatch[2] ?? "";
+      switch (key) {
+        case "index":
+          if (rawValue.length > 0) index = Number(decodeXmlText(rawValue));
+          break;
+        case "text":
+          if (rawValue.length > 0) text = decodeXmlText(rawValue);
+          break;
+        case "resource-id":
+          if (rawValue.length > 0) resourceId = decodeXmlText(rawValue);
+          break;
+        case "class":
+          if (rawValue.length > 0) className = decodeXmlText(rawValue);
+          break;
+        case "package":
+          if (rawValue.length > 0) packageName = decodeXmlText(rawValue);
+          break;
+        case "content-desc":
+          if (rawValue.length > 0) contentDesc = decodeXmlText(rawValue);
+          break;
+        case "clickable":
+          clickable = rawValue === "true";
+          break;
+        case "enabled":
+          enabled = rawValue !== "false";
+          break;
+        case "scrollable":
+          scrollable = rawValue === "true";
+          break;
+        case "bounds":
+          if (rawValue.length > 0) bounds = decodeXmlText(rawValue);
+          break;
+      }
+    }
 
     nodes.push({
-      index: attributes.index ? Number(attributes.index) : undefined,
-      text: attributes.text || undefined,
-      resourceId: attributes["resource-id"] || undefined,
-      className: attributes.class || undefined,
-      packageName: attributes.package || undefined,
-      contentDesc: attributes["content-desc"] || undefined,
-      clickable: attributes.clickable === "true",
-      enabled: attributes.enabled !== "false",
-      scrollable: attributes.scrollable === "true",
-      bounds: attributes.bounds || undefined,
+      index,
+      text,
+      resourceId,
+      className,
+      packageName,
+      contentDesc,
+      clickable,
+      enabled,
+      scrollable,
+      bounds,
     });
   }
 
@@ -354,19 +408,29 @@ function flattenIosInspectNodes(input: unknown, output: InspectUiNode[], depth =
 }
 
 function calculateBoundsOverlapRatio(left: UiBounds, right: UiBounds): number {
-  const overlapX = Math.max(0, Math.min(left.right, right.right) - Math.max(left.left, right.left));
-  const overlapY = Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top));
-  const overlapArea = overlapX * overlapY;
-  const leftArea = left.width * left.height;
-  if (leftArea <= 0) {
+  if (
+    left.width <= 0
+    || left.height <= 0
+    || right.width <= 0
+    || right.height <= 0
+    || left.left >= right.right
+    || left.right <= right.left
+    || left.top >= right.bottom
+    || left.bottom <= right.top
+  ) {
     return 0;
   }
+  const overlapX = Math.min(left.right, right.right) - Math.max(left.left, right.left);
+  const overlapY = Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top);
+  const overlapArea = overlapX * overlapY;
+  const leftArea = left.width * left.height;
   return Number((overlapArea / leftArea).toFixed(2));
 }
 
 function annotateOverlap(matches: InspectUiMatch[]): InspectUiMatch[] {
+  const parsedBounds = matches.map((match) => parseUiBounds(match.node.bounds));
   return matches.map((match, index) => {
-    const matchBounds = parseUiBounds(match.node.bounds);
+    const matchBounds = parsedBounds[index];
     if (!matchBounds) {
       return match;
     }
@@ -374,24 +438,27 @@ function annotateOverlap(matches: InspectUiMatch[]): InspectUiMatch[] {
     let strongestOccluderScore: number | undefined;
     let strongestOccluderClickable = false;
     for (let candidateIndex = 0; candidateIndex < index; candidateIndex += 1) {
-      const higherRanked = matches[candidateIndex];
-      const higherBounds = parseUiBounds(higherRanked?.node.bounds);
+      const higherBounds = parsedBounds[candidateIndex];
       if (!higherBounds) {
         continue;
       }
       const overlap = calculateBoundsOverlapRatio(matchBounds, higherBounds);
       if (overlap > maxOverlap) {
+        const higherRanked = matches[candidateIndex];
         maxOverlap = overlap;
         strongestOccluderScore = higherRanked?.score;
         strongestOccluderClickable = higherRanked?.node.clickable === true;
       }
     }
-    const visibilityHeuristics = [
-      maxOverlap >= 0.8 ? `heavy_overlap:${String(maxOverlap)}` : undefined,
-      strongestOccluderClickable ? "occluded_by_clickable_candidate" : undefined,
-      typeof strongestOccluderScore === "number" && typeof match.score === "number" ? `occluder_score_delta:${String(Number((strongestOccluderScore - match.score).toFixed(2)))}` : undefined,
-      match.viewportOverlapPercent !== undefined && match.viewportOverlapPercent < 0.25 ? `low_viewport_visibility:${String(match.viewportOverlapPercent)}` : undefined,
-    ].filter((value): value is string => Boolean(value));
+    const visibilityHeuristics: string[] = [];
+    if (maxOverlap >= 0.8) visibilityHeuristics.push(`heavy_overlap:${String(maxOverlap)}`);
+    if (strongestOccluderClickable) visibilityHeuristics.push("occluded_by_clickable_candidate");
+    if (typeof strongestOccluderScore === "number" && typeof match.score === "number") {
+      visibilityHeuristics.push(`occluder_score_delta:${String(Number((strongestOccluderScore - match.score).toFixed(2)))}`);
+    }
+    if (match.viewportOverlapPercent !== undefined && match.viewportOverlapPercent < 0.25) {
+      visibilityHeuristics.push(`low_viewport_visibility:${String(match.viewportOverlapPercent)}`);
+    }
     return {
       ...match,
       overlapPercentWithHigherRanked: maxOverlap > 0 ? maxOverlap : undefined,
@@ -588,21 +655,19 @@ export function diffAmbiguousCandidates(matches: InspectUiMatch[]): AmbiguityDif
 }
 
 export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { totalMatches: number; matches: InspectUiMatch[] } {
-  const viewport = detectScreenBounds(nodes);
-  const allMatches = nodes.flatMap((node) => {
+  const allMatches: InspectUiMatch[] = [];
+  let viewport: UiBounds | undefined;
+
+  for (const node of nodes) {
     const matchedBy: InspectUiMatchField[] = [];
     const scoreBreakdown: string[] = [];
     let score = 0;
     let matchQuality: InspectUiMatch["matchQuality"];
-    const parsedBounds = parseUiBounds(node.bounds);
-    const viewportOverlapPercent = parsedBounds ? calculateViewportOverlap(parsedBounds, viewport) : undefined;
-    const isOffScreen = typeof viewportOverlapPercent === "number" ? viewportOverlapPercent <= 0 : false;
-    const distanceToViewportCenter = parsedBounds ? calculateDistanceToViewportCenter(parsedBounds, viewport) : undefined;
 
     if (query.resourceId !== undefined) {
       const result = classifyStringMatch(node.resourceId, query.resourceId);
       if (!result.matched) {
-        return [];
+        continue;
       }
       matchedBy.push("resourceId");
       score += result.quality === "exact" ? 10 : result.quality === "prefix" ? 8 : 6;
@@ -613,7 +678,7 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
     if (query.contentDesc !== undefined) {
       const result = classifyStringMatch(node.contentDesc, query.contentDesc);
       if (!result.matched) {
-        return [];
+        continue;
       }
       matchedBy.push("contentDesc");
       score += result.score;
@@ -624,7 +689,7 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
     if (query.text !== undefined) {
       const result = classifyStringMatch(node.text, query.text);
       if (!result.matched) {
-        return [];
+        continue;
       }
       matchedBy.push("text");
       score += result.score;
@@ -635,7 +700,7 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
     if (query.className !== undefined) {
       const result = classifyStringMatch(node.className, query.className);
       if (!result.matched) {
-        return [];
+        continue;
       }
       matchedBy.push("className");
       score += result.score;
@@ -645,13 +710,21 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
 
     if (query.clickable !== undefined) {
       if (node.clickable !== query.clickable) {
-        return [];
+        continue;
       }
       matchedBy.push("clickable");
       score += 1;
       scoreBreakdown.push("clickable flag matched");
       matchQuality = matchQuality ?? "boolean";
     }
+
+    if (!viewport) {
+      viewport = detectScreenBounds(nodes);
+    }
+    const parsedBounds = parseUiBounds(node.bounds);
+    const viewportOverlapPercent = parsedBounds ? calculateViewportOverlap(parsedBounds, viewport) : undefined;
+    const isOffScreen = typeof viewportOverlapPercent === "number" ? viewportOverlapPercent <= 0 : false;
+    const distanceToViewportCenter = parsedBounds ? calculateDistanceToViewportCenter(parsedBounds, viewport) : undefined;
 
     if (node.enabled === false) {
       score -= 3;
@@ -689,8 +762,8 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
       }
     }
 
-    return [{ node, matchedBy, score, matchQuality, scoreBreakdown, isOffScreen, viewportOverlapPercent, distanceToViewportCenter }];
-  });
+    allMatches.push({ node, matchedBy, score, matchQuality, scoreBreakdown, isOffScreen, viewportOverlapPercent, distanceToViewportCenter });
+  }
 
   const sortedMatches = annotateOverlap(allMatches.sort((left, right) => {
     const scoreDelta = (right.score ?? 0) - (left.score ?? 0);
@@ -739,20 +812,58 @@ export function queryUiNodes(nodes: InspectUiNode[], query: QueryUiSelector): { 
   };
 }
 
+function parseStrictDecimalSlice(source: string, start: number, end: number): number {
+  if (end <= start) return Number.NaN;
+  let i = start;
+  if (source.charCodeAt(i) === 45 /* '-' */) {
+    i += 1;
+    if (i >= end) return Number.NaN;
+  }
+  let hasDigitsBeforeDot = false;
+  while (i < end) {
+    const code = source.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      hasDigitsBeforeDot = true;
+      i += 1;
+    } else if (code === 46 /* '.' */) {
+      if (!hasDigitsBeforeDot) return Number.NaN;
+      i += 1;
+      if (i >= end) return Number.NaN;
+      while (i < end) {
+        const decCode = source.charCodeAt(i);
+        if (decCode < 48 || decCode > 57) return Number.NaN;
+        i += 1;
+      }
+      break;
+    } else {
+      return Number.NaN;
+    }
+  }
+  return hasDigitsBeforeDot ? Number(source.slice(start, end)) : Number.NaN;
+}
+
 export function parseUiBounds(bounds: string | undefined): UiBounds | undefined {
-  if (!bounds) {
+  if (!bounds || bounds.length < 9 || bounds.charCodeAt(0) !== 91 || bounds.charCodeAt(bounds.length - 1) !== 93) {
     return undefined;
   }
 
-  const match = bounds.match(/^\[(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\]\[(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\]$/);
-  if (!match) {
+  const c1 = bounds.indexOf(",", 1);
+  if (c1 <= 1) return undefined;
+  const sep = bounds.indexOf("][", c1 + 1);
+  if (sep <= c1 + 1) return undefined;
+  const c2 = bounds.indexOf(",", sep + 2);
+  if (c2 <= sep + 2 || c2 >= bounds.length - 2) return undefined;
+
+  const left = parseStrictDecimalSlice(bounds, 1, c1);
+  const top = parseStrictDecimalSlice(bounds, c1 + 1, sep);
+  const right = parseStrictDecimalSlice(bounds, sep + 2, c2);
+  const bottom = parseStrictDecimalSlice(bounds, c2 + 1, bounds.length - 1);
+  if (Number.isNaN(left) || Number.isNaN(top) || Number.isNaN(right) || Number.isNaN(bottom)) {
     return undefined;
   }
-
-  const left = Number(match[1]);
-  const top = Number(match[2]);
-  const right = Number(match[3]);
-  const bottom = Number(match[4]);
+  if (right < left || bottom < top) {
+    return undefined;
+  }
   const width = right - left;
   const height = bottom - top;
 

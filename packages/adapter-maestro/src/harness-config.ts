@@ -1,7 +1,7 @@
 import { assertNever, getPlatformDescriptor, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -122,13 +122,16 @@ function ensureRunnerProfilePlatform(platform: Platform, runnerProfile: RunnerPr
   }
 }
 
+const harnessConfigCache = new Map<string, { mtimeMs: number; size: number; value: Record<string, unknown> }>();
+
 export async function parseHarnessConfig(repoRoot: string, harnessConfigPath: string): Promise<Record<string, unknown>> {
   const absoluteConfigPath = path.resolve(repoRoot, harnessConfigPath);
-  let rawConfig: string;
+  let fileStat: { mtimeMs: number; size: number };
 
   try {
-    rawConfig = await readFile(absoluteConfigPath, "utf8");
+    fileStat = await stat(absoluteConfigPath);
   } catch (error: unknown) {
+    harnessConfigCache.delete(absoluteConfigPath);
     const isMissingConfig = error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT";
     if (isMissingConfig) {
       throw buildMissingHarnessConfigError(harnessConfigPath);
@@ -136,13 +139,24 @@ export async function parseHarnessConfig(repoRoot: string, harnessConfigPath: st
     throw error;
   }
 
+  const cached = harnessConfigCache.get(absoluteConfigPath);
+  if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+    return structuredClone(cached.value);
+  }
+
+  const rawConfig = await readFile(absoluteConfigPath, "utf8");
   const parsedConfig: unknown = parse(rawConfig);
 
   if (!isRecord(parsedConfig)) {
     throw new Error(`Invalid harness config structure: ${harnessConfigPath}`);
   }
 
-  return parsedConfig;
+  harnessConfigCache.set(absoluteConfigPath, {
+    mtimeMs: fileStat.mtimeMs,
+    size: fileStat.size,
+    value: parsedConfig,
+  });
+  return structuredClone(parsedConfig);
 }
 
 function loadPlatformDefaults(parsedConfig: Record<string, unknown>, platform: Platform, harnessConfigPath: string): Record<string, unknown> {
