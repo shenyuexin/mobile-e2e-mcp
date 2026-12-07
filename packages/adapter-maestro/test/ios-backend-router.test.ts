@@ -180,3 +180,26 @@ test("probeAllBackends returns summary with axe, simctl, devicectl, and maestro"
 	assert.ok("available" in summary.devicectl);
 	assert.ok("available" in summary.maestro);
 });
+
+test("probeActionRuntime and probeAllBackends cache results until clearProbeCache", async () => {
+	resetExecuteRunnerForTesting();
+	const router = new IosBackendRouter();
+	const simctlBackend = (router as unknown as {
+		simctlBackend: { probeAvailability: (repoRoot: string) => Promise<{ available: boolean; version?: string }> };
+	}).simctlBackend;
+	let simctlCalls = 0;
+	simctlBackend.probeAvailability = async () => {
+		simctlCalls += 1;
+		return { available: true, version: "xcode-mock" };
+	};
+
+	const first = await router.probeActionRuntime(process.cwd());
+	const second = await router.probeActionRuntime(process.cwd());
+	assert.deepEqual(first, { exitCode: 0, stdout: "simctl xcode-mock", stderr: "" });
+	assert.deepEqual(second, first);
+	assert.equal(simctlCalls, 1);
+
+	router.clearProbeCache();
+	await router.probeActionRuntime(process.cwd());
+	assert.equal(simctlCalls, 2);
+});

@@ -83,6 +83,23 @@ export function isAxeSelectedScreenEligibleCommand(command: string[]): boolean {
   if (subcommand === "type") {
     return command.includes("--focus-id");
   }
+  if (subcommand === "batch") {
+    // Pure HID keyboard batches (at least one --step, all key / key-sequence / key-combo / sleep)
+    // must not inject --input-mode selected.
+    let stepCount = 0;
+    for (let i = 2; i < command.length; i += 1) {
+      if (command[i] === "--step" && i + 1 < command.length) {
+        stepCount += 1;
+        const step = command[i + 1] ?? "";
+        const stepVerb = step.trimStart().split(/\s+/, 1)[0];
+        if (stepVerb !== "key" && stepVerb !== "key-sequence" && stepVerb !== "key-combo" && stepVerb !== "sleep") {
+          return true;
+        }
+        i += 1;
+      }
+    }
+    return stepCount === 0;
+  }
   return AXE_SELECTED_SCREEN_SUBCOMMANDS.has(subcommand);
 }
 
@@ -363,6 +380,38 @@ export function buildAxeClearFieldCommands(deviceId: string): string[][] {
     ["axe", "key-combo", "--modifiers", "227", "--key", "4", "--udid", deviceId],
     ["axe", "key", "42", "--udid", deviceId],
   ];
+}
+
+/** Builds a single `axe batch` command for Cmd+A + Backspace field clearing. */
+export function buildAxeBatchClearFieldCommand(deviceId: string): string[] {
+  return [
+    "axe",
+    "batch",
+    "--udid",
+    deviceId,
+    "--step",
+    "key-combo --modifiers 227 --key 4",
+    "--step",
+    "key 42",
+  ];
+}
+
+/** Coalesces printable ASCII USB HID steps into one `axe batch` CLI invocation. */
+export function buildAxeBatchHidCommand(deviceId: string, text: string): string[] | null {
+  const steps = encodeAsciiToAxeHidSteps(text);
+  if (!steps || steps.length === 0) {
+    return null;
+  }
+  const command = ["axe", "batch", "--udid", deviceId];
+  for (const step of steps) {
+    command.push(
+      "--step",
+      step.type === "sequence"
+        ? `key-sequence --keycodes ${step.keycodes.join(",")}`
+        : `key-combo --modifiers ${step.modifiers.join(",")} --key ${String(step.key)}`,
+    );
+  }
+  return command;
 }
 
 /** Builds an enhanced `axe type` command with optional `--layout` and `--focus-id` + selected-screen args. */

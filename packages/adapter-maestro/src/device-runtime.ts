@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { executeAxeCommandWithPool } from "./axe-serve-pool.js";
 import { buildCrashAttribution } from "./crash-attribution.js";
 import type {
   CollectDiagnosticsData,
@@ -859,7 +860,10 @@ export async function takeScreenshotWithRuntime(input: ScreenshotInput): Promise
 
   const fallbackCommand = hooks.buildScreenshotFallbackCommand?.(deviceId, absoluteOutputPath);
   if (fallbackCommand) {
-    const fallbackExecution = await executeRunner(fallbackCommand, repoRoot, process.env);
+    const fallbackExecution =
+      fallbackCommand[0] === "axe"
+        ? await executeAxeCommandWithPool(fallbackCommand, repoRoot, process.env)
+        : await executeRunner(fallbackCommand, repoRoot, process.env);
     if (fallbackExecution.exitCode === 0) {
       return {
         status: "success",

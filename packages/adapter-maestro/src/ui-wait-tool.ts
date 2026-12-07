@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type {
 	ToolResult,
 	WaitForUiData,
@@ -235,8 +237,19 @@ export async function waitForUiWithMaestroTool(
 							deviceId,
 							outputPath: input.outputPath,
 						}, query),
+						{ persistDump: false },
 					),
 		});
+
+		if (
+			platform === "ios" &&
+			(waitOutcome.outcome === "matched" || waitOutcome.outcome === "timeout") &&
+			waitOutcome.state.absoluteOutputPath &&
+			waitOutcome.state.content
+		) {
+			await mkdir(path.dirname(waitOutcome.state.absoluteOutputPath), { recursive: true });
+			await writeFile(waitOutcome.state.absoluteOutputPath, waitOutcome.state.content, "utf8");
+		}
 
 		if (waitOutcome.outcome === "failure") {
 			return {

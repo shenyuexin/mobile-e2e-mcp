@@ -7,6 +7,8 @@ import {
   AXE_SAFE_DRAW_MAX_DURATION_MS,
   MAX_AXE_HID_KEY_SEQUENCE_LENGTH,
   appendAxeSelectedScreenArgs,
+  buildAxeBatchClearFieldCommand,
+  buildAxeBatchHidCommand,
   buildAxeClearFieldCommands,
   buildAxeEnhancedTypeCommand,
   buildAxeSelectedScreenArgs,
@@ -416,4 +418,38 @@ test("encodeAsciiToAxeHidSteps chunks long sequences at MAX_AXE_HID_KEY_SEQUENCE
   assert.equal(steps[0]?.type === "sequence" ? steps[0].keycodes.length : 0, MAX_AXE_HID_KEY_SEQUENCE_LENGTH);
   assert.equal(steps[1]?.type === "sequence" ? steps[1].keycodes.length : 0, MAX_AXE_HID_KEY_SEQUENCE_LENGTH);
   assert.equal(steps[2]?.type === "sequence" ? steps[2].keycodes.length : 0, 10);
+});
+
+test("buildAxeBatchHidCommand and buildAxeBatchClearFieldCommand coalesce HID steps and skip selected-screen injection", () => {
+  const batchCmd = buildAxeBatchHidCommand(SIM_UDID, "a B");
+  assert.deepEqual(batchCmd, [
+    "axe",
+    "batch",
+    "--udid",
+    SIM_UDID,
+    "--step",
+    "key-sequence --keycodes 4,44",
+    "--step",
+    "key-combo --modifiers 225 --key 5",
+  ]);
+  assert.equal(buildAxeBatchHidCommand(SIM_UDID, "笔记"), null);
+
+  const clearBatch = buildAxeBatchClearFieldCommand(SIM_UDID);
+  assert.deepEqual(clearBatch, [
+    "axe",
+    "batch",
+    "--udid",
+    SIM_UDID,
+    "--step",
+    "key-combo --modifiers 227 --key 4",
+    "--step",
+    "key 42",
+  ]);
+
+  assert.equal(isAxeSelectedScreenEligibleCommand(batchCmd), false);
+  assert.equal(isAxeSelectedScreenEligibleCommand(clearBatch), false);
+  assert.equal(
+    isAxeSelectedScreenEligibleCommand(["axe", "batch", "--udid", SIM_UDID, "--step", "draw 10,10 20,20 --duration 0.2"]),
+    true,
+  );
 });

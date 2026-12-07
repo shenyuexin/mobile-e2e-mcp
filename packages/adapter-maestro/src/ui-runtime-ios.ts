@@ -2,8 +2,9 @@ import type { InspectUiNode } from "@mobile-e2e-mcp/contracts";
 import { ACTION_TYPES, REASON_CODES } from "@mobile-e2e-mcp/contracts";
 import { CLI_COMMANDS } from "./constants/cli-commands.js";
 import { getIosBackendRouter } from "./ios-backend-router.js";
+import { executeAxeCommandWithPool } from "./axe-serve-pool.js";
 import { isIosSimulatorUdid, parseAppleKeyboardsOutput } from "./ios-simulator-env.js";
-import { buildFailureReason, executeRunnerWithTestHooks } from "./runtime-shared.js";
+import { buildFailureReason, executeRunnerWithTestHooks, hasExecuteRunnerTestOverride } from "./runtime-shared.js";
 import {
 	buildIosNativeLocatorCandidate,
 	detectScreenBounds,
@@ -437,6 +438,14 @@ export async function verifyTypedIosPostconditionWithHooks(
 
 const IOS_KEYBOARD_PROBE_TIMEOUT_MS = 3000;
 const IOS_APPLE_KEYBOARDS_TIMEOUT_MS = 1500;
+const IOS_APPLE_KEYBOARDS_CACHE_TTL_MS = 60_000;
+
+const appleKeyboardsCache = new Map<string, { primaryKeyboard?: string; expiresAt: number }>();
+
+/** Clear cached simulator AppleKeyboards entries (for tests). */
+export function clearIosAppleKeyboardsCacheForTesting(): void {
+	appleKeyboardsCache.clear();
+}
 
 interface ExtractedRect {
 	x: number;
@@ -594,20 +603,23 @@ export function classifyIosKeyboardStateFromNodes(
 export async function probeIosKeyboardState(params: {
 	repoRoot: string;
 	deviceId: string;
+	prefetchedNodes?: InspectUiNode[];
 }): Promise<UiKeyboardStateProbe> {
 	const router = getIosBackendRouter();
 	const backend = router.selectBackend(params.deviceId);
 	const command = backend.buildHierarchyCaptureCommand(params.deviceId);
 
-	const hierarchyExec = await executeRunnerWithTestHooks(
-		command,
-		params.repoRoot,
-		process.env,
-		{ timeoutMs: IOS_KEYBOARD_PROBE_TIMEOUT_MS },
-	);
-
-	let primaryKeyboard: string | undefined;
-	if (isIosSimulatorUdid(params.deviceId)) {
+	const useTestOverride = hasExecuteRunnerTestOverride();
+	const resolvePrimaryKeyboard = async (): Promise<string | undefined> => {
+		if (!isIosSimulatorUdid(params.deviceId)) {
+			return undefined;
+		}
+		if (!useTestOverride) {
+			const cached = appleKeyboardsCache.get(params.deviceId);
+			if (cached && Date.now() < cached.expiresAt) {
+				return cached.primaryKeyboard;
+			}
+		}
 		try {
 			const imeExec = await executeRunnerWithTestHooks(
 				[CLI_COMMANDS.xcrun, "simctl", "spawn", params.deviceId, "defaults", "read", "-g", "AppleKeyboards"],
@@ -615,13 +627,42 @@ export async function probeIosKeyboardState(params: {
 				process.env,
 				{ timeoutMs: IOS_APPLE_KEYBOARDS_TIMEOUT_MS },
 			);
-			if (imeExec.exitCode === 0) {
-				primaryKeyboard = parseAppleKeyboardsOutput(imeExec.stdout)[0];
+			const primary = imeExec.exitCode === 0 ? parseAppleKeyboardsOutput(imeExec.stdout)[0] : undefined;
+			if (!useTestOverride && imeExec.exitCode === 0) {
+				appleKeyboardsCache.set(params.deviceId, {
+					primaryKeyboard: primary,
+					expiresAt: Date.now() + IOS_APPLE_KEYBOARDS_CACHE_TTL_MS,
+				});
 			}
+			return primary;
 		} catch {
 			// Best-effort IME metadata; never block typing on simulator defaults query.
+			return undefined;
 		}
+	};
+
+	if (params.prefetchedNodes !== undefined) {
+		const primaryKeyboard = await resolvePrimaryKeyboard();
+		const classification = classifyIosKeyboardStateFromNodes(params.prefetchedNodes, primaryKeyboard);
+		return {
+			checked: true,
+			platform: "ios",
+			...classification,
+			command,
+			exitCode: 0,
+		};
 	}
+
+	const hierarchyExec =
+		command[0] === "axe"
+			? await executeAxeCommandWithPool(command, params.repoRoot, process.env, {
+					timeoutMs: IOS_KEYBOARD_PROBE_TIMEOUT_MS,
+				})
+			: await executeRunnerWithTestHooks(command, params.repoRoot, process.env, {
+					timeoutMs: IOS_KEYBOARD_PROBE_TIMEOUT_MS,
+				});
+
+	const primaryKeyboard = await resolvePrimaryKeyboard();
 
 	if (hierarchyExec.exitCode !== 0) {
 		return {
@@ -769,20 +810,7 @@ export function createIosUiRuntimeHooks(): UiRuntimePlatformHooks {
 			return backend.buildHierarchyCaptureCommand(deviceId);
 		},
 		probeRuntimeAvailability: async (repoRoot) => {
-			const summary = await router.probeAllBackends(repoRoot);
-			if (summary.simctl.available)
-				return {
-					exitCode: 0,
-					stdout: `simctl ${summary.simctl.version ?? ""}`,
-					stderr: "",
-				};
-			if (summary.devicectl.available)
-				return {
-					exitCode: 0,
-					stdout: `devicectl ${summary.devicectl.version ?? ""}`,
-					stderr: "",
-				};
-			return undefined;
+			return router.probeActionRuntime(repoRoot);
 		},
 		probeUnavailableSuggestion: buildProbeSuggestion,
 		tapDryRunSuggestion:

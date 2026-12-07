@@ -9,7 +9,7 @@ import type {
 	IosExecutionBackend,
 } from "./ios-backend-types.js";
 import { WdaRealDeviceBackend } from "./ios-backend-wda.js";
-import { executeRunnerWithTestHooks } from "./runtime-shared.js";
+import { executeRunnerWithTestHooks, hasExecuteRunnerTestOverride } from "./runtime-shared.js";
 
 // -- Test hooks --
 
@@ -23,6 +23,7 @@ export function setBackendForTesting(backend: IosExecutionBackend): void {
 /** Clear the test override so production routing is restored. */
 export function resetForTesting(): void {
 	_testBackend = null;
+	_routerInstance?.clearProbeCache();
 }
 
 // -- Router class --
@@ -47,6 +48,7 @@ const VALID_BACKENDS = new Set<BackendId>([
 ]);
 
 const BACKEND_PROBE_TIMEOUT_MS = 5000;
+const BACKEND_PROBE_CACHE_TTL_MS = 60_000;
 
 function isValidBackendId(value: string): value is BackendId {
 	return VALID_BACKENDS.has(value as BackendId);
@@ -58,6 +60,17 @@ export class IosBackendRouter {
 	private ownedRunnerBackend = new OwnedRunnerPhysicalBackend();
 	private simctlBackend = new SimctlSimulatorBackend();
 	private devicectlBackend = new DevicectlPhysicalBackend();
+	private probeAllCache = new Map<string, { summary: BackendProbeSummary; expiresAt: number }>();
+	private actionRuntimeCache = new Map<
+		string,
+		{ result: { exitCode: number; stdout: string; stderr: string } | undefined; expiresAt: number }
+	>();
+
+	/** Clear cached probe results. */
+	clearProbeCache(): void {
+		this.probeAllCache.clear();
+		this.actionRuntimeCache.clear();
+	}
 
 	/**
 	 * Select the appropriate iOS execution backend for the given device.
@@ -106,6 +119,13 @@ export class IosBackendRouter {
 	 * Used for doctor checks and fallback-chain diagnostics.
 	 */
 	async probeAllBackends(repoRoot: string): Promise<BackendProbeSummary> {
+		if (!hasExecuteRunnerTestOverride()) {
+			const cached = this.probeAllCache.get(repoRoot);
+			if (cached && Date.now() < cached.expiresAt) {
+				return cached.summary;
+			}
+		}
+
 		const [wda, axe, simctl, devicectl, maestro] = await Promise.all([
 			this.probeWdaAvailability(repoRoot),
 			this.axeBackend.probeAvailability(repoRoot),
@@ -114,7 +134,56 @@ export class IosBackendRouter {
 			this.probeMaestroAvailability(repoRoot),
 		]);
 
-		return { wda, axe, simctl, devicectl, maestro };
+		const summary = { wda, axe, simctl, devicectl, maestro };
+		if (!hasExecuteRunnerTestOverride()) {
+			this.probeAllCache.set(repoRoot, {
+				summary,
+				expiresAt: Date.now() + BACKEND_PROBE_CACHE_TTL_MS,
+			});
+		}
+		return summary;
+	}
+
+	/**
+	 * Lightweight cached probe for UI action preflight: checks simctl first, falling
+	 * back to devicectl only when simctl is unavailable (avoids spawning WDA/axe/maestro).
+	 */
+	async probeActionRuntime(
+		repoRoot: string,
+	): Promise<{ exitCode: number; stdout: string; stderr: string } | undefined> {
+		if (!hasExecuteRunnerTestOverride()) {
+			const cached = this.actionRuntimeCache.get(repoRoot);
+			if (cached && Date.now() < cached.expiresAt) {
+				return cached.result;
+			}
+		}
+
+		const simctl = await this.simctlBackend.probeAvailability(repoRoot);
+		let result: { exitCode: number; stdout: string; stderr: string } | undefined;
+		if (simctl.available) {
+			result = {
+				exitCode: 0,
+				stdout: `simctl ${simctl.version ?? ""}`,
+				stderr: "",
+			};
+		} else {
+			const devicectl = await this.probeDevicectlAvailability(repoRoot);
+			if (devicectl.available) {
+				result = {
+					exitCode: 0,
+					stdout: `devicectl ${devicectl.version ?? ""}`,
+					stderr: "",
+				};
+			}
+		}
+
+		if (!hasExecuteRunnerTestOverride()) {
+			this.actionRuntimeCache.set(repoRoot, {
+				result,
+				expiresAt: Date.now() + BACKEND_PROBE_CACHE_TTL_MS,
+			});
+		}
+		return result;
 	}
 
 	// -- Private helpers --

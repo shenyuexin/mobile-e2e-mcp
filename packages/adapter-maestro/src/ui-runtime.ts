@@ -803,6 +803,7 @@ export async function captureIosUiSnapshot(
 	runnerProfile: string,
 	outputPath: string | undefined,
 	query: QueryUiInput,
+	options?: { persistDump?: boolean },
 ): Promise<IosUiSnapshot | IosUiSnapshotFailure> {
 	const relativeOutputPath =
 		outputPath ??
@@ -895,8 +896,8 @@ export async function captureIosUiSnapshot(
 		};
 	}
 
-	await mkdir(path.dirname(absoluteOutputPath), { recursive: true });
-	if (execution.exitCode === 0) {
+	if (options?.persistDump !== false && execution.exitCode === 0) {
+		await mkdir(path.dirname(absoluteOutputPath), { recursive: true });
 		await writeFile(absoluteOutputPath, execution.stdout, "utf8");
 	}
 	const nodes =
@@ -957,6 +958,7 @@ export async function captureIosUiRuntimeSnapshot(
 	runnerProfile: string,
 	outputPath: string | undefined,
 	query: QueryUiInput,
+	options?: { persistDump?: boolean },
 ): Promise<UiRuntimeSnapshot | IosUiSnapshotFailure> {
 	const snapshot = await captureIosUiSnapshot(
 		repoRoot,
@@ -965,6 +967,7 @@ export async function captureIosUiRuntimeSnapshot(
 		runnerProfile,
 		outputPath,
 		query,
+		options,
 	);
 	return isIosUiSnapshotFailure(snapshot)
 		? snapshot

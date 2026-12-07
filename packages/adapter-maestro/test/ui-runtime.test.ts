@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, test } from "node:test";
 import type { QueryUiMatch } from "@mobile-e2e-mcp/contracts";
 import { REASON_CODES } from "@mobile-e2e-mcp/contracts";
@@ -518,5 +521,50 @@ test("executeUiActionCommand handles __wda_http__ network error gracefully", asy
 				result.execution.stderr.includes("returned"),
 			`Expected error message, got: ${result.execution.stderr}`,
 		);
+	}
+});
+
+test("captureIosUiSnapshot skips writing dump file when persistDump is false", async () => {
+	const previousBackend = process.env.IOS_EXECUTION_BACKEND;
+	const tmpDir = mkdtempSync(path.join(os.tmpdir(), "m2e-no-persist-"));
+	const relOut = path.relative(process.cwd(), path.join(tmpDir, "nested", "dump.json"));
+	setExecuteRunnerForTesting(async () => ({
+		exitCode: 0,
+		stdout: `${OWNED_RUNNER_RESULT_PREFIX}${JSON.stringify({
+			commandId: "00008101-000D482C1E78001E-hierarchy",
+			status: "success",
+			reasonCode: "OK",
+			durationMs: 3,
+			data: {
+				action: "hierarchy",
+				hierarchyJson: JSON.stringify([
+					{ type: "Application", frame: { x: 0, y: 0, width: 390, height: 844 }, children: [{ type: "Button", AXLabel: "Continue", AXUniqueId: "continue_btn", frame: { x: 20, y: 100, width: 120, height: 44 } }] },
+				]),
+			},
+			artifacts: [],
+		})}`,
+		stderr: "",
+	}));
+	try {
+		process.env.IOS_EXECUTION_BACKEND = "owned-runner";
+		const res = await captureIosUiSnapshot(
+			process.cwd(),
+			"00008101-000D482C1E78001E",
+			"no-persist-session",
+			"test-profile",
+			relOut,
+			{ text: "Continue" },
+			{ persistDump: false },
+		);
+		assert.ok(!("message" in res), res.message);
+		assert.equal(res.queryResult.totalMatches, 1);
+		assert.equal(existsSync(res.absoluteOutputPath), false);
+	} finally {
+		if (previousBackend === undefined) {
+			delete process.env.IOS_EXECUTION_BACKEND;
+		} else {
+			process.env.IOS_EXECUTION_BACKEND = previousBackend;
+		}
+		rmSync(tmpDir, { recursive: true, force: true });
 	}
 });

@@ -70,7 +70,7 @@ export interface UiRuntimePlatformHooks {
   verifyResolvedPoint?: (params: UiResolvedPointVerificationParams) => Promise<UiResolvedPointVerificationResult>;
   verifyTypedPostcondition?: (params: UiTypedPostconditionVerificationParams) => Promise<UiResolvedPointVerificationResult>;
   settleAfterFocus?: (params: { repoRoot: string; deviceId: string; settleDelayMs?: number }) => Promise<void>;
-  probeKeyboardState?: (params: { repoRoot: string; deviceId: string }) => Promise<UiKeyboardStateProbe>;
+  probeKeyboardState?: (params: { repoRoot: string; deviceId: string; prefetchedNodes?: InspectUiNode[] }) => Promise<UiKeyboardStateProbe>;
   settleBeforeKeyboardRecheck?: () => Promise<void>;
   buildTypeTextCommand: (deviceId: string, text: string) => string[];
   buildSwipeCommand: (deviceId: string, swipe: { start: { x: number; y: number }; end: { x: number; y: number }; durationMs: number; delta?: number; preDelaySec?: number; postDelaySec?: number }) => string[];

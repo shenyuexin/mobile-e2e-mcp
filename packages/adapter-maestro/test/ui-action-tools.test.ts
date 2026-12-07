@@ -26,6 +26,7 @@ import {
 	detectIosImeInputMismatch,
 	findVisibleIosSoftwareKeyboard,
 	isIosSimulatorOnlyIdbActionError,
+	probeIosKeyboardState,
 	verifyTypedIosPostconditionWithHooks,
 } from "../src/ui-runtime-ios.ts";
 
@@ -1452,4 +1453,28 @@ test("verifyTypedIosPostconditionWithHooks matches parent editable node beneath 
 	});
 	assert.equal(delayedFlushVerification.verified, true);
 	assert.equal(pollAttempt, 2);
+});
+
+test("probeIosKeyboardState with prefetchedNodes skips describe-ui runner calls", async () => {
+	const commandsRun: string[] = [];
+	setExecuteRunnerForTesting(async (command) => {
+		commandsRun.push(command.join(" "));
+		if (command.join(" ").includes("defaults read -g AppleKeyboards")) {
+			return { exitCode: 0, stdout: '(\n "en_US@sw=QWERTY;hw=Automatic"\n)\n', stderr: "" };
+		}
+		throw new Error(`Unexpected runner call: ${command.join(" ")}`);
+	});
+
+	const probe = await probeIosKeyboardState({
+		repoRoot: process.cwd(),
+		deviceId: "11111111-1111-1111-1111-111111111111",
+		prefetchedNodes: [
+			{ className: "TextField", resourceId: "note-title", clickable: true, enabled: true, scrollable: false },
+		],
+	});
+
+	assert.equal(probe.checked, true);
+	assert.equal(probe.visibility, "hidden");
+	assert.equal(probe.imeType, "en_US@sw=QWERTY;hw=Automatic");
+	assert.equal(commandsRun.some((c) => c.includes("describe-ui")), false);
 });

@@ -34,6 +34,8 @@ import {
 	resolveRepoPath,
 } from "./harness-config.js";
 import {
+	buildAxeBatchClearFieldCommand,
+	buildAxeBatchHidCommand,
 	buildAxeClearFieldCommands,
 	buildAxeEnhancedTypeCommand,
 	encodeAsciiToAxeHidCommands,
@@ -58,6 +60,7 @@ import {
 import { resolveUiTargetWithMaestroTool } from "./ui-inspection-tools.js";
 import {
 	buildNonExecutedUiTargetResolution,
+	parseIosInspectNodes,
 	reasonCodeForResolutionStatus,
 } from "./ui-model.js";
 import { executeUiActionCommand } from "./ui-runtime.js";
@@ -1101,9 +1104,14 @@ if (!input.platform) {
 	let keyboardBeforeFocus: UiKeyboardStateProbe | undefined;
 	let keyboardAfterFocus: UiKeyboardStateProbe | undefined;
 	if (!input.dryRun && runtimeHooks.probeKeyboardState && resolvedTypeDeviceId) {
+		const prefetchedNodes =
+			platform === "ios" && resolveResult.data.content
+				? parseIosInspectNodes(resolveResult.data.content)
+				: undefined;
 		keyboardBeforeFocus = await runtimeHooks.probeKeyboardState({
 			repoRoot,
 			deviceId: resolvedTypeDeviceId,
+			...(prefetchedNodes && prefetchedNodes.length > 0 ? { prefetchedNodes } : {}),
 		});
 	}
 
@@ -1220,6 +1228,18 @@ if (!input.platform) {
 	};
 
 	const runAxeClearField = async (deviceId: string) => {
+		if (!hasExecuteRunnerTestOverride()) {
+			const batchCmd = buildAxeBatchClearFieldCommand(deviceId);
+			const batchRes = await runAxeTypeOnce(batchCmd);
+			if (batchRes.execution?.exitCode === 0 || isAxeQuarantinedError(batchRes.execution)) {
+				return {
+					executed: [batchCmd],
+					attempts: batchRes.attempts,
+					quarantined: isAxeQuarantinedError(batchRes.execution),
+					exitCode: batchRes.execution?.exitCode ?? (isAxeQuarantinedError(batchRes.execution) ? 1 : 0),
+				};
+			}
+		}
 		const clearCommands = buildAxeClearFieldCommands(deviceId);
 		const executed: string[][] = [];
 		let clearAttempts = 0;
@@ -1238,6 +1258,23 @@ if (!input.platform) {
 		const hidCommands = encodeAsciiToAxeHidCommands(deviceId, input.value);
 		if (!hidCommands) {
 			return undefined;
+		}
+		if (!hasExecuteRunnerTestOverride() && hidCommands.length > 1) {
+			const batchCmd = buildAxeBatchHidCommand(deviceId, input.value);
+			if (batchCmd) {
+				const batchRes = await runAxeTypeOnce(batchCmd);
+				const batchExitCode = batchRes.execution?.exitCode ?? null;
+				const quarantined = isAxeQuarantinedError(batchRes.execution);
+				if (batchExitCode === 0 || quarantined) {
+					return {
+						executed: [batchCmd],
+						attempts: batchRes.attempts,
+						exitCode: batchExitCode,
+						quarantined,
+						execution: batchRes.execution,
+					};
+				}
+			}
 		}
 		const executed: string[][] = [];
 		let hidAttempts = 0;
