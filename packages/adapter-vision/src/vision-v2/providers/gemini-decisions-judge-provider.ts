@@ -126,7 +126,7 @@ export class GeminiDecisionsJudgeProvider implements VisualJudgeProvider {
                     type: "object",
                     properties: {
                       id: { type: "string" },
-                      answer: {},
+                      answer: { type: "string" },
                       confidence: { type: "number" },
                       rationale: { type: "string" },
                     },

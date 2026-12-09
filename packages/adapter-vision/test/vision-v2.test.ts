@@ -144,6 +144,60 @@ test("GeminiDecisionsJudgeProvider maps abort to VisionProviderError timeout", a
   });
 });
 
+test("GeminiDecisionsJudgeProvider emits typed responseSchema nodes and normalizes stringified answers", async () => {
+  await withTempPng(async (screenshotPath) => {
+    let sentBody: Record<string, unknown> | undefined;
+    const fetchFn: VisionFetchFn = async (_url, init) => {
+      sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return jsonResponse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    verdicts: [
+                      { id: "is_signed_in", answer: "true", confidence: 0.99 },
+                      { id: "primary_cta", answer: "B", confidence: 0.9 },
+                      { id: "visual_quality", answer: "0.85", confidence: 0.9 },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    };
+
+    const provider = new GeminiDecisionsJudgeProvider({ apiKey: "test-key", fetchFn });
+    const output = await provider.judgeScreenshot({ screenshotPath, questions: QUESTIONS });
+
+    assert.equal(output.allPassed, true);
+    assert.equal(output.verdicts.is_signed_in?.answer, true);
+    assert.equal(output.verdicts.primary_cta?.answer, "B");
+    assert.equal(output.verdicts.visual_quality?.answer, 0.85);
+
+    const generationConfig = sentBody?.generationConfig as { responseSchema?: unknown } | undefined;
+    const assertEverySchemaTyped = (node: unknown, pathLabel: string): void => {
+      assert.equal(typeof node === "object" && node !== null && !Array.isArray(node), true, pathLabel);
+      const schema = node as Record<string, unknown>;
+      assert.equal(typeof schema.type, "string", `${pathLabel}.type must be a string`);
+      assert.ok((schema.type as string).length > 0, `${pathLabel}.type must be non-empty`);
+      if (schema.items !== undefined) {
+        assertEverySchemaTyped(schema.items, `${pathLabel}.items`);
+      }
+      if (schema.properties !== undefined) {
+        const props = schema.properties as Record<string, unknown>;
+        for (const [key, propSchema] of Object.entries(props)) {
+          assertEverySchemaTyped(propSchema, `${pathLabel}.properties.${key}`);
+        }
+      }
+    };
+    assertEverySchemaTyped(generationConfig?.responseSchema, "responseSchema");
+  });
+});
+
 test("normalizeGroundingPoint handles unit/thousand/pixels/auto and rejects invalid input", () => {
   const viewport = { width: 400, height: 800 };
   assert.deepEqual(normalizeGroundingPoint(0.5, 0.25, viewport, "unit"), {

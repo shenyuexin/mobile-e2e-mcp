@@ -39,6 +39,65 @@ M2E_VISUAL_GROUNDING_MODEL=<model>
 M2E_VISUAL_GROUNDING_SCALE=thousand   # auto | unit | thousand | pixels
 ```
 
+## Setup Recipes (Local & Cloud)
+
+### Option A — Google Gemini (`GEMINI_API_KEY` / `M2E_GEMINI_API_KEY`)
+
+Key resolution precedence: `options.apiKey` → `M2E_GEMINI_API_KEY` → `GEMINI_API_KEY`.
+Keep API keys strictly in shell env or CI Secrets — **never** commit them into git or `.e2e/config.yaml`.
+
+```bash
+# 1) Single command run (safe & ephemeral)
+M2E_VISUAL_JUDGE_PROVIDER=gemini \
+GEMINI_API_KEY="AIza..." \
+node your-e2e-runner.mjs
+
+# 2) Persistent local shell (~/.zshrc)
+export M2E_VISUAL_JUDGE_PROVIDER=gemini
+export GEMINI_API_KEY="AIza..."
+# Optional overrides:
+# export M2E_GEMINI_DECISIONS_MODEL="gemini-2.5-flash"
+# export M2E_GEMINI_ENDPOINT_URL="https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+```
+
+In GitHub Actions, store the key under repository `Secrets` as `GEMINI_API_KEY` and inject it at the job/step level:
+
+```yaml
+env:
+  M2E_VISUAL_JUDGE_PROVIDER: gemini
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+```
+
+### Option B — Zero-Key Local Small VLM (Ollama / MLX-VLM / LM Studio)
+
+Run a small vision or grounding VLM locally with zero cloud tokens or screenshot egress:
+
+```bash
+# Ollama (default OpenAI-compatible port 11434)
+export M2E_VISUAL_JUDGE_PROVIDER=local
+export M2E_VISUAL_JUDGE_BASE_URL="http://127.0.0.1:11434/v1"
+export M2E_VISUAL_JUDGE_MODEL="qwen2.5vl:3b"
+
+# Or Apple Silicon MLX-VLM / llama.cpp (e.g. UI-TARS / Qwen2.5-VL on :8080)
+export M2E_VISUAL_GROUNDING_PROVIDER=local
+export M2E_VISUAL_GROUNDING_BASE_URL="http://127.0.0.1:8080/v1"
+export M2E_VISUAL_GROUNDING_MODEL="ui-tars-2b"
+export M2E_VISUAL_GROUNDING_SCALE=thousand
+```
+
+### Option C — Hosted OpenAI-Compatible Gateway & Custom Provider
+
+Any hosted OpenAI-compatible VLM endpoint works with `M2E_VISUAL_JUDGE_API_KEY` / `M2E_VISION_API_KEY`:
+
+```bash
+export M2E_VISUAL_JUDGE_PROVIDER=openai-compatible
+export M2E_VISUAL_JUDGE_BASE_URL="https://api.example.com/v1"
+export M2E_VISUAL_JUDGE_MODEL="your-vlm-model"
+export M2E_VISUAL_JUDGE_API_KEY="..."   # or M2E_VISION_API_KEY
+```
+
+For custom SDKs or internal inference RPCs, implement `VisualJudgeProvider` or `VisualGroundingProvider` directly in TypeScript and pass it to `VisualJudgeService` / `VisualGroundingService`. Leaving all env vars unset guarantees zero outbound calls (graceful degradation).
+
 Programmatic construction always works too — pass a provider instance
 (or a mocked `fetchFn` in tests) to the services:
 
