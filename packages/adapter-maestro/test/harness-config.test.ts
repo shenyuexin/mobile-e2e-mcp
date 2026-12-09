@@ -62,11 +62,11 @@ test("resolveRepoPath honors MCP_EVIDENCE_DIR and buildDefaultDeviceId honors MC
   delete process.env.M2E_WORK_DIR;
   process.env.MCP_EVIDENCE_DIR = evidenceDir;
   delete process.env.M2E_DEVICE_ID;
-  process.env.MCP_IOS_UDID = "LINKNOTES-UDID-1";
+  process.env.MCP_IOS_UDID = "IOS-UDID-1";
 
   try {
     assert.equal(resolveRepoPath(), path.resolve(evidenceDir));
-    assert.equal(buildDefaultDeviceId("ios"), "LINKNOTES-UDID-1");
+    assert.equal(buildDefaultDeviceId("ios"), "IOS-UDID-1");
     process.env.M2E_DEVICE_ID = "M2E-UDID-2";
     assert.equal(buildDefaultDeviceId("ios"), "M2E-UDID-2");
   } finally {

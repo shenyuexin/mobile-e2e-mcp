@@ -23,7 +23,7 @@ import {
 import type { MobileE2EMcpServer } from "../server.js";
 import { requireCliFlagValue } from "./cli-args.js";
 import { parseCliPlatform } from "./types.js";
-import { loadProjectConfig } from "./project-config.js";
+import { loadProjectConfig, type ProjectE2EConfig } from "./project-config.js";
 import { buildSelectorHealProposal, type SelectorHealProposal } from "./selector-heal.js";
 
 export interface RunCommandOptions {
@@ -499,7 +499,7 @@ export async function executeRun(
     return 2;
   }
 
-  let projectConfig;
+  let projectConfig: ProjectE2EConfig | undefined;
   try {
     projectConfig = (await loadProjectConfig(cwd, options.configPath))?.config;
   } catch (error) {

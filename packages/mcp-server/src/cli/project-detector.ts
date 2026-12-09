@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { type Dirent, existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { assertNever, type Platform, type RunnerProfile } from "@mobile-e2e-mcp/contracts";
 
@@ -39,7 +39,7 @@ function findFiles(cwd: string, predicate: (relativePath: string) => boolean, ma
   const found: string[] = [];
   const walk = (directory: string, relative: string, depth: number): void => {
     if (depth > maxDepth) return;
-    let entries;
+    let entries: Dirent[];
     try {
       entries = readdirSync(directory, { withFileTypes: true });
     } catch {

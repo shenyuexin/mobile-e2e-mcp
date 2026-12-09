@@ -1,5 +1,7 @@
 import { defineConfig } from "tsup";
 
+const enableSourcemap = process.env.M2E_BUNDLE_SOURCEMAP === "1";
+
 const workspacePackages = [
   "@mobile-e2e-mcp/contracts",
   "@mobile-e2e-mcp/core",
@@ -16,7 +18,11 @@ export default defineConfig([
     platform: "node",
     bundle: true,
     splitting: false,
-    sourcemap: true,
+    sourcemap: enableSourcemap,
+    minify: true,
+    esbuildOptions(options) {
+      options.keepNames = true;
+    },
     clean: false,
     outDir: "bundle",
     treeshake: true,
@@ -32,7 +38,11 @@ export default defineConfig([
     platform: "node",
     bundle: true,
     splitting: false,
-    sourcemap: true,
+    sourcemap: enableSourcemap,
+    minify: true,
+    esbuildOptions(options) {
+      options.keepNames = true;
+    },
     clean: false,
     outDir: "bundle",
     treeshake: true,

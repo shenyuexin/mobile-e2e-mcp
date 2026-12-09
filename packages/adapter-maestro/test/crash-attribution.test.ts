@@ -93,5 +93,5 @@ Abort message: 'java.lang.NullPointerException: Attempt to invoke virtual method
   assert.ok(result?.crashedThread !== undefined, "crashedThread should be defined");
   assert.equal(result?.crashedThread?.name, "main");
   assert.ok(result?.crashedThread?.topFrames !== undefined, "crashedThread should have topFrames");
-  assert.ok(result?.crashedThread!.topFrames.length > 0, "crashedThread topFrames should not be empty");
+  assert.ok((result?.crashedThread?.topFrames.length ?? 0) > 0, "crashedThread topFrames should not be empty");
 });

@@ -109,7 +109,7 @@ export function buildCrashAttribution(content: string, platform: Platform): Cras
   // Extract signal
   let signal: string | undefined;
   const anrSignal = content.match(/((?:Input|Key)\s+dispatching\s+timed\s+out[^)]*)/);
-  const nativeSignal = content.match(/(SIGSEGV|SIGABRT|SIGBUS|EXC_BAD_ACCESS|EXC_CRASH)[^]*/);
+  const nativeSignal = content.match(/(SIGSEGV|SIGABRT|SIGBUS|EXC_BAD_ACCESS|EXC_CRASH)/);
   if (anrSignal) signal = anrSignal[1].trim();
   else if (nativeSignal) signal = nativeSignal[1];
 

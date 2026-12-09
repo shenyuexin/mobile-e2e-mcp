@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { Stats } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -64,7 +65,7 @@ export async function probeVideoMetadata(
   videoPath: string,
   options: { ffprobeBin?: string; execFileFn?: VideoExecFileFn } = {},
 ): Promise<VideoTechnicalMetadata> {
-  let fileInfo;
+  let fileInfo: Stats;
   try {
     fileInfo = await stat(videoPath);
   } catch (error) {

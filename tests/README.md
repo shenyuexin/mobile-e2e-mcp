@@ -67,10 +67,12 @@ Current regression layers are now explicitly named:
 - `pnpm test:adapter` - adapter-only deterministic unit coverage
 - `pnpm test:ocr-smoke` - macOS-only OCR provider smoke coverage against local OCR fixtures; skips with an explicit reason when fixtures are absent (for example clean-clone environments)
 - `pnpm test:mcp-server` - server/stdio/dev-cli smoke coverage
+- `pnpm test:macos-live` - opt-in serialized (`M2E_LIVE_MACOS_TESTS=1` + `withMacHostLock`) macOS live GUI window regression suite (`phase4-macos-live.test.ts`), skipped during parallel `pnpm test:unit` to prevent desktop focus contention
 - `pnpm test:release-scripts` - release-script argument and preflight regression coverage
+- `pnpm lint` - Biome error-level static checks (`biome.json`) across `packages/*/src`, `packages/*/test*`, and active `scripts/`
 - `pnpm test:unit` - combined no-device regression layer
 - `pnpm test:smoke` - asserted root dry-run validation layer
-- `pnpm test:ci` - build + typecheck + unit + smoke in one CI-oriented sequence
+- `pnpm test:ci` - build + typecheck + lint + unit + smoke in one CI-oriented sequence
 
 Architecture guardrail and contract validation layers (Phase 19):
 
@@ -94,7 +96,7 @@ Architecture guardrail and contract validation layers (Phase 19):
 Current GitHub Actions CI scope:
 
 - `.github/workflows/ci.yml` runs on `ubuntu-latest` because the current workflow is intentionally limited to no-device, no-simulator regression layers
-  - `unit-and-typecheck` — build, typecheck, and unit tests
+  - `unit-and-typecheck` — build, typecheck, Biome lint, and unit tests
   - `dry-run-smoke` — asserted root dry-run validation
   - `architecture-guardrails` — architecture rule enforcement (Phase 19)
   - `tool-output-contracts` — tool payload contract validation (Phase 19)

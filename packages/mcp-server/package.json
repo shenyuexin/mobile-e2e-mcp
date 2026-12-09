@@ -20,7 +20,9 @@
   },
   "files": [
     "bundle",
-    "dist"
+    "!bundle/**/*.map",
+    "dist/**/*.d.ts",
+    "!dist/**/*.d.ts.map"
   ],
   "exports": {
     ".": {

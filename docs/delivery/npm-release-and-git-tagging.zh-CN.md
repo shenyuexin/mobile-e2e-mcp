@@ -53,6 +53,8 @@
 
 发布打包使用 `@shenyuexin/mobile-e2e-mcp` 的 `bundle` 脚本作为最终路径。该脚本必须先构建所有被 MCP server 源码直接导入的 workspace 包，包括 `@mobile-e2e-mcp/explorer`，再执行 MCP server 的 TypeScript 编译与 tsup bundle；否则 fresh CI checkout 会因为缺少 workspace 包的 `dist/*.d.ts` 而在 npm publish 前失败。
 
+> 打包瘦身与无交互契约：`tsup` 默认开启 `minify: true` 与 `keepNames: true`，且仅在设置 `M2E_BUNDLE_SOURCEMAP=1` 时生成 `.map`；`packages/mcp-server/package.json` 的 `files` 仅包含 `bundle`（排除 `**/*.map`）与 `dist/**/*.d.ts`（不打包 `dist/**/*.js`、`*.map` 与 `tsconfig.tsbuildinfo`），并由 `pnpm test:mcp-tarball-smoke` 持续校验体积阈值与零泄漏。发版脚本与 workflow 统一使用 `npx --yes` 调用 `repomix` / `gitnexus`，避免首次缓存缺失时的交互阻塞。
+
 ### 3) Public Docs 漂移检查（非阻塞）
 
 原则：**不是每个 tag 都必须更新 README，但每个对外可见能力变更都必须有公共文档落点**。

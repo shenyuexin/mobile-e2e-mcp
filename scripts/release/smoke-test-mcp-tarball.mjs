@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -119,6 +119,70 @@ function assertNoTarballPrivacyLeaks(pkgRoot) {
   assert.deepEqual(violations, [], `Tarball privacy scan failed:\n${violations.join("\n")}`);
 }
 
+const MAX_TARBALL_BYTES = 4 * 1024 * 1024;
+const REQUIRED_PACKAGE_FILES = [
+  "bundle/bin-stdio.cjs",
+  "bundle/index.cjs",
+  "bundle/sdk.cjs",
+  "bundle/sdk.mjs",
+  "bundle/macos-ax-helper/main.swift",
+  "dist/index.d.ts",
+  "dist/sdk.d.ts",
+];
+
+function collectAllFiles(rootDir) {
+  const files = [];
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...collectAllFiles(fullPath));
+    } else if (entry.isFile()) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+function assertTarballHygiene(tarballPath, pkgRoot) {
+  const tarballBytes = statSync(tarballPath).size;
+  assert.ok(
+    tarballBytes < MAX_TARBALL_BYTES,
+    `Packed tarball size ${tarballBytes} bytes exceeds ceiling ${MAX_TARBALL_BYTES} bytes`,
+  );
+
+  const allFiles = collectAllFiles(pkgRoot).map((filePath) =>
+    path.relative(pkgRoot, filePath).replaceAll("\\", "/"),
+  );
+  const mapFiles = allFiles.filter((relPath) => relPath.endsWith(".map"));
+  assert.deepEqual(mapFiles, [], `Tarball must not contain .map files: ${mapFiles.join(", ")}`);
+
+  const tsbuildinfoFiles = allFiles.filter((relPath) => relPath.endsWith(".tsbuildinfo"));
+  assert.deepEqual(
+    tsbuildinfoFiles,
+    [],
+    `Tarball must not contain .tsbuildinfo files: ${tsbuildinfoFiles.join(", ")}`,
+  );
+
+  const distJsFiles = allFiles.filter(
+    (relPath) => relPath.startsWith("dist/") && relPath.endsWith(".js"),
+  );
+  assert.deepEqual(
+    distJsFiles,
+    [],
+    `Tarball dist/ must only ship .d.ts files, found JS: ${distJsFiles.join(", ")}`,
+  );
+
+  for (const requiredRelPath of REQUIRED_PACKAGE_FILES) {
+    assert.equal(
+      allFiles.includes(requiredRelPath),
+      true,
+      `Tarball missing required file: ${requiredRelPath}`,
+    );
+  }
+
+  return { tarballBytes, fileCount: allFiles.length };
+}
+
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "m2e-tarball-smoke-"));
 const packDir = path.join(tmpRoot, "pack");
 const installDir = path.join(tmpRoot, "consumer");
@@ -198,8 +262,11 @@ try {
   const installedPkgRoot = path.join(installDir, "node_modules", "@shenyuexin", "mobile-e2e-mcp");
   assert.equal(existsSync(installedPkgRoot), true, `Installed package root missing at ${installedPkgRoot}`);
   assertNoTarballPrivacyLeaks(installedPkgRoot);
+  const { tarballBytes, fileCount } = assertTarballHygiene(tarballPath, installedPkgRoot);
 
-  console.log(`Tarball CLI smoke passed for @shenyuexin/mobile-e2e-mcp@${pkgJson.version}`);
+  console.log(
+    `Tarball CLI smoke passed for @shenyuexin/mobile-e2e-mcp@${pkgJson.version} (${(tarballBytes / (1024 * 1024)).toFixed(2)} MB, ${fileCount} files)`,
+  );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
 }

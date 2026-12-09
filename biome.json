@@ -1,0 +1,28 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"formatter": {
+		"enabled": false
+	},
+	"assist": {
+		"enabled": false
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended"
+		}
+	},
+	"files": {
+		"includes": [
+			"packages/*/src/**",
+			"packages/*/test/**",
+			"packages/*/tests/**",
+			"scripts/**",
+			"!**/dist",
+			"!**/bundle",
+			"!**/node_modules",
+			"!scripts/legacy",
+			"!scripts/explorer/debug"
+		]
+	}
+}

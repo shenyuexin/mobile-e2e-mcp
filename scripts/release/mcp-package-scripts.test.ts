@@ -47,3 +47,13 @@ test("release workflow uses pure npm OIDC trusted publishing without NODE_AUTH_T
   assert.doesNotMatch(workflow, /secrets\.NPM_TOKEN/);
   assert.doesNotMatch(workflow, /registry-url:/);
 });
+
+test("release scripts and workflow invoke npx --yes for repomix to avoid interactive prompts", () => {
+  const workflow = readFileSync(resolve(repoRoot, ".github/workflows/release-mcp.yml"), "utf8");
+  const prepareScript = readFileSync(resolve(repoRoot, "scripts/release/prepare-mcp-release.ts"), "utf8");
+  const checklistScript = readFileSync(resolve(repoRoot, "scripts/release/release-checklist.ts"), "utf8");
+
+  assert.match(workflow, /npx --yes repomix@latest/);
+  assert.match(prepareScript, /npx --yes repomix@latest/);
+  assert.match(checklistScript, /npx --yes repomix@latest/);
+});

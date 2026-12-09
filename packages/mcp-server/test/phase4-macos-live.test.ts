@@ -11,6 +11,7 @@ import {
   macosDoctor,
   macosListWindows,
 } from "../../adapter-maestro/src/macos-ax-helper-runtime.ts";
+import { withMacHostLock } from "../../adapter-maestro/src/macos-host-lock.ts";
 import { resolveRepoPath } from "../../adapter-maestro/src/harness-config.ts";
 import { createServer } from "../src/index.ts";
 import { runUnifiedCli } from "../src/cli/unified-cli.ts";
@@ -98,6 +99,14 @@ async function requireLive(t: TestContext): Promise<boolean> {
   return true;
 }
 
+async function requireLiveWindow(t: TestContext): Promise<boolean> {
+  if (process.env.M2E_LIVE_MACOS_TESTS !== "1") {
+    t.skip("Set M2E_LIVE_MACOS_TESTS=1 (or run pnpm test:macos-live) to run interactive macOS GUI window tests");
+    return false;
+  }
+  return requireLive(t);
+}
+
 function flatten(nodes: unknown[], result: Record<string, any>[] = []): Record<string, any>[] {
   for (const node of nodes) {
     if (node && typeof node === "object") {
@@ -171,19 +180,20 @@ test(
   "live macOS window E2E: flow, polyline gesture, menu bar tap, and .mov recording",
   { timeout: 180_000 },
   async (t) => {
-    if (!(await requireLive(t))) return;
-    const bundle = await compileFixture();
-    const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-phase4-live-window-"));
-    const server = createServer({ workDir: dir });
-    const sessionId = `phase4-live-${Date.now()}`;
-    const base = {
-      sessionId,
-      platform: "macos" as const,
-      deviceId: "macos-local",
-      appId: BUNDLE_ID,
-      profile: "native_macos" as const,
-    };
-    try {
+    if (!(await requireLiveWindow(t))) return;
+    await withMacHostLock(async () => {
+      const bundle = await compileFixture();
+      const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-phase4-live-window-"));
+      const server = createServer({ workDir: dir });
+      const sessionId = `phase4-live-${Date.now()}`;
+      const base = {
+        sessionId,
+        platform: "macos" as const,
+        deviceId: "macos-local",
+        appId: BUNDLE_ID,
+        profile: "native_macos" as const,
+      };
+      try {
       const flowPath = path.join(dir, "live-flow.yaml");
       await writeFile(
         flowPath,
@@ -278,6 +288,13 @@ test(
       const afterNodes = inspectNodes(after.data?.content);
       const strokeAfter = afterNodes.find((node) => node.identifier === "stroke-label");
       const strokes = Number(String(strokeAfter?.value ?? "").match(/STROKES=(\d+)/)?.[1] ?? 0);
+      if (strokes === 0) {
+        const afterWin = await macosListWindows(resolveRepoPath(), BUNDLE_ID);
+        if (!afterWin.data.frontmost) {
+          t.skip("Fixture window lost focus during live CGEvent draw; skipping stroke assertion (focus guard)");
+          return;
+        }
+      }
       assert.ok(strokes > 0, "polyline gesture must increment the live ink stroke counter");
 
       const menuTap = await server.invoke("tap_element", {
@@ -302,10 +319,11 @@ test(
       assert.equal(recording.status, "success", `record_screen failed: ${recording.reasonCode}`);
       const recorded = await stat(moviePath);
       assert.ok(recorded.size > 0, "recorded .mov must be non-empty");
-    } finally {
-      await terminateFixture(server, sessionId);
-      await rm(dir, { recursive: true, force: true });
-    }
+      } finally {
+        await terminateFixture(server, sessionId);
+        await rm(dir, { recursive: true, force: true });
+      }
+    }, { timeoutMs: 60_000 });
   },
 );
 
@@ -313,14 +331,15 @@ test(
   "live unified CLI audit, capture, and non-dry-run verify --explore on macOS",
   { timeout: 180_000 },
   async (t) => {
-    if (!(await requireLive(t))) return;
-    const bundle = await compileFixture();
-    const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-phase4-live-cli-"));
-    const captureDir = path.join(dir, "capture");
-    const verifyDir = path.join(dir, "verify");
-    const launchServer = createServer({ workDir: repoRoot });
-    const launchSession = `phase4-cli-launch-${Date.now()}`;
-    try {
+    if (!(await requireLiveWindow(t))) return;
+    await withMacHostLock(async () => {
+      const bundle = await compileFixture();
+      const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-phase4-live-cli-"));
+      const captureDir = path.join(dir, "capture");
+      const verifyDir = path.join(dir, "verify");
+      const launchServer = createServer({ workDir: repoRoot });
+      const launchSession = `phase4-cli-launch-${Date.now()}`;
+      try {
       execFileSync("open", [bundle], { timeout: 15_000 });
       await new Promise((resolve) => setTimeout(resolve, 1500));
 
@@ -435,9 +454,10 @@ test(
       assert.equal(verifySummary.explorer.status, "passed");
       assert.ok(Number(verifySummary.explorer.visitedPages) >= 2);
       assert.equal(verifySummary.explorer.failedCount, 0);
-    } finally {
-      await terminateFixture(launchServer, launchSession);
-      await rm(dir, { recursive: true, force: true });
-    }
+      } finally {
+        await terminateFixture(launchServer, launchSession);
+        await rm(dir, { recursive: true, force: true });
+      }
+    }, { timeoutMs: 60_000 });
   },
 );

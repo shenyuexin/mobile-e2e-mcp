@@ -70,8 +70,7 @@ export function scanReactNativeSelectorSource(input: {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     const regex = selectorRegex();
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(line)) !== null) {
+    for (let match = regex.exec(line); match !== null; match = regex.exec(line)) {
       const prop = match[1];
       const selector = match[2] ?? match[3] ?? match[4] ?? match[5];
       if (selectorProps.includes(prop as ReactNativeSelectorOccurrence["prop"]) && selector) {

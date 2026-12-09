@@ -1,4 +1,4 @@
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { type Dirent, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -462,7 +462,7 @@ export async function collectMacosDiagnosticReports(
   const appName = options.appName.trim();
   const cutoff =
     options.sinceMs && options.sinceMs > 0 ? Date.now() - options.sinceMs : undefined;
-  let dirEntries;
+  let dirEntries: Dirent[];
   try {
     dirEntries = await readdir(crashDir, { withFileTypes: true });
   } catch {

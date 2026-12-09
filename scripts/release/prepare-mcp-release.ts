@@ -54,12 +54,12 @@ writeFileSync(pkgJsonPath, `${JSON.stringify(pkgJson, null, 2)}\n`, 'utf8');
 
 runWithOutput(`pnpm tsx scripts/release/sync-mcp-release-changelog.ts --version ${version}`);
 runWithOutput(`pnpm tsx scripts/release/validate-mcp-release.ts --version ${version} --tag ${tagName}`);
-runWithOutput(`npx repomix@latest --output ${repomixOutputPath} --quiet --compress`);
+runWithOutput(`npx --yes repomix@latest --output ${repomixOutputPath} --quiet --compress`);
 try {
   if (existsSync(resolve(repoRoot, '.gitnexus/run.cjs'))) {
     runWithOutput('node .gitnexus/run.cjs analyze --index-only');
   } else {
-    runWithOutput('npx gitnexus analyze');
+    runWithOutput('npx --yes gitnexus analyze');
   }
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);

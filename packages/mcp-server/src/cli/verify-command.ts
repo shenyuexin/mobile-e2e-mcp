@@ -63,6 +63,7 @@ import {
 import {
   loadProjectConfig,
   type ProjectE2EAuditConfig,
+  type ProjectE2EConfig,
   type ProjectE2EExplorerConfig,
 } from "./project-config.js";
 import { collectGitProvenance, resolveArtifactBaseDir, type GitProvenance } from "./provenance.js";
@@ -1047,7 +1048,7 @@ export async function executeVerify(
     return 2;
   }
 
-  let projectConfig;
+  let projectConfig: ProjectE2EConfig | undefined;
   try {
     projectConfig = (await loadProjectConfig(cwd, options.configPath))?.config;
   } catch (error) {

@@ -14,7 +14,7 @@
  *   1 — one or more failing checks detected
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, existsSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -298,8 +298,7 @@ async function checkToolCatalogDrift(ctx: CheckContext): Promise<GuardrailFindin
   if (existsSync(toolNamesPath)) {
     const toolNamesContent = await readFile(toolNamesPath, "utf-8");
     const constantRegex = /^\s*([A-Za-z0-9_]+):\s*"([^"]+)"/gm;
-    let constantMatch;
-    while ((constantMatch = constantRegex.exec(toolNamesContent)) !== null) {
+    for (const constantMatch of toolNamesContent.matchAll(constantRegex)) {
       toolNameConstants.set(constantMatch[1], constantMatch[2]);
     }
   }
@@ -309,11 +308,10 @@ async function checkToolCatalogDrift(ctx: CheckContext): Promise<GuardrailFindin
   const toolNameRegex = /defineToolDescriptor\(\s*\{\s*name:\s*"([^"]+)"/g;
   const toolNameRefRegex = /defineToolDescriptor\(\s*\{\s*name:\s*TOOL_NAMES\.([A-Za-z0-9_]+)/g;
   const registeredTools = new Set<string>();
-  let match;
-  while ((match = toolNameRegex.exec(mcpContent)) !== null) {
+  for (const match of mcpContent.matchAll(toolNameRegex)) {
     registeredTools.add(match[1]);
   }
-  while ((match = toolNameRefRegex.exec(mcpContent)) !== null) {
+  for (const match of mcpContent.matchAll(toolNameRefRegex)) {
     const resolved = toolNameConstants.get(match[1]);
     if (resolved) {
       registeredTools.add(resolved);
@@ -455,7 +453,7 @@ function resolveAppSpecificRuntimePatterns(): Array<{ pattern: RegExp; label: st
 
 async function collectSourceFiles(dir: string): Promise<string[]> {
   const files: string[] = [];
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch {

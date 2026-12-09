@@ -283,13 +283,19 @@ function iosInfoPlistEntryName(entries: Map<string, string>): string | undefined
 function parseAndroidDomainRules(xml: string): AndroidDomainRule[] {
   const rules: AndroidDomainRule[] = [];
   const domainConfigPattern = /<domain-config\b([^>]*)>([\s\S]*?)<\/domain-config>/gi;
-  let configMatch: RegExpExecArray | null;
-  while ((configMatch = domainConfigPattern.exec(xml)) !== null) {
+  for (
+    let configMatch = domainConfigPattern.exec(xml);
+    configMatch !== null;
+    configMatch = domainConfigPattern.exec(xml)
+  ) {
     const cleartextValue = readXmlAttribute(configMatch[1] ?? "", "cleartextTrafficPermitted");
     const cleartextPermitted = cleartextValue === "true";
     const domainPattern = /<domain\b([^>]*)>([^<]+)<\/domain>/gi;
-    let domainMatch: RegExpExecArray | null;
-    while ((domainMatch = domainPattern.exec(configMatch[2] ?? "")) !== null) {
+    for (
+      let domainMatch = domainPattern.exec(configMatch[2] ?? "");
+      domainMatch !== null;
+      domainMatch = domainPattern.exec(configMatch[2] ?? "")
+    ) {
       rules.push({
         domain: (domainMatch[2] ?? "").trim().toLowerCase(),
         includeSubdomains: readXmlAttribute(domainMatch[1] ?? "", "includeSubdomains") === "true",
@@ -333,8 +339,7 @@ function extractPlistDictAfterKey(xml: string, key: string): string | undefined 
   let depth = 1;
   const tokenPattern = /<\/?dict>/gi;
   tokenPattern.lastIndex = start;
-  let token: RegExpExecArray | null;
-  while ((token = tokenPattern.exec(xml)) !== null) {
+  for (let token = tokenPattern.exec(xml); token !== null; token = tokenPattern.exec(xml)) {
     if (token[0].startsWith("</")) {
       depth -= 1;
       if (depth === 0) {
@@ -359,8 +364,7 @@ function parseIosExceptionRules(plistContent: string): IosExceptionRule[] {
 
   const rules: IosExceptionRule[] = [];
   const domainPattern = /<key>\s*([^<]+)\s*<\/key>\s*<dict>([\s\S]*?)<\/dict>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = domainPattern.exec(exceptions)) !== null) {
+  for (let match = domainPattern.exec(exceptions); match !== null; match = domainPattern.exec(exceptions)) {
     const domain = (match[1] ?? "").trim().toLowerCase();
     const body = match[2] ?? "";
     const allowsInsecureLoads =

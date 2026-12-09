@@ -181,9 +181,12 @@ const ANDROID_ATTR_REGEX = /([\w:-]+)="([^"]*)"/g;
 export function parseAndroidUiHierarchyNodes(xml: string): InspectUiNode[] {
   const nodes: InspectUiNode[] = [];
   ANDROID_NODE_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
 
-  while ((match = ANDROID_NODE_REGEX.exec(xml)) !== null) {
+  for (
+    let match = ANDROID_NODE_REGEX.exec(xml);
+    match !== null;
+    match = ANDROID_NODE_REGEX.exec(xml)
+  ) {
     const rawAttributes = match[1] ?? "";
     let index: number | undefined;
     let text: string | undefined;
@@ -197,8 +200,11 @@ export function parseAndroidUiHierarchyNodes(xml: string): InspectUiNode[] {
     let bounds: string | undefined;
 
     ANDROID_ATTR_REGEX.lastIndex = 0;
-    let attrMatch: RegExpExecArray | null;
-    while ((attrMatch = ANDROID_ATTR_REGEX.exec(rawAttributes)) !== null) {
+    for (
+      let attrMatch = ANDROID_ATTR_REGEX.exec(rawAttributes);
+      attrMatch !== null;
+      attrMatch = ANDROID_ATTR_REGEX.exec(rawAttributes)
+    ) {
       const key = attrMatch[1];
       const rawValue = attrMatch[2] ?? "";
       switch (key) {

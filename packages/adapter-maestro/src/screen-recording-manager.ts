@@ -514,7 +514,7 @@ export async function startBackgroundScreenRecording(params: {
       };
     }
 
-    let window;
+    let window: Awaited<ReturnType<typeof prepareMacosWindowRecording>>;
     try {
       window = await prepareMacosWindowRecording(repoRoot, {
         sessionId: input.sessionId,

@@ -216,7 +216,7 @@ const checklist: CheckStep[] = [
     label: 'Generate repomix-output.xml',
     category: 'execution',
     action: async () => {
-      runWithOutput('npx repomix@latest --output repomix-output.xml --quiet --compress');
+      runWithOutput('npx --yes repomix@latest --output repomix-output.xml --quiet --compress');
     },
   },
   {
@@ -224,7 +224,7 @@ const checklist: CheckStep[] = [
     label: 'Generate GitNexus index',
     category: 'execution',
     action: async () => {
-      runWithOutput('npx gitnexus analyze');
+      runWithOutput('npx --yes gitnexus analyze');
     },
   },
   {
@@ -375,11 +375,11 @@ async function runChecklist(): Promise<void> {
   log(`\n  ${colors.green}✓ Passed:  ${result.passed.length}${colors.reset}`);
   if (result.failed.length > 0) {
     log(`  ${colors.red}✗ Failed:  ${result.failed.length}${colors.reset}`);
-    result.failed.forEach(id => log(`    - ${id}`, colors.red));
+    for (const id of result.failed) log(`    - ${id}`, colors.red);
   }
   if (result.skipped.length > 0) {
     log(`  ${colors.yellow}○ Skipped: ${result.skipped.length}${colors.reset}`);
-    result.skipped.forEach(id => log(`    - ${id}`, colors.yellow));
+    for (const id of result.skipped) log(`    - ${id}`, colors.yellow);
   }
 
   const version = readPackageVersion();

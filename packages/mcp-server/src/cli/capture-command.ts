@@ -29,7 +29,7 @@ import {
   resolveCaptureExtrasFlags,
   type CaptureStateStubSummary,
 } from "./capture-extras.js";
-import { loadProjectConfig } from "./project-config.js";
+import { loadProjectConfig, type ProjectE2EConfig } from "./project-config.js";
 import { collectGitProvenance, resolveArtifactBaseDir, type GitProvenance } from "./provenance.js";
 
 const CAPTURE_STEP_OPS = [
@@ -671,7 +671,7 @@ export async function executeCapture(
     return 2;
   }
 
-  let projectConfig;
+  let projectConfig: ProjectE2EConfig | undefined;
   let recipe: CaptureRecipeFile = {};
   let steps: CaptureStep[];
   try {
