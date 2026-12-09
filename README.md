@@ -87,6 +87,8 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 ### Wave 1–3 capability notes
 
+- **Vision 2.0 (opt-in, SDK-level)**: `VisualJudgeService` (Gemini Decisions / OpenAI-compatible VLM verdicts) and `VisualGroundingService` (local UI-TARS/Qwen2.5-VL-style grounding) behind ADR-001 boundedness — explicit failed-stage gates, structured `VisionProviderError`s, zero new MCP tools or npm deps. See [Vision 2.0 providers](docs/guides/vision-2-providers.md).
+
 - `audit_ui_surface` Geometry 2.0 adds hit-target bite, floating-chrome occlusion, containment, and text-truncation findings.
 - `verify` adds `--journeys` / `--journey-suite` (programmatic journeys), `--concurrency` / `--claim-ceiling` (bounded concurrent device matrix), and `--plan-from-diff` (changed-file impact map).
 - `capture --emit-contact-sheet [path]` builds a 2x contact sheet with status borders; `capture --state-stub <json>` seeds app-group/shared-container fixtures before launch.

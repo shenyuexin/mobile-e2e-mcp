@@ -61,6 +61,43 @@ export interface SessionAuditRecord {
 const DEFAULT_ARTIFACT_RETENTION_PATH = "configs/policies/artifact-retention.yaml";
 const DEFAULT_SESSION_AUDIT_SCHEMA_PATH = "configs/policies/session-audit-schema.yaml";
 
+/** Built-in artifact governance matching `configs/policies/artifact-retention.yaml`. */
+export const DEFAULT_ARTIFACT_GOVERNANCE_CONFIG: ArtifactGovernanceConfig = {
+  retention: {
+    "local-dev": { screenshots: "14d", "debug-output": "14d", reports: "30d" },
+    ci: { screenshots: "7d", "debug-output": "7d", reports: "30d" },
+  },
+  redaction: {
+    enabled: true,
+    targets: ["phone-number", "password", "token"],
+  },
+};
+
+/** Built-in session audit schema matching `configs/policies/session-audit-schema.yaml`. */
+export const DEFAULT_SESSION_AUDIT_SCHEMA_CONFIG: SessionAuditSchemaConfig = {
+  session_audit: {
+    required_fields: [
+      "session_id",
+      "phase",
+      "platform",
+      "flow_name",
+      "result",
+      "started_at",
+      "completed_at",
+      "artifact_paths",
+      "interruption_events",
+    ],
+  },
+};
+
+function cloneArtifactGovernanceConfig(config: ArtifactGovernanceConfig): ArtifactGovernanceConfig {
+  return JSON.parse(JSON.stringify(config)) as ArtifactGovernanceConfig;
+}
+
+function cloneSessionAuditSchemaConfig(config: SessionAuditSchemaConfig): SessionAuditSchemaConfig {
+  return JSON.parse(JSON.stringify(config)) as SessionAuditSchemaConfig;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -88,7 +125,20 @@ export async function loadArtifactGovernanceConfig(
   policyPath = DEFAULT_ARTIFACT_RETENTION_PATH,
 ): Promise<ArtifactGovernanceConfig> {
   const absolutePath = path.resolve(repoRoot, policyPath);
-  const content = await readFile(absolutePath, "utf8");
+  let content: string;
+  try {
+    content = await readFile(absolutePath, "utf8");
+  } catch (error) {
+    // Consumer repos without configs/policies keep working via built-in
+    // defaults; malformed on-disk files and custom paths still fail loudly.
+    if (
+      policyPath === DEFAULT_ARTIFACT_RETENTION_PATH &&
+      (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
+    ) {
+      return cloneArtifactGovernanceConfig(DEFAULT_ARTIFACT_GOVERNANCE_CONFIG);
+    }
+    throw error;
+  }
   const parsed: unknown = parse(content);
   if (!isRecord(parsed) || !isRecord(parsed.retention)) {
     throw new Error(`Invalid artifact governance config: ${policyPath}`);
@@ -112,7 +162,18 @@ export async function loadSessionAuditSchemaConfig(
   schemaPath = DEFAULT_SESSION_AUDIT_SCHEMA_PATH,
 ): Promise<SessionAuditSchemaConfig> {
   const absolutePath = path.resolve(repoRoot, schemaPath);
-  const content = await readFile(absolutePath, "utf8");
+  let content: string;
+  try {
+    content = await readFile(absolutePath, "utf8");
+  } catch (error) {
+    if (
+      schemaPath === DEFAULT_SESSION_AUDIT_SCHEMA_PATH &&
+      (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
+    ) {
+      return cloneSessionAuditSchemaConfig(DEFAULT_SESSION_AUDIT_SCHEMA_CONFIG);
+    }
+    throw error;
+  }
   const parsed: unknown = parse(content);
   if (!isRecord(parsed) || !isRecord(parsed.session_audit)) {
     throw new Error(`Invalid session audit schema config: ${schemaPath}`);

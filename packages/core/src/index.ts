@@ -58,6 +58,8 @@ export {
   buildAuditedArtifactEntries,
   buildSessionAuditRecord,
   collectInterruptionEvents,
+  DEFAULT_ARTIFACT_GOVERNANCE_CONFIG,
+  DEFAULT_SESSION_AUDIT_SCHEMA_CONFIG,
   isHighRiskInterruptionActionAllowed,
   isHighRiskInterruptionRule,
   loadArtifactGovernanceConfig,

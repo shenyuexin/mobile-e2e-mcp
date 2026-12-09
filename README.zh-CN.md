@@ -87,6 +87,8 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 ### Wave 1–3 能力补充
 
+- **Vision 2.0（可选、SDK 层）**：`VisualJudgeService`（Gemini Decisions / OpenAI 兼容 VLM 判定）与 `VisualGroundingService`（本地 UI-TARS/Qwen2.5-VL 风格定位），受 ADR-001 有界回退约束——显式失败阶段门控、结构化 `VisionProviderError`、零新增 MCP 工具与 npm 依赖。见 [Vision 2.0 提供方指南](docs/guides/vision-2-providers.md)。
+
 - `audit_ui_surface` Geometry 2.0 新增 hit-target bite、浮层遮挡、包含关系违规与文本截断四类几何检查。
 - `verify` 新增 `--journeys` / `--journey-suite`（程序化 journey）、`--concurrency` / `--claim-ceiling`（有界并发设备矩阵）与 `--plan-from-diff`（变更文件影响映射）。
 - `capture --emit-contact-sheet [path]` 生成带状态边框的 2x 联系表；`capture --state-stub <json>` 在启动前向 app group / 共享容器写入夹具文件。

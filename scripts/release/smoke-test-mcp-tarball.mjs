@@ -38,6 +38,17 @@ const SDK_EXPORT_FUNCTIONS = [
   "releaseMacHostLock",
   "withMacHostLock",
   "collectMacosDiagnosticReports",
+  // Vision 2.0 (M6)
+  "VisualJudgeService",
+  "VisualGroundingService",
+  "OpenAiCompatibleJudgeProvider",
+  "GeminiDecisionsJudgeProvider",
+  "OpenAiCompatibleGroundingProvider",
+  "resolveVisualJudgeProvider",
+  "resolveVisualGroundingProvider",
+  "createVisualFallbackPolicy",
+  "shouldUseVisualGroundingFallback",
+  "normalizeGroundingPoint",
 ];
 
 if (!existsSync(binBundlePath)) {

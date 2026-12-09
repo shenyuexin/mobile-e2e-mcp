@@ -8,3 +8,4 @@ export * from "./ocr/verification/verify-ocr-action.js";
 export * from "./contact-sheet.js";
 export * from "./pixel-region-inspector.js";
 export * from "./visual-diff.js";
+export * from "./vision-v2/index.js";

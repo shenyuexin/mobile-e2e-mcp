@@ -17,6 +17,7 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-005 | Accepted | 2026-12-09 | `27a42efed5ed02156482398e9d4eb5427027edbf` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
 | ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
 | ADR-007 | Accepted | 2026-12-09 | `74590f7c4f95877f90d260a5dd8e066febaae21c` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
+| ADR-008 | Accepted | 2026-12-09 | (this commit, M6) | Vision 2.0 opt-in providers: VLM judge + visual grounding behind ADR-001 boundedness, zero new MCP surface | `packages/adapter-vision/src/vision-v2/service.ts` |
 
 ---
 
@@ -350,3 +351,61 @@ preserved), `docs/guides/sdk-migration-and-thin-wrappers.md`,
 Parent decisions: ADR-003 (mechanical truth), ADR-004 (three-layer
 surface), ADR-005 (promotion policy), ADR-006 (hotspot ceiling/CLI
 single-truth).
+
+## ADR-008 — Vision 2.0 opt-in providers (VLM judge & visual grounding)
+
+**Context & Prior Evolution**
+OCR fallback (ADR-006) covers text-region location, but two visual
+problems remained bespoke per consumer: screenshot-diff triage
+("is this a real regression or cosmetic noise?") and locating targets
+with no stable selector, accessibility label, or OCR text. ADR-001
+already bounds visual fallback to explicit, recorded, last-resort use;
+M3 promoted the surrounding primitives (quarantine fields, audit
+diagnostics) to the SDK. Vision 2.0 follows the same promotion path
+(ADR-005) without widening the MCP surface (ADR-004).
+
+**Decision**
+Vision 2.0 ships as contracts + `adapter-vision` + SDK only — no new
+MCP tools or gateway facades:
+1. **Judge SPI** (`VisualJudgeProvider`): structured boolean/choice/score
+   verdicts with confidence via `OpenAiCompatibleJudgeProvider` or
+   `GeminiDecisionsJudgeProvider`, sharing one verdict evaluator
+   (`evaluateVerdicts`) and one prompt builder.
+2. **Grounding SPI** (`VisualGroundingProvider`): ranked click-point
+   candidates via `OpenAiCompatibleGroundingProvider`, with explicit
+   coordinate scales (`unit`/`thousand`/`pixels`/`auto`) normalized by
+   `normalizeGroundingPoint` — thousand-space providers must opt in,
+   never guessed from magnitude on small viewports.
+3. **Strict opt-in resolution**: `resolveVisualJudgeProvider` /
+   `resolveVisualGroundingProvider` return `undefined` unless env
+   configuration is present (zero unexpected network requests).
+4. **ADR-001 boundedness by construction**: `VisualGroundingService`
+   checks `shouldUseVisualGroundingFallback` first (deterministic +
+   semantic + OCR all explicitly failed, allowed action, fresh
+   screenshot, no loading/transition blockers, retry budget) and
+   reports `fallbackStrategy: "vlm_grounding"` explicitly.
+5. **Zero new dependencies**: providers use `globalThis.fetch` and
+   `node:fs/promises` only; failures are structured
+   `VisionProviderError`s.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Always-on VLM calls in the default resolution path.
+- New MCP tools for judge/grounding (SDK + contracts surface instead).
+- Magnitude-guessed coordinate scales in `auto` mode.
+- Vendoring a native VLM/OCR npm package into `adapter-vision`.
+
+**Revisit Trigger**
+Measured evidence that judge/grounding outcomes should gate a governed
+tool result (e.g. audit verdicts) — then expose them through the
+existing gateway/internal tools with the same boundedness policy,
+not as a parallel surface.
+
+**Source of Truth & Mechanical Guard**
+`packages/contracts/src/types/vision.ts`,
+`packages/adapter-vision/src/vision-v2/` (types/policy/providers/service),
+`docs/guides/vision-2-providers.md`. Guards: offline mocked-fetch tests
+in `packages/adapter-vision/test/vision-v2.test.ts`, tarball-smoke SDK
+export assertions, and the `minimal` tools/list size budget staying
+< 6000 bytes (unchanged surface). Parent decisions: ADR-001
+(bounded fallback), ADR-004 (three-layer surface), ADR-005 (promotion
+policy).

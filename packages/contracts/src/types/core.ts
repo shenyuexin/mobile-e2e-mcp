@@ -39,7 +39,7 @@ export type TimelineEventLayer = "session" | "ui" | "state" | "action" | "log" |
 
 export type EvidenceCompletenessLevel = "complete" | "partial" | "minimal" | "missing";
 
-export type ActionResolutionStrategy = "deterministic" | "semantic" | "ocr" | "cv";
+export type ActionResolutionStrategy = "deterministic" | "semantic" | "ocr" | "cv" | "vlm_grounding";
 
 export type ActionOutcomeStatus = "success" | "failed" | "partial" | "unknown";
 

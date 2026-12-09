@@ -120,3 +120,19 @@ test("persistStartedSession writes the audit record without warning on the happy
     await rm(repoRoot, { recursive: true, force: true });
   }
 });
+
+test("persistStartedSession falls back to built-in governance defaults when configs/ is absent", async () => {
+  const repoRoot = await mkdtemp(path.join(os.tmpdir(), "m2e-audit-defaults-"));
+  try {
+    // Deliberately no configs/policies directory: built-in defaults apply.
+    const { result, errors } = await withCapturedErrors(() =>
+      persistStartedSession(repoRoot, buildSession("audit-sync-defaults")),
+    );
+    assert.ok(result.relativePath);
+    assert.ok(result.auditPath, "audit record must be written from built-in defaults");
+    assert.equal(result.auditSyncWarning, undefined);
+    assert.equal(errors.some((line) => line.includes("SESSION_AUDIT_SYNC_FAILED")), false);
+  } finally {
+    await rm(repoRoot, { recursive: true, force: true });
+  }
+});

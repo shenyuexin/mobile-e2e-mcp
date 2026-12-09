@@ -2,7 +2,7 @@
  * Contract type barrel.
  *
  * Domain types live in cohesive modules under ./types/ (platform, core,
- * session, ui, gesture, audit, diagnostics, capabilities, recording, flow).
+ * session, ui, gesture, audit, diagnostics, capabilities, recording, flow, vision).
  * This file re-exports every symbol so existing `from "./types.js"` and
  * package-root imports keep working unchanged.
  */
@@ -16,3 +16,4 @@ export * from "./types/diagnostics.js";
 export * from "./types/capabilities.js";
 export * from "./types/recording.js";
 export * from "./types/flow.js";
+export * from "./types/vision.js";
