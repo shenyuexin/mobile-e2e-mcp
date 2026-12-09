@@ -62,6 +62,7 @@ function buildAuditOptions(
     containmentRules: input.containmentRules,
     checkTextTruncation: input.checkTextTruncation,
     checkWrappedChips: input.checkWrappedChips,
+    flagOversizedWidth: input.flagOversizedWidth,
     chipKeywords: input.chipKeywords,
     maxChipHeightPt: input.maxChipHeightPt,
     maxChipWidthPt: input.maxChipWidthPt,

@@ -27,6 +27,7 @@ export interface AuditCommandOptions {
   floatingChromeIds: string[];
   containmentRules: UiAuditContainmentRule[];
   checkTextTruncation: boolean;
+  checkWrappedChips: boolean;
   output?: string;
   configPath?: string;
   dryRun: boolean;
@@ -55,6 +56,7 @@ Options:
   --floating-chrome-id <id>     Detect cross-subtree occlusion from floating chrome ID/prefix (repeatable)
   --contain <pref:cont[:tol]>   Require matching target prefix IDs to stay inside containerId bounds (repeatable)
   --check-truncation            Flag visible ellipsis-truncated or overflowing control labels
+  --check-wrapped-chips         Flag wrapped-height chip/pill controls (see audit_ui_surface checkWrappedChips)
   --output <path>               Output path for audit artifacts
   --config <path>               Project config path (default: .e2e/config.yaml)
   --dry-run                     Validate and build the audit command without device side effects
@@ -69,6 +71,7 @@ export function parseAuditArgs(argv: string[]): AuditCommandOptions {
     floatingChromeIds: [],
     containmentRules: [],
     checkTextTruncation: false,
+    checkWrappedChips: false,
     dryRun: false,
     json: false,
     failOnRegression: false,
@@ -91,6 +94,8 @@ export function parseAuditArgs(argv: string[]): AuditCommandOptions {
       options.ignoreBaselineMismatch = true;
     } else if (arg === "--check-truncation") {
       options.checkTextTruncation = true;
+    } else if (arg === "--check-wrapped-chips") {
+      options.checkWrappedChips = true;
     } else if (arg === "--min-center-distance") {
       const missing = requireCliFlagValue(arg, next);
       if (missing) {
@@ -314,6 +319,8 @@ export async function executeAudit(
       : (projectConfig?.audit?.containmentRules ?? []);
   const checkTextTruncation =
     options.checkTextTruncation || projectConfig?.audit?.checkTextTruncation === true;
+  const checkWrappedChips =
+    options.checkWrappedChips || projectConfig?.audit?.checkWrappedChips === true;
 
   const startInput: StartSessionInput = {
     platform,
@@ -359,6 +366,7 @@ export async function executeAudit(
     ...(floatingChromeIds.length > 0 ? { floatingChromeIds } : {}),
     ...(containmentRules.length > 0 ? { containmentRules } : {}),
     ...(checkTextTruncation ? { checkTextTruncation: true } : {}),
+    ...(checkWrappedChips ? { checkWrappedChips: true } : {}),
     dryRun: options.dryRun,
   };
 

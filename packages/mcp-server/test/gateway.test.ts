@@ -246,3 +246,30 @@ test("gateway dispatch works end-to-end through the real runtime (advanced invok
   }, catalog);
   assert.equal(typeof result.status, "string");
 });
+
+test("audit_ui_surface schema types containmentRules as an array of objects", () => {
+  const result = validateToolInput(INTERNAL_TOOL_SCHEMAS.audit_ui_surface, {
+    sessionId: "s1",
+    containmentRules: [{ targetIdPrefix: "a.", containerId: "b", tolerancePt: 4 }],
+  });
+  assert.equal(result.valid, true, result.errors.join("; "));
+  const invalid = validateToolInput(INTERNAL_TOOL_SCHEMAS.audit_ui_surface, {
+    sessionId: "s1",
+    containmentRules: { targetIdPrefix: "a." },
+  });
+  assert.equal(invalid.valid, false);
+});
+
+test("gateway facades validate inner inputs before invoking (observe_ui audit bad numeric)", async () => {
+  const catalog: GatewayCatalogEntry[] = buildInternalToolCatalog();
+  const { runtime, calls } = makeStubRuntime();
+  const result = await dispatchGatewayTool(
+    runtime,
+    "observe_ui",
+    { mode: "audit", sessionId: "s1", maxChipHeightPt: "bad" },
+    catalog,
+  );
+  assert.equal(result.status, "failed");
+  assert.equal(result.reasonCode, "CONFIGURATION_ERROR");
+  assert.equal(calls.length, 0);
+});

@@ -60,7 +60,7 @@ const BOOLEAN_FIELDS = new Set([
   "dryRun", "compact", "interactiveOnly", "clickable", "includeUnavailable",
   "includeDebugSignals", "failuresOnly", "terminateRunning", "autoExport",
   "runReplayDryRun", "includeLaunchStep", "blocking", "checkTextTruncation",
-  "ignoreBaselineMetadataMismatch", "autoRemediate", "stopOnFailure", "checkWrappedChips",
+  "ignoreBaselineMetadataMismatch", "autoRemediate", "stopOnFailure", "checkWrappedChips", "flagOversizedWidth",
   "preferHid", "clearBeforeType", "postBackWaitForStable", "discardOnStop",
   "includeDiagnostics", "includeJsInspector",
 ]);
@@ -68,10 +68,10 @@ const BOOLEAN_FIELDS = new Set([
 const OBJECT_FIELDS = new Set([
   "gesture", "selector", "action", "checkpoint", "classification",
   "stateSummary", "env", "launchEnv", "androidReplayOptions",
-  "baselineMetadata", "containmentRules", "failedRequest",
+  "baselineMetadata", "failedRequest",
 ]);
 
-const ARRAY_OBJECT_FIELDS = new Set(["nodes", "steps", "events", "signals"]);
+const ARRAY_OBJECT_FIELDS = new Set(["nodes", "steps", "events", "signals", "containmentRules"]);
 
 const ARRAY_STRING_FIELDS = new Set([
   "launchArgs", "suggestedOperatorActions", "resumeHints", "artifactRefs",
@@ -188,7 +188,7 @@ export const INTERNAL_TOOL_SCHEMAS: Record<MobileE2EMcpToolName, JsonSchemaObjec
     "sessionId* platform* runnerProfile deviceId appId timeoutMs intervalMs consecutiveStable",
   ),
   audit_ui_surface: expandDsl(
-    `${SESSION} outputPath surfaceName screenWidth screenHeight minTouchTargetPt severeTouchTargetPt maxOverlapRatio minVisibleRatio minCenterDistancePt floatingChromeIds containmentRules checkTextTruncation checkWrappedChips chipKeywords maxChipHeightPt maxChipWidthPt i18nKeyPrefixes nodes baselinePath baselineMode baselineMetadata ignoreBaselineMetadataMismatch dryRun`,
+    `${SESSION} outputPath surfaceName screenWidth screenHeight minTouchTargetPt severeTouchTargetPt maxOverlapRatio minVisibleRatio minCenterDistancePt floatingChromeIds containmentRules checkTextTruncation checkWrappedChips flagOversizedWidth chipKeywords maxChipHeightPt maxChipWidthPt i18nKeyPrefixes nodes baselinePath baselineMode baselineMetadata ignoreBaselineMetadataMismatch dryRun`,
   ),
   get_screen_summary: expandDsl(`${SESSION} outputPath includeDebugSignals dryRun`),
   get_page_context: expandDsl(SESSION_DRY),

@@ -60,20 +60,46 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-async function readLockRecord(lockPath: string): Promise<LockRecord | undefined> {
+export type MacHostLockFileState =
+  | { kind: "missing" }
+  | { kind: "corrupt" }
+  | { kind: "valid"; record: LockRecord };
+
+const MAX_CORRUPT_RECLAIMS = 5;
+const MAX_MISSING_RETRIES = 20;
+
+/** Read and classify the lock file: missing vs corrupt/truncated vs valid. */
+export async function readLockFileState(lockPath: string): Promise<MacHostLockFileState> {
+  let content: string;
   try {
-    const parsed = JSON.parse(await readFile(lockPath, "utf8")) as Partial<LockRecord>;
+    content = await readFile(lockPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return { kind: "missing" };
+    }
+    return { kind: "corrupt" };
+  }
+  if (!content.trim()) {
+    return { kind: "corrupt" };
+  }
+  try {
+    const parsed = JSON.parse(content) as Partial<LockRecord>;
     if (
       typeof parsed.pid === "number" &&
       typeof parsed.token === "string" &&
       typeof parsed.acquiredAt === "string"
     ) {
-      return parsed as LockRecord;
+      return { kind: "valid", record: parsed as LockRecord };
     }
-    return undefined;
+    return { kind: "corrupt" };
   } catch {
-    return undefined;
+    return { kind: "corrupt" };
   }
+}
+
+async function readLockRecord(lockPath: string): Promise<LockRecord | undefined> {
+  const state = await readLockFileState(lockPath);
+  return state.kind === "valid" ? state.record : undefined;
 }
 
 function isStale(record: LockRecord, staleAfterMs: number): boolean {
@@ -90,10 +116,14 @@ export async function inspectMacHostLock(
   options: { staleAfterMs?: number } = {},
 ): Promise<MacHostLockStatus> {
   const lockPath = path.join(lockDir, LOCK_FILE_NAME);
-  const record = await readLockRecord(lockPath);
-  if (!record) {
+  const state = await readLockFileState(lockPath);
+  if (state.kind === "corrupt") {
+    return { locked: false, lockDir, lockPath, stale: true };
+  }
+  if (state.kind === "missing") {
     return { locked: false, lockDir, lockPath, stale: false };
   }
+  const record = state.record;
   return {
     locked: true,
     lockDir,
@@ -116,8 +146,13 @@ async function tryCreateLock(
   };
   try {
     await writeFile(lockPath, `${JSON.stringify(record)}\n`, { encoding: "utf8", flag: "wx" });
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") {
+      return undefined;
+    }
+    throw error instanceof Error
+      ? new Error(`Failed to create macOS host lock at ${lockPath}: ${error.message}`, { cause: error })
+      : error;
   }
   const handle: MacHostLockHandle = {
     lockDir,
@@ -144,22 +179,43 @@ export async function acquireMacHostLock(
   const deadline = Date.now() + Math.max(0, options.timeoutMs ?? 0);
   await mkdir(lockDir, { recursive: true });
 
+  let corruptReclaims = 0;
+  let missingRetries = 0;
   for (;;) {
     const created = await tryCreateLock(lockDir, lockPath);
     if (created) {
       return created;
     }
-    const status = await inspectMacHostLock(lockDir, { staleAfterMs });
-    if (!status.locked) {
+    const state = await readLockFileState(lockPath);
+    if (state.kind === "corrupt") {
+      corruptReclaims += 1;
+      missingRetries = 0;
+      if (corruptReclaims > MAX_CORRUPT_RECLAIMS) {
+        throw new Error(
+          `macOS host lock at ${lockPath} remains corrupt after ${MAX_CORRUPT_RECLAIMS} reclaim attempts; refusing to spin on a broken lock file.`,
+        );
+      }
+      await rm(lockPath, { force: true });
       continue;
     }
-    if (status.stale) {
+    if (state.kind === "missing") {
+      missingRetries += 1;
+      if (missingRetries > MAX_MISSING_RETRIES || Date.now() >= deadline) {
+        throw new Error(
+          `macOS host lock at ${lockPath} vanished repeatedly after exclusive-create contention (missing retries=${missingRetries}); refusing to spin.`,
+        );
+      }
+      continue;
+    }
+    missingRetries = 0;
+    corruptReclaims = 0;
+    if (isStale(state.record, staleAfterMs)) {
       await rm(lockPath, { force: true });
       continue;
     }
     if (Date.now() >= deadline) {
       throw new Error(
-        `macOS host lock is held by pid ${status.pid ?? "unknown"} (acquired ${status.acquiredAt ?? "unknown"}); refusing concurrent desktop run.`,
+        `macOS host lock is held by pid ${state.record.pid} (acquired ${state.record.acquiredAt}); refusing concurrent desktop run.`,
       );
     }
     await new Promise((resolve) => setTimeout(resolve, 50));

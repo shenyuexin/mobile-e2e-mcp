@@ -148,6 +148,7 @@ test("parseAuditArgs parses every documented flag", () => {
     "--baseline-mode", "update",
     "--output", "artifacts/audit.json",
     "--config", "custom.yaml",
+    "--check-wrapped-chips",
     "--dry-run",
     "--json",
     "--fail-on-regression",
@@ -160,6 +161,7 @@ test("parseAuditArgs parses every documented flag", () => {
   assert.equal(options.baselineMode, "update");
   assert.equal(options.output, "artifacts/audit.json");
   assert.equal(options.configPath, "custom.yaml");
+  assert.equal(options.checkWrappedChips, true);
   assert.equal(options.dryRun, true);
   assert.equal(options.json, true);
   assert.equal(options.failOnRegression, true);
@@ -604,6 +606,21 @@ test("diff supports --wipe-video with DI clip/reel hooks, HTML <video> rendering
     assert.equal(warnCap.result, 0);
     const warnJson = JSON.parse(warnCap.stdout) as { wipeVideoWarnings?: string[] };
     assert.match(warnJson.wipeVideoWarnings?.[0] ?? "", /ffmpeg binary not found/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("audit --check-wrapped-chips forwards to audit_ui_surface input", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-audit-chips-"));
+  try {
+    const { server, invocations } = makeServer(okResult(auditData(false)));
+    const captured = await captureConsole(() =>
+      executeAudit(server, ["--json", "--dry-run", "--check-wrapped-chips"], dir),
+    );
+    assert.equal(captured.result, 0);
+    const auditInput = invocations.find((item) => item.tool === "audit_ui_surface")?.input;
+    assert.equal(auditInput?.checkWrappedChips, true);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

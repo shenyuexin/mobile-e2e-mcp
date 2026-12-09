@@ -136,6 +136,7 @@ export interface AuditUiSurfaceInput {
   containmentRules?: UiAuditContainmentRule[];
   checkTextTruncation?: boolean;
   checkWrappedChips?: boolean;
+  flagOversizedWidth?: boolean;
   chipKeywords?: string[];
   maxChipHeightPt?: number;
   maxChipWidthPt?: number;

@@ -300,6 +300,11 @@ export interface DetectWrappedChipsOptions {
   chipKeywords?: readonly string[];
   maxChipHeightPt?: number;
   maxChipWidthPt?: number;
+  flagOversizedWidth?: boolean;
+}
+
+function isChipCandidate(node: InspectUiNode): boolean {
+  return node.clickable === true || /\b(button|axbutton|chip)\b/i.test(node.className ?? "");
 }
 
 /**
@@ -318,6 +323,7 @@ export function detectWrappedChips(
   const findings: UiAuditWrappedChipFinding[] = [];
 
   for (const node of nodes) {
+    if (!isChipCandidate(node)) continue;
     const bounds = parseUiBounds(node.bounds);
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) continue;
     const label = resolveNodeText(node);
@@ -328,7 +334,7 @@ export function detectWrappedChips(
       .sort((a, b) => a.index - b.index || b.candidate.length - a.candidate.length)[0]?.candidate;
     if (!keyword) continue;
 
-    if (bounds.height > maxChipHeightPt) {
+    if (bounds.width <= maxChipWidthPt && bounds.height > maxChipHeightPt) {
       findings.push({
         ...toAuditFindingNode(node, bounds),
         keyword,
@@ -338,7 +344,7 @@ export function detectWrappedChips(
         maxChipHeightPt,
         maxChipWidthPt,
       });
-    } else if (bounds.width > maxChipWidthPt) {
+    } else if (options.flagOversizedWidth === true && bounds.width > maxChipWidthPt) {
       findings.push({
         ...toAuditFindingNode(node, bounds),
         keyword,
@@ -363,6 +369,25 @@ export function resolveWindowAwareAuditScreenBounds(
   nodes: readonly InspectUiNode[],
   fallbackScreen: { width: number; height: number },
 ): UiBounds {
+  const windowNode = nodes.find((node) => {
+    if (node.className !== "Window" && node.className !== "AXWindow") {
+      return false;
+    }
+    const bounds = parseUiBounds(node.bounds);
+    return Boolean(bounds && bounds.width > 0 && bounds.height > 0);
+  });
+  if (windowNode) {
+    const win = parseUiBounds(windowNode.bounds)!;
+    return {
+      left: win.left,
+      top: win.top,
+      right: win.right,
+      bottom: win.bottom,
+      width: win.width,
+      height: win.height,
+      center: { x: Math.round((win.left + win.right) / 2), y: Math.round((win.top + win.bottom) / 2) },
+    };
+  }
   let minLeft = Number.POSITIVE_INFINITY;
   let minTop = Number.POSITIVE_INFINITY;
   let maxRight = Number.NEGATIVE_INFINITY;

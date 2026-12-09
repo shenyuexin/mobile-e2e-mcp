@@ -16,7 +16,7 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-004 | Accepted | 2026-12-09 | `3e0358a51d98cb69920273365f4c3cee8c2dcdf1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
 | ADR-005 | Accepted | 2026-12-09 | `27a42efed5ed02156482398e9d4eb5427027edbf` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
 | ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
-| ADR-007 | Accepted | 2026-12-09 | (this commit, M5) | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
+| ADR-007 | Accepted | 2026-12-09 | `74590f7c4f95877f90d260a5dd8e066febaae21c` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
 
 ---
 

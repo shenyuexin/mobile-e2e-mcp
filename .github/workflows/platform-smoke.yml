@@ -80,7 +80,7 @@ jobs:
 
       - name: Dogfood bundled CLI audit (iOS simulator)
         run: |
-          node packages/mcp-server/bundle/bin-stdio.cjs audit --platform ios --app-id com.apple.Preferences --json > output/evidence/platform-smoke/ios/dogfood/audit.json
+          node packages/mcp-server/bundle/bin-stdio.cjs audit --platform ios --device-id "${{ steps.resolve-sim.outputs.sim_udid }}" --app-id com.apple.Preferences --json > output/evidence/platform-smoke/ios/dogfood/audit.json
 
       - name: Detect iOS platform-smoke artifact files
         if: always()
@@ -159,7 +159,7 @@ jobs:
             mkdir -p output/evidence/platform-smoke/android/dogfood
             node packages/mcp-server/bundle/bin-stdio.cjs doctor --platform android --json > output/evidence/platform-smoke/android/dogfood/doctor.json || true
             test -s output/evidence/platform-smoke/android/dogfood/doctor.json
-            node packages/mcp-server/bundle/bin-stdio.cjs audit --platform android --app-id com.android.settings --json > output/evidence/platform-smoke/android/dogfood/audit.json
+            node packages/mcp-server/bundle/bin-stdio.cjs audit --platform android --device-id emulator-5554 --app-id com.android.settings --json > output/evidence/platform-smoke/android/dogfood/audit.json
 
       - name: Detect Android platform-smoke artifact files
         if: always()

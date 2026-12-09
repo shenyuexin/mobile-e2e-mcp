@@ -98,6 +98,18 @@ async function invokeInternal(
   internalTool: string,
   input: Record<string, unknown>,
 ): Promise<ToolResult<unknown>> {
+  const schema = (INTERNAL_TOOL_SCHEMAS as Record<string, JsonSchemaObject>)[internalTool];
+  if (schema) {
+    const validation = validateToolInput(schema, input);
+    if (!validation.valid) {
+      return gatewayError(
+        internalTool,
+        input,
+        `Invalid input for ${internalTool}: ${validation.errors.join("; ")}`,
+        validation.errors.map((error) => `Fix field: ${error}`),
+      );
+    }
+  }
   return runtime.invoke(internalTool as never, input as never);
 }
 

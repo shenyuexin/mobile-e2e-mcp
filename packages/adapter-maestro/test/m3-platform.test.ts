@@ -41,19 +41,24 @@ function node(overrides: Partial<InspectUiNode>): InspectUiNode {
 // Area 1: Geometry 2.0 wrapped chips + window-aware macOS bounds
 // ---------------------------------------------------------------------------
 
-test("detectWrappedChips flags wrapped-height and oversized-width chips by keyword", () => {
+test("detectWrappedChips flags wrapped-height chips and gates width_exceeded behind flagOversizedWidth", () => {
   const nodes: InspectUiNode[] = [
     node({ className: "Button", contentDesc: "template-chip", clickable: true, bounds: "[20,20][180,80]" }),
     node({ className: "Button", contentDesc: "grade-pill", clickable: true, bounds: "[20,100][320,132]" }),
     node({ className: "Button", contentDesc: "Short tag", clickable: true, bounds: "[20,140][120,172]" }),
     node({ className: "StaticText", contentDesc: "A very long ordinary label line", bounds: "[20,180][420,240]" }),
+    node({ className: "Group", contentDesc: "template container", clickable: false, bounds: "[20,260][200,340]" }),
   ];
-  const findings = detectWrappedChips(nodes);
-  assert.equal(findings.length, 2);
-  assert.equal(findings[0]?.reason, "wrapped_height");
-  assert.equal(findings[0]?.keyword, "template");
-  assert.equal(findings[1]?.reason, "width_exceeded");
-  assert.equal(findings[1]?.keyword, "grade");
+  // Default: wide single-line button (w=300,h=32) and non-chip static/group nodes do not flag.
+  const defaults = detectWrappedChips(nodes);
+  assert.equal(defaults.length, 1);
+  assert.equal(defaults[0]?.reason, "wrapped_height");
+  assert.equal(defaults[0]?.keyword, "template");
+
+  const flagged = detectWrappedChips(nodes, { flagOversizedWidth: true });
+  assert.equal(flagged.length, 2);
+  assert.equal(flagged[1]?.reason, "width_exceeded");
+  assert.equal(flagged[1]?.keyword, "grade");
 
   const custom = detectWrappedChips(
     [node({ className: "Button", contentDesc: "special-badge", clickable: true, bounds: "[0,0][100,60]" })],
@@ -61,6 +66,26 @@ test("detectWrappedChips flags wrapped-height and oversized-width chips by keywo
   );
   assert.equal(custom.length, 1);
   assert.equal(custom[0]?.keyword, "badge");
+});
+
+test("macOS audit on a shifted Window flags protruding children but not inside children", () => {
+  const inside = auditUiNodes(
+    [
+      node({ className: "Window", contentDesc: "Main", depth: 0, bounds: "[1920,120][3200,920]" }),
+      node({ className: "Button", contentDesc: "Close", clickable: true, bounds: "[1940,140][2030,180]", depth: 1 }),
+    ],
+    { platform: "macos", surfaceName: "shifted-inside" },
+  );
+  assert.equal(inside.edgeClipping.length, 0);
+
+  const protruding = auditUiNodes(
+    [
+      node({ className: "Window", contentDesc: "Main", depth: 0, bounds: "[1920,120][3200,920]" }),
+      node({ className: "Button", contentDesc: "Close", clickable: true, bounds: "[1900,140][1960,180]", depth: 1 }),
+    ],
+    { platform: "macos", surfaceName: "shifted-protruding" },
+  );
+  assert.equal(protruding.edgeClipping.length, 1);
 });
 
 test("auditUiNodes includes wrappedChips only when checkWrappedChips is enabled", () => {
@@ -275,7 +300,7 @@ test("resolveIsolatedSandboxDir rejects escaping runIds and symlink escapes", as
     assert.throws(() => resolveIsolatedSandboxDir(base, "a/b"), /single non-empty path segment/);
 
     await symlink(protectedTarget, escapeLink, "dir");
-    assert.throws(() => resolveIsolatedSandboxDir(base, "escape-link"), /escapes base directory/);
+    assert.throws(() => resolveIsolatedSandboxDir(base, "escape-link"), /protected|escapes base directory/);
   } finally {
     await unlink(escapeLink).catch(() => undefined);
     await rm(base, { recursive: true, force: true });
@@ -374,5 +399,62 @@ test("buildOcrHostSupportSummary reports providers honestly for the current host
   if (!summary.supported) {
     assert.equal(summary.defaultProvider, undefined);
     assert.deepEqual(summary.configuredProviders, []);
+  }
+});
+
+test("macHostLock corrupt and empty lock files inspect as stale and are reclaimed by acquire", async () => {
+  const lockDir = await mkdtemp(path.join(os.tmpdir(), "m2e-m51-lock-corrupt-"));
+  const lockPath = path.join(lockDir, ".macos-host.lock");
+  try {
+    for (const corruptContent of ["", "   ", "{not-json", '{"pid":"nope"}']) {
+      await writeFile(lockPath, corruptContent, "utf8");
+      const status = await inspectMacHostLock(lockDir);
+      assert.equal(status.locked, false, JSON.stringify(corruptContent));
+      assert.equal(status.stale, true, JSON.stringify(corruptContent));
+
+      const handle = await acquireMacHostLock({ lockDir, timeoutMs: 0 });
+      assert.equal(await releaseMacHostLock(handle), true);
+      assert.equal((await inspectMacHostLock(lockDir)).locked, false);
+    }
+  } finally {
+    await rm(lockDir, { recursive: true, force: true });
+  }
+});
+
+test("macHostLock acquire fails fast when lockDir is an existing regular file", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "m2e-m51-lock-file-"));
+  const filePath = path.join(dir, "not-a-directory");
+  try {
+    await writeFile(filePath, "x", "utf8");
+    await assert.rejects(() => acquireMacHostLock({ lockDir: filePath, timeoutMs: 0 }));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveIsolatedSandboxDir rejects protected bases and symlink escapes into protected roots", async () => {
+  assert.throws(
+    () => resolveIsolatedSandboxDir(path.join(os.homedir(), "Library"), "run-1"),
+    /protected/,
+  );
+  assert.throws(
+    () => resolveIsolatedSandboxDir(path.join(os.homedir(), "Documents"), "run-1"),
+    /protected/,
+  );
+
+  const base = await mkdtemp(path.join(os.tmpdir(), "m2e-m51-sandbox-"));
+  const linkBase = path.join(base, "link-to-documents");
+  try {
+    await symlink(path.join(os.homedir(), "Documents"), linkBase, "dir");
+    assert.throws(() => resolveIsolatedSandboxDir(linkBase, "run-1"), /protected/);
+
+    const tmpResolved = resolveIsolatedSandboxDir(os.tmpdir(), "m2e-m51-run");
+    assert.ok(tmpResolved.startsWith("/private/tmp") || tmpResolved.startsWith("/tmp") || tmpResolved.includes("m2e-m51-run"));
+
+    const named = resolveIsolatedSandboxDir(base, ".e2e-sandbox");
+    assert.ok(named.endsWith(".e2e-sandbox"));
+  } finally {
+    await unlink(linkBase).catch(() => undefined);
+    await rm(base, { recursive: true, force: true });
   }
 });

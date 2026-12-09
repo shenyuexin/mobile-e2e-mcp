@@ -40,6 +40,7 @@ export interface ProjectE2EAuditConfig {
   floatingChromeIds?: string[];
   containmentRules?: UiAuditContainmentRule[];
   checkTextTruncation?: boolean;
+  checkWrappedChips?: boolean;
 }
 
 export interface ProjectE2EVerifyConfig {
@@ -356,6 +357,11 @@ function coerceParsedRecord(rawObj: Record<string, unknown>): ProjectE2EConfig {
       audit.checkTextTruncation = auditObj.checkTextTruncation;
     } else if (auditObj.checkTextTruncation === "true" || auditObj.checkTextTruncation === "false") {
       audit.checkTextTruncation = auditObj.checkTextTruncation === "true";
+    }
+    if (typeof auditObj.checkWrappedChips === "boolean") {
+      audit.checkWrappedChips = auditObj.checkWrappedChips;
+    } else if (auditObj.checkWrappedChips === "true" || auditObj.checkWrappedChips === "false") {
+      audit.checkWrappedChips = auditObj.checkWrappedChips === "true";
     }
     if (Object.keys(audit).length > 0) config.audit = audit;
   }

@@ -199,6 +199,7 @@ export interface AuditUiNodesOptions {
   containmentRules?: UiAuditContainmentRule[];
   checkTextTruncation?: boolean;
   checkWrappedChips?: boolean;
+  flagOversizedWidth?: boolean;
   chipKeywords?: string[];
   maxChipHeightPt?: number;
   maxChipWidthPt?: number;
@@ -522,6 +523,7 @@ export function auditUiNodes(
     options.checkWrappedChips === true
       ? detectWrappedChips(nodes, {
           chipKeywords: options.chipKeywords,
+          flagOversizedWidth: options.flagOversizedWidth,
           maxChipHeightPt: options.maxChipHeightPt,
           maxChipWidthPt: options.maxChipWidthPt,
         })

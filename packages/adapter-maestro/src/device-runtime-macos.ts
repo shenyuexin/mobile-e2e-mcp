@@ -169,6 +169,26 @@ function isInsideNamedSandbox(resolvedRoot: string): boolean {
   return false;
 }
 
+/** Canonicalized system/top-level roots that must never be cleared or used as sandbox bases. */
+function canonicalProtectedSystemRoots(home: string): string[] {
+  return ["/", "/Users", home, "/Applications", "/System", "/Library"].map((root) =>
+    canonicalizePath(root),
+  );
+}
+
+/** Canonicalized per-user data roots (Library, Documents, ...) that sandboxes must never touch. */
+function canonicalProtectedUserRoots(home: string): string[] {
+  return [
+    path.join(home, "Library"),
+    path.join(home, "Documents"),
+    path.join(home, "Desktop"),
+    path.join(home, "Downloads"),
+    path.join(home, "Pictures"),
+    path.join(home, "Movies"),
+    path.join(home, "Music"),
+  ].map((root) => canonicalizePath(root));
+}
+
 /** User-data red line (vendor-neutral): only ephemeral sandbox roots may be cleared. */
 export function guardMacosIsolatedDataRoot(
   repoRoot: string,
@@ -199,12 +219,7 @@ export function guardMacosIsolatedDataRoot(
   const resolvedRoot = canonicalizePath(isolatedDataRoot);
   const home = canonicalizePath(os.homedir());
   const topLevelRoots = [
-    path.parse(resolvedRoot).root,
-    path.join(path.parse(resolvedRoot).root, "Users"),
-    home,
-    "/Applications",
-    "/System",
-    "/Library",
+    ...canonicalProtectedSystemRoots(home),
     "/tmp",
     "/private/tmp",
     "/private/var/folders",
@@ -219,15 +234,7 @@ export function guardMacosIsolatedDataRoot(
     };
   }
 
-  const protectedUserRoots = [
-    path.join(home, "Library"),
-    path.join(home, "Documents"),
-    path.join(home, "Desktop"),
-    path.join(home, "Downloads"),
-    path.join(home, "Pictures"),
-    path.join(home, "Movies"),
-    path.join(home, "Music"),
-  ].map((root) => canonicalizePath(root));
+  const protectedUserRoots = canonicalProtectedUserRoots(home);
   const forbidden = protectedUserRoots.find((root) => isWithin(resolvedRoot, root));
   if (forbidden) {
     return {
@@ -277,6 +284,25 @@ export function resolveIsolatedSandboxDir(baseDir: string, runId: string): strin
   }
   const canonicalBase = canonicalizePath(baseDir);
   const candidate = canonicalizePath(path.join(baseDir, segment));
+  const home = canonicalizePath(os.homedir());
+  const systemRoots = canonicalProtectedSystemRoots(home);
+  const userRoots = canonicalProtectedUserRoots(home);
+  if (
+    systemRoots.includes(canonicalBase) ||
+    userRoots.some((root) => isWithin(canonicalBase, root))
+  ) {
+    throw new Error(
+      `Refusing isolated sandbox base ${canonicalBase}: it is a protected system/home root.`,
+    );
+  }
+  if (
+    systemRoots.includes(candidate) ||
+    userRoots.some((root) => isWithin(candidate, root))
+  ) {
+    throw new Error(
+      `Refusing isolated sandbox ${candidate}: it is, or lies within, a protected root.`,
+    );
+  }
   if (!isStrictDescendant(candidate, canonicalBase)) {
     throw new Error(
       `Refusing isolated sandbox ${candidate}: it escapes base directory ${canonicalBase}.`,
