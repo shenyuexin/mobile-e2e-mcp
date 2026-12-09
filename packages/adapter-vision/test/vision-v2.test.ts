@@ -101,31 +101,29 @@ test("GeminiDecisionsJudgeProvider parses structured JSON and requires an API ke
   );
 
   await withTempPng(async (screenshotPath) => {
-    const fetchFn: VisionFetchFn = async () =>
-      jsonResponse({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    verdicts: [
-                      { id: "is_signed_in", answer: true, confidence: 0.99 },
-                      { id: "primary_cta", answer: "B", confidence: 0.9 },
-                      { id: "visual_quality", answer: 0.8, confidence: 0.9 },
-                    ],
-                  }),
-                },
-              ],
-            },
-          },
-        ],
+    let calledUrl = "";
+    let sentBody: Record<string, unknown> | undefined;
+    const fetchFn: VisionFetchFn = async (url, init) => {
+      calledUrl = url;
+      sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return jsonResponse({
+        answers: {
+          is_signed_in: { type: "noul", noul: 0.99, confidence: 0.99 },
+          primary_cta: { type: "choice", choice: "B", confidence: 0.9 },
+          visual_quality: { type: "score", score: 3.6, confidence: 0.9 },
+        },
+        usage: { total_tokens: 120, total_input_tokens: 120, total_output_tokens: 0 },
       });
+    };
     const provider = new GeminiDecisionsJudgeProvider({ apiKey: "test-key", fetchFn });
     const output = await provider.judgeScreenshot({ screenshotPath, questions: QUESTIONS });
+    assert.equal(provider.model, "gemini-decision-1");
     assert.equal(output.provider, "gemini-decisions-judge");
-    assert.equal(output.model, "gemini-3.5-flash-lite");
+    assert.equal(output.model, "gemini-decision-1");
+    assert.match(calledUrl, /\/v1beta\/decisions$/);
+    assert.equal(sentBody?.model, "gemini-decision-1");
     assert.equal(output.allPassed, true);
+    assert.equal(output.verdicts.visual_quality?.answer, 0.9);
     assert.deepEqual(output.failedIds, []);
   });
 });
@@ -173,7 +171,11 @@ test("GeminiDecisionsJudgeProvider emits typed responseSchema nodes and normaliz
       });
     };
 
-    const provider = new GeminiDecisionsJudgeProvider({ apiKey: "test-key", fetchFn });
+    const provider = new GeminiDecisionsJudgeProvider({
+      apiKey: "test-key",
+      model: "gemini-3.5-flash-lite",
+      fetchFn,
+    });
     const output = await provider.judgeScreenshot({ screenshotPath, questions: QUESTIONS });
 
     assert.equal(output.allPassed, true);

@@ -11,6 +11,7 @@ export interface VisualCheckQuestion {
   expectedAnswer?: boolean | string;
   minScore?: number;
   choices?: string[];
+  scoreCriteria?: string[];
   minConfidence?: number;
 }
 

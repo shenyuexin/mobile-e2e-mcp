@@ -18,7 +18,7 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
 | ADR-007 | Accepted | 2026-12-09 | `74590f7c4f95877f90d260a5dd8e066febaae21c` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
 | ADR-008 | Accepted | 2026-12-09 | `a238488b6206559ac036c83a78f3b51ce9674fac` | Vision 2.0 opt-in providers: VLM judge + visual grounding behind ADR-001 boundedness, zero new MCP surface | `packages/adapter-vision/src/vision-v2/service.ts` |
-| ADR-009 | Accepted | 2026-12-09 | (this commit, M7) | Multimodal Video Judge: deterministic `ffprobe` precheck + dual-path native/keyframe judgment | `packages/adapter-vision/src/vision-v2/video-media.ts` |
+| ADR-009 | Accepted | 2026-12-09 | `c83f94c5f4b4430dc5178822bddd6ff171c397ae` | Multimodal Video Judge: deterministic `ffprobe` precheck + dual-path native/keyframe judgment (`gemini-decision-1` default) | `packages/adapter-vision/src/vision-v2/video-media.ts` |
 
 ---
 

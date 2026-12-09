@@ -10,7 +10,7 @@ OCR remain the default path.
 
 | SPI | Question it answers | Typical backends |
 |---|---|---|
-| `VisualJudgeProvider` (System-1 judge) | "Does this screenshot satisfy these structured checks?" — boolean/choice/score verdicts with confidence | Gemini Decisions (`gemini-3.5-flash-lite`), OpenAI-compatible small VLMs (local MLX/Ollama or hosted) |
+| `VisualJudgeProvider` (System-1 judge) | "Does this screenshot satisfy these structured checks?" — boolean/choice/score verdicts with confidence | Gemini Decisions (`gemini-decision-1` via `/v1beta/decisions`, 0 output tokens), OpenAI-compatible small VLMs |
 | `VisualGroundingProvider` | "Where is the element described by this text?" — ranked click-point candidates | Local MLX/Ollama UI-TARS / Qwen2.5-VL / Gemma 3n via an OpenAI-compatible endpoint |
 
 Both providers are implemented with `globalThis.fetch` + `node:fs`
@@ -22,10 +22,10 @@ Nothing is configured by default; unset env vars mean **no network
 requests are ever made**. Selection is explicit:
 
 ```bash
-# Judge: Gemini Decisions
+# Judge: Gemini Decisions (uses gemini-decision-1 via POST /v1beta/decisions by default)
 M2E_VISUAL_JUDGE_PROVIDER=gemini
 M2E_GEMINI_API_KEY=...            # or GEMINI_API_KEY
-# M2E_GEMINI_DECISIONS_MODEL=gemini-3.5-flash-lite   # optional override
+# M2E_GEMINI_DECISIONS_MODEL=gemini-decision-1   # or e.g. gemini-3.5-flash-lite for generateContent fallback
 
 # Judge: local/hosted OpenAI-compatible VLM
 M2E_VISUAL_JUDGE_PROVIDER=openai-compatible   # or "local"
@@ -53,7 +53,7 @@ mkdir -p ~/.config/mobile-e2e-mcp
 cat <<'EOF' > ~/.config/mobile-e2e-mcp/vision.env
 M2E_VISUAL_JUDGE_PROVIDER=gemini
 M2E_GEMINI_API_KEY=AIza...
-# M2E_GEMINI_DECISIONS_MODEL=gemini-3.5-flash-lite
+# M2E_GEMINI_DECISIONS_MODEL=gemini-decision-1
 EOF
 chmod 600 ~/.config/mobile-e2e-mcp/vision.env
 

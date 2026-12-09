@@ -169,28 +169,16 @@ test("VisualJudgeService routes Gemini short videos natively and auto-falls back
       fetchFn: async (_url, init) => {
         geminiBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      verdicts: [
-                        { id: "smooth_ui", answer: "true", confidence: 0.95 },
-                        { id: "quality", answer: "0.88", confidence: 0.92 },
-                      ],
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
+          answers: {
+            smooth_ui: { type: "noul", noul: 0.95, confidence: 0.95 },
+            quality: { type: "score", score: 3.52, confidence: 0.92 },
+          },
         });
       },
     });
     const geminiService = new VisualJudgeService({ provider: geminiProvider });
 
-    // 1) Short small clip -> native video/mp4 inlineData
+    // 1) Short small clip -> native Decisions API video block
     const nativeRes = await geminiService.assertVideoChecks(
       { videoPath, questions: VIDEO_QUESTIONS },
       {
@@ -202,8 +190,9 @@ test("VisualJudgeService routes Gemini short videos natively and auto-falls back
     );
     assert.equal(nativeRes.modeUsed, "native");
     assert.equal(nativeRes.allPassed, true);
-    const nativeParts = ((geminiBodies[0]?.contents as Array<{ parts: Array<{ inlineData?: { mimeType: string } }> }>)[0]?.parts) ?? [];
-    assert.equal(nativeParts[1]?.inlineData?.mimeType, "video/mp4");
+    const nativeInput = (geminiBodies[0]?.input as Array<{ type?: string; mime_type?: string }>) ?? [];
+    assert.equal(nativeInput[1]?.type, "video");
+    assert.equal(nativeInput[1]?.mime_type, "video/mp4");
 
     // 2) Long video (> maxNativeDurationSec) -> auto keyframe contact-sheet fallback
     let receivedContext = "";
@@ -224,10 +213,11 @@ test("VisualJudgeService routes Gemini short videos natively and auto-falls back
     assert.equal(keyframeRes.modeUsed, "keyframes");
     assert.equal(keyframeRes.extractedFrameCount, 5);
     assert.deepEqual(keyframeRes.extractedTimestampsSec, [0, 3, 6, 9, 11.96]);
-    const keyframeParts = ((geminiBodies[1]?.contents as Array<{ parts: Array<{ text?: string; inlineData?: { mimeType: string } }> }>)[0]?.parts) ?? [];
-    receivedContext = String(keyframeParts[0]?.text ?? "");
+    const keyframeInput = (geminiBodies[1]?.input as Array<{ type?: string; text?: string; mime_type?: string }>) ?? [];
+    receivedContext = String(keyframeInput[0]?.text ?? "");
     assert.match(receivedContext, /0\.00s, 3\.00s/);
-    assert.equal(keyframeParts[1]?.inlineData?.mimeType, "image/png");
+    assert.equal(keyframeInput[1]?.type, "image");
+    assert.equal(keyframeInput[1]?.mime_type, "image/png");
 
     // 3) Local OpenAI-compatible provider -> auto chooses keyframes; forced native throws
     const localRequests: string[] = [];
