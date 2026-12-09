@@ -41471,6 +41471,126 @@ Add a device/app/readiness preflight for the live mobile change verification pat
 The project has a CI-stable readiness gate for the next real device proof attempt, and agents get a structured next action instead of discovering missing devices only after attempting live verification.
 </file>
 
+<file path=".planning/phases/52-live-proof-intake-gate/52-01-SUMMARY.md">
+# Phase 52 Summary: Live Proof Intake Gate
+
+## What Changed
+
+- Added `scripts/showcase/generate-mobile-change-live-proof-intake.ts`.
+- Added `scripts/showcase/validate-mobile-change-live-proof-intake.ts`.
+- Added focused tests for promotable, no-device, fixture, and controlled-output intake decisions.
+- Generated committed intake evidence under `docs/showcase/evidence/mobile-change-live-proof-intake/`.
+- Wired `intake:mobile-change-live-proof`, `validate:mobile-change-live-proof-intake`, and `test:mobile-change-live-proof-intake` into `package.json` and `test:smoke`.
+- Updated README and showcase CI evidence docs.
+
+## What Completed
+
+- The intake gate accepts successful live-device-shaped output as a promotion candidate.
+- The intake gate rejects no-device, fixture, and controlled live-runner output before promotion.
+- The committed intake artifact intentionally rejects the controlled readiness-failure output, preserving the physical-device proof boundary.
+
+## Evidence Produced
+
+- `docs/showcase/evidence/mobile-change-live-proof-intake/intake.json`
+- `docs/showcase/evidence/mobile-change-live-proof-intake/intake.md`
+
+## Deviations From Plan
+
+- None.
+
+## Blockers Or Follow-On Work
+
+- A real physical-device or emulator output directory is still needed for true live app proof.
+- Once available, run `pnpm run proof:mobile-change-verification:live`, then run the intake gate against that output before committing promoted evidence.
+
+## Repo Truth Owners Updated
+
+- `scripts/showcase/generate-mobile-change-live-proof-intake.ts`
+- `scripts/showcase/validate-mobile-change-live-proof-intake.ts`
+- `package.json`
+- `README.md`
+- `docs/showcase/README.md`
+- `docs/showcase/ci-evidence.md`
+- `.planning/ROADMAP.md`
+- `.planning/STATE.md`
+</file>
+
+<file path=".planning/phases/52-live-proof-intake-gate/52-01-VERIFY.md">
+# Phase 52 Verification: Live Proof Intake Gate
+
+## Checks
+
+- `node --import tsx --test scripts/showcase/generate-mobile-change-live-proof-intake.test.ts`
+- `node --import tsx --test scripts/showcase/validate-mobile-change-live-proof-intake.test.ts`
+- `pnpm run test:mobile-change-live-proof-intake`
+- `pnpm run validate:mobile-change-live-proof-intake`
+- `pnpm typecheck`
+- `pnpm run test:smoke`
+- `git diff --check`
+
+## Acceptance Result
+
+Passed. Focused intake tests, committed-evidence validation, typecheck, and smoke validation all completed successfully in this session.
+
+## Known Boundary
+
+The committed intake evidence rejects controlled output. It is a promotion gate, not physical-device proof.
+</file>
+
+<file path=".planning/phases/52-live-proof-intake-gate/52-PLAN.md">
+# Phase 52 Plan: Live Proof Intake Gate
+
+## Objective
+
+Add an offline intake gate that validates a live mobile change verification output directory before anyone promotes it into tracked showcase evidence.
+
+## Scope
+
+- Classify live runner output as promotable or non-promotable.
+- Reject fixture, controlled, and no-device outputs as physical-device proof.
+- Generate a compact JSON/Markdown intake artifact.
+- Add tests, validation scripts, smoke wiring, docs, and planning updates.
+
+## Out of Scope
+
+- Running a device locally.
+- Automatically copying live proof into final tracked evidence.
+- Posting to GitHub or changing CI status.
+- Expanding support claims based on intake alone.
+
+## Read-First Context
+
+- `docs/engineering/ai-first-capability-expansion-guideline.md`
+- `scripts/showcase/mobile-change-verification.ts`
+- `scripts/showcase/generate-mobile-change-live-proof-intake.ts`
+- `docs/showcase/ci-evidence.md`
+
+## Actionable Checklist
+
+- [x] Write failing tests for promotable live output, no-device output, fixture output, and controlled output.
+- [x] Implement intake classification and Markdown rendering.
+- [x] Add validator tests and committed controlled-output blocker evidence.
+- [x] Wire scripts into `package.json` and `test:smoke`.
+- [x] Update README/showcase docs and planning state.
+
+## Verification Approach
+
+- Run focused intake tests.
+- Run intake validator against committed evidence.
+- Run typecheck and smoke validation.
+
+## Acceptance Criteria
+
+- Successful live-device-shaped output is classified as `promotable_live_proof_candidate`.
+- `device_unavailable`, fixture, and controlled outputs are classified as `not_promotable_live_proof`.
+- The committed intake artifact clearly rejects controlled output and does not claim physical-device fidelity.
+- Smoke validation covers the intake gate.
+
+## Success Criteria
+
+Agents have a reliable gate between self-hosted live proof generation and tracked evidence promotion, reducing the risk of overclaiming controlled or no-device artifacts.
+</file>
+
 <file path=".planning/phases/phase-21-22-implementation-plan.md">
 # Phase 21 + 22 + 架构优化 综合实施计划
 
@@ -79208,6 +79328,53 @@ async function readJson<T>(relativePath: string): Promise<T>
 export function validateMobileChangeHandoffShape(summary: HandoffSummary, markdown: string): void
 ⋮----
 export async function validateMobileChangeHandoff(): Promise<void>
+⋮----
+function isCliEntrypoint(): boolean
+</file>
+
+<file path="scripts/showcase/validate-mobile-change-live-proof-intake.test.ts">
+import assert from "node:assert/strict";
+import test from "node:test";
+</file>
+
+<file path="scripts/showcase/validate-mobile-change-live-proof-intake.ts">
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+⋮----
+interface LiveProofIntakeShape {
+  intake: {
+    schema?: string;
+    verdict?: string;
+    proofLevel?: string;
+    source?: string;
+    verificationVerdict?: string;
+    surface?: {
+      platform?: string;
+      appId?: string;
+      policyProfile?: string;
+    };
+    blockers?: Array<{
+      reasonCode?: string;
+    }>;
+    nextAction?: {
+      kind?: string;
+    };
+    boundaries?: string[];
+  };
+  markdown: string;
+}
+⋮----
+function repoRoot(): string
+⋮----
+async function readJson<T>(relativePath: string): Promise<T>
+⋮----
+function includesBoundary(values: string[] | undefined, expected: string): boolean
+⋮----
+export function validateMobileChangeLiveProofIntakeShape(shape: LiveProofIntakeShape): void
+⋮----
+export async function validateMobileChangeLiveProofIntake(): Promise<void>
 ⋮----
 function isCliEntrypoint(): boolean
 </file>
@@ -182328,126 +182495,6 @@ The following previously tracked concerns are resolved and removed from the acti
 *Concerns audit: 2026-12-09 (M1–M5 baseline refresh)*
 </file>
 
-<file path=".planning/phases/52-live-proof-intake-gate/52-01-SUMMARY.md">
-# Phase 52 Summary: Live Proof Intake Gate
-
-## What Changed
-
-- Added `scripts/showcase/generate-mobile-change-live-proof-intake.ts`.
-- Added `scripts/showcase/validate-mobile-change-live-proof-intake.ts`.
-- Added focused tests for promotable, no-device, fixture, and controlled-output intake decisions.
-- Generated committed intake evidence under `docs/showcase/evidence/mobile-change-live-proof-intake/`.
-- Wired `intake:mobile-change-live-proof`, `validate:mobile-change-live-proof-intake`, and `test:mobile-change-live-proof-intake` into `package.json` and `test:smoke`.
-- Updated README and showcase CI evidence docs.
-
-## What Completed
-
-- The intake gate accepts successful live-device-shaped output as a promotion candidate.
-- The intake gate rejects no-device, fixture, and controlled live-runner output before promotion.
-- The committed intake artifact intentionally rejects the controlled readiness-failure output, preserving the physical-device proof boundary.
-
-## Evidence Produced
-
-- `docs/showcase/evidence/mobile-change-live-proof-intake/intake.json`
-- `docs/showcase/evidence/mobile-change-live-proof-intake/intake.md`
-
-## Deviations From Plan
-
-- None.
-
-## Blockers Or Follow-On Work
-
-- A real physical-device or emulator output directory is still needed for true live app proof.
-- Once available, run `pnpm run proof:mobile-change-verification:live`, then run the intake gate against that output before committing promoted evidence.
-
-## Repo Truth Owners Updated
-
-- `scripts/showcase/generate-mobile-change-live-proof-intake.ts`
-- `scripts/showcase/validate-mobile-change-live-proof-intake.ts`
-- `package.json`
-- `README.md`
-- `docs/showcase/README.md`
-- `docs/showcase/ci-evidence.md`
-- `.planning/ROADMAP.md`
-- `.planning/STATE.md`
-</file>
-
-<file path=".planning/phases/52-live-proof-intake-gate/52-01-VERIFY.md">
-# Phase 52 Verification: Live Proof Intake Gate
-
-## Checks
-
-- `node --import tsx --test scripts/showcase/generate-mobile-change-live-proof-intake.test.ts`
-- `node --import tsx --test scripts/showcase/validate-mobile-change-live-proof-intake.test.ts`
-- `pnpm run test:mobile-change-live-proof-intake`
-- `pnpm run validate:mobile-change-live-proof-intake`
-- `pnpm typecheck`
-- `pnpm run test:smoke`
-- `git diff --check`
-
-## Acceptance Result
-
-Passed. Focused intake tests, committed-evidence validation, typecheck, and smoke validation all completed successfully in this session.
-
-## Known Boundary
-
-The committed intake evidence rejects controlled output. It is a promotion gate, not physical-device proof.
-</file>
-
-<file path=".planning/phases/52-live-proof-intake-gate/52-PLAN.md">
-# Phase 52 Plan: Live Proof Intake Gate
-
-## Objective
-
-Add an offline intake gate that validates a live mobile change verification output directory before anyone promotes it into tracked showcase evidence.
-
-## Scope
-
-- Classify live runner output as promotable or non-promotable.
-- Reject fixture, controlled, and no-device outputs as physical-device proof.
-- Generate a compact JSON/Markdown intake artifact.
-- Add tests, validation scripts, smoke wiring, docs, and planning updates.
-
-## Out of Scope
-
-- Running a device locally.
-- Automatically copying live proof into final tracked evidence.
-- Posting to GitHub or changing CI status.
-- Expanding support claims based on intake alone.
-
-## Read-First Context
-
-- `docs/engineering/ai-first-capability-expansion-guideline.md`
-- `scripts/showcase/mobile-change-verification.ts`
-- `scripts/showcase/generate-mobile-change-live-proof-intake.ts`
-- `docs/showcase/ci-evidence.md`
-
-## Actionable Checklist
-
-- [x] Write failing tests for promotable live output, no-device output, fixture output, and controlled output.
-- [x] Implement intake classification and Markdown rendering.
-- [x] Add validator tests and committed controlled-output blocker evidence.
-- [x] Wire scripts into `package.json` and `test:smoke`.
-- [x] Update README/showcase docs and planning state.
-
-## Verification Approach
-
-- Run focused intake tests.
-- Run intake validator against committed evidence.
-- Run typecheck and smoke validation.
-
-## Acceptance Criteria
-
-- Successful live-device-shaped output is classified as `promotable_live_proof_candidate`.
-- `device_unavailable`, fixture, and controlled outputs are classified as `not_promotable_live_proof`.
-- The committed intake artifact clearly rejects controlled output and does not claim physical-device fidelity.
-- Smoke validation covers the intake gate.
-
-## Success Criteria
-
-Agents have a reliable gate between self-hosted live proof generation and tracked evidence promotion, reducing the risk of overclaiming controlled or no-device artifacts.
-</file>
-
 <file path=".planning/phases/53-android-live-app-failure-evidence/53-01-SUMMARY.md">
 # Phase 53 Summary: Android Live App Failure Evidence
 
@@ -189560,6 +189607,111 @@ Boundaries:
     "Device-specific support must still be backed by live proof bundles before public claims expand."
   ]
 }
+</file>
+
+<file path="docs/showcase/evidence/mobile-change-live-proof-intake/intake.json">
+{
+  "schema": "mobile-change-live-proof-intake/v1",
+  "sourceDir": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5",
+  "runId": "android-10AEA40Z3Y000R5-2026-05-27-escalated",
+  "verdict": "promotable_live_proof_candidate",
+  "proofLevel": "physical_or_emulator_candidate",
+  "source": "live_device",
+  "verificationVerdict": "mobile_change_verification_failed",
+  "surface": {
+    "platform": "android",
+    "appId": "com.example.mobilechange",
+    "policyProfile": "interactive"
+  },
+  "readiness": {
+    "expectedAppPhase": "authentication",
+    "matched": false
+  },
+  "requiredStepIds": [
+    "discover-device",
+    "start-session",
+    "launch-app",
+    "inspect-readiness",
+    "check-readiness",
+    "close-session"
+  ],
+  "artifacts": [
+    {
+      "kind": "ui_tree",
+      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/inspect-ui.xml"
+    },
+    {
+      "kind": "summary",
+      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/summary.json"
+    },
+    {
+      "kind": "report",
+      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md"
+    },
+    {
+      "kind": "failure_packet",
+      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/failure-packet.json"
+    }
+  ],
+  "failure": {
+    "category": "app_readiness",
+    "reasonCode": "ADAPTER_ERROR",
+    "nextActionKind": "wait_or_fix_readiness_contract"
+  },
+  "blockers": [],
+  "nextAction": {
+    "kind": "promote_live_evidence",
+    "command": "mkdir -p docs/showcase/evidence/mobile-change-live && cp -R <live-output-dir> docs/showcase/evidence/mobile-change-live/",
+    "reason": "The live output looks promotable; copy the source proof directory into tracked showcase evidence and review it before committing."
+  },
+  "boundaries": [
+    "This intake validates a live runner output directory before promotion; it does not execute a device by itself.",
+    "Only live_device summaries without no-device blockers can be treated as promotable live proof candidates.",
+    "Promotion still requires human review of artifacts before expanding public support claims."
+  ]
+}
+</file>
+
+<file path="docs/showcase/evidence/mobile-change-live-proof-intake/intake.md">
+## Mobile change live proof intake
+
+Verdict: `promotable_live_proof_candidate`
+Proof level: `physical_or_emulator_candidate`
+Run ID: `android-10AEA40Z3Y000R5-2026-05-27-escalated`
+Source dir: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5`
+
+Surface:
+- Platform: `android`
+- App: `com.example.mobilechange`
+- Policy profile: `interactive`
+
+Readiness:
+- Expected screen: `not-specified`
+- Expected app phase: `authentication`
+- Matched: `false`
+
+Failure:
+- Category: `app_readiness`
+- Reason code: `ADAPTER_ERROR`
+- Next action: `wait_or_fix_readiness_contract`
+
+Blockers:
+- none
+
+Artifacts:
+- ui_tree: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/inspect-ui.xml`
+- summary: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/summary.json`
+- report: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md`
+- failure_packet: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/failure-packet.json`
+
+Next action:
+- `promote_live_evidence`: The live output looks promotable; copy the source proof directory into tracked showcase evidence and review it before committing.
+- Command: `mkdir -p docs/showcase/evidence/mobile-change-live && cp -R <live-output-dir> docs/showcase/evidence/mobile-change-live/`
+
+Boundaries:
+- This intake validates a live runner output directory before promotion; it does not execute a device by itself.
+- Only live_device summaries without no-device blockers can be treated as promotable live proof candidates.
+- Promotion still requires human review of artifacts before expanding public support claims.
 </file>
 
 <file path="docs/showcase/evidence/mobile-change-live-settings-lane/lane.json">
@@ -200235,6 +200387,142 @@ import test from "node:test";
 // not module logging; ignore them while still requiring a silent import.
 </file>
 
+<file path="scripts/showcase/generate-mobile-change-live-proof-intake.test.ts">
+import assert from "node:assert/strict";
+import test from "node:test";
+</file>
+
+<file path="scripts/showcase/generate-mobile-change-live-proof-intake.ts">
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+⋮----
+interface ArtifactRef {
+  kind?: string;
+  path?: string;
+}
+⋮----
+interface VerificationStep {
+  id?: string;
+  status?: string;
+  reasonCode?: string;
+}
+⋮----
+interface VerificationBundle {
+  schema?: string;
+  runId?: string;
+  source?: string;
+  verdict?: string;
+  validationSurface?: {
+    platform?: string;
+    appId?: string;
+    policyProfile?: string;
+  };
+  readiness?: {
+    expectedScreenId?: string;
+    expectedAppPhase?: string;
+    matched?: boolean;
+  };
+  workflow?: {
+    stepIds?: string[];
+    steps?: VerificationStep[];
+  };
+  evidence?: {
+    artifacts?: ArtifactRef[];
+  };
+  boundaries?: string[];
+}
+⋮----
+interface FailurePacket {
+  schema?: string;
+  category?: string;
+  reasonCode?: string;
+  nextAction?: {
+    kind?: string;
+  };
+}
+⋮----
+export interface MobileChangeLiveProofIntake {
+  schema: "mobile-change-live-proof-intake/v1";
+  sourceDir: string;
+  runId: string;
+  verdict: "promotable_live_proof_candidate" | "not_promotable_live_proof";
+  proofLevel: "physical_or_emulator_candidate" | "no_device_or_controlled_output";
+  source: string;
+  verificationVerdict: string;
+  surface: {
+    platform: string;
+    appId: string;
+    policyProfile: string;
+  };
+  readiness: {
+    expectedScreenId?: string;
+    expectedAppPhase?: string;
+    matched?: boolean;
+  };
+  requiredStepIds: string[];
+  artifacts: Array<{
+    kind: string;
+    path: string;
+  }>;
+  failure?: {
+    category: string;
+    reasonCode: string;
+    nextActionKind: string;
+  };
+  blockers: Array<{
+    reasonCode:
+      | "NOT_LIVE_DEVICE_SOURCE"
+      | "DEVICE_UNAVAILABLE"
+      | "CONTROLLED_OUTPUT"
+      | "READINESS_NOT_MATCHED"
+      | "REQUIRED_STEP_MISSING";
+    detail: string;
+  }>;
+  nextAction: {
+    kind: "promote_live_evidence" | "run_on_connected_device_or_self_hosted_runner" | "inspect_live_proof_output";
+    command: string;
+    reason: string;
+  };
+  boundaries: string[];
+}
+⋮----
+function repoRoot(): string
+⋮----
+async function readJson<T>(filePath: string): Promise<T>
+⋮----
+function compactArtifacts(artifacts: ArtifactRef[] | undefined): Array<{ kind: string; path: string }>
+⋮----
+function hasStep(summary: VerificationBundle, stepId: string): boolean
+⋮----
+function hasReason(summary: VerificationBundle, reasonCode: string): boolean
+⋮----
+function requiredLiveStepsMissing(summary: VerificationBundle): string[]
+⋮----
+function isControlledOutput(sourceDir: string, summary: VerificationBundle): boolean
+⋮----
+function nextActionForBlockers(blockers: MobileChangeLiveProofIntake["blockers"]): MobileChangeLiveProofIntake["nextAction"]
+⋮----
+export function buildMobileChangeLiveProofIntake(input: {
+  sourceDir: string;
+  summary: VerificationBundle;
+  failurePacket?: FailurePacket;
+}): MobileChangeLiveProofIntake
+⋮----
+export function renderMobileChangeLiveProofIntakeMarkdown(intake: MobileChangeLiveProofIntake): string
+⋮----
+export async function writeMobileChangeLiveProofIntake(options: {
+  sourceDir?: string;
+  outputDir?: string;
+  check?: boolean;
+}): Promise<MobileChangeLiveProofIntake>
+⋮----
+async function main(): Promise<void>
+⋮----
+function isCliEntrypoint(): boolean
+</file>
+
 <file path="scripts/showcase/killer-demo-real-app.test.ts">
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -201284,53 +201572,6 @@ function hasStep(shape: LiveAndroidEvidenceShape, id: string, status?: string, r
 export function validateMobileChangeLiveAndroidEvidenceShape(shape: LiveAndroidEvidenceShape): void
 ⋮----
 export async function validateMobileChangeLiveAndroidEvidence(): Promise<void>
-⋮----
-function isCliEntrypoint(): boolean
-</file>
-
-<file path="scripts/showcase/validate-mobile-change-live-proof-intake.test.ts">
-import assert from "node:assert/strict";
-import test from "node:test";
-</file>
-
-<file path="scripts/showcase/validate-mobile-change-live-proof-intake.ts">
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-⋮----
-interface LiveProofIntakeShape {
-  intake: {
-    schema?: string;
-    verdict?: string;
-    proofLevel?: string;
-    source?: string;
-    verificationVerdict?: string;
-    surface?: {
-      platform?: string;
-      appId?: string;
-      policyProfile?: string;
-    };
-    blockers?: Array<{
-      reasonCode?: string;
-    }>;
-    nextAction?: {
-      kind?: string;
-    };
-    boundaries?: string[];
-  };
-  markdown: string;
-}
-⋮----
-function repoRoot(): string
-⋮----
-async function readJson<T>(relativePath: string): Promise<T>
-⋮----
-function includesBoundary(values: string[] | undefined, expected: string): boolean
-⋮----
-export function validateMobileChangeLiveProofIntakeShape(shape: LiveProofIntakeShape): void
-⋮----
-export async function validateMobileChangeLiveProofIntake(): Promise<void>
 ⋮----
 function isCliEntrypoint(): boolean
 </file>
@@ -202999,111 +203240,6 @@ See [tree.txt](./tree.txt) for the full page hierarchy (a Mermaid graph is gener
 | Groups allowed to | 4 | Sounds &amp; vibration → Focus mode → Work → Groups allowed to send messages | ✅ |
 | Contacts allowed to | 3 | Sounds &amp; vibration → Focus mode → Personal | ✅ |
 | Secure access to | 4 | Sounds &amp; vibration → Focus mode → Personal → Add | ✅ |
-</file>
-
-<file path="docs/showcase/evidence/mobile-change-live-proof-intake/intake.json">
-{
-  "schema": "mobile-change-live-proof-intake/v1",
-  "sourceDir": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5",
-  "runId": "android-10AEA40Z3Y000R5-2026-05-27-escalated",
-  "verdict": "promotable_live_proof_candidate",
-  "proofLevel": "physical_or_emulator_candidate",
-  "source": "live_device",
-  "verificationVerdict": "mobile_change_verification_failed",
-  "surface": {
-    "platform": "android",
-    "appId": "com.example.mobilechange",
-    "policyProfile": "interactive"
-  },
-  "readiness": {
-    "expectedAppPhase": "authentication",
-    "matched": false
-  },
-  "requiredStepIds": [
-    "discover-device",
-    "start-session",
-    "launch-app",
-    "inspect-readiness",
-    "check-readiness",
-    "close-session"
-  ],
-  "artifacts": [
-    {
-      "kind": "ui_tree",
-      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/inspect-ui.xml"
-    },
-    {
-      "kind": "summary",
-      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/summary.json"
-    },
-    {
-      "kind": "report",
-      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md"
-    },
-    {
-      "kind": "failure_packet",
-      "path": "docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/failure-packet.json"
-    }
-  ],
-  "failure": {
-    "category": "app_readiness",
-    "reasonCode": "ADAPTER_ERROR",
-    "nextActionKind": "wait_or_fix_readiness_contract"
-  },
-  "blockers": [],
-  "nextAction": {
-    "kind": "promote_live_evidence",
-    "command": "mkdir -p docs/showcase/evidence/mobile-change-live && cp -R <live-output-dir> docs/showcase/evidence/mobile-change-live/",
-    "reason": "The live output looks promotable; copy the source proof directory into tracked showcase evidence and review it before committing."
-  },
-  "boundaries": [
-    "This intake validates a live runner output directory before promotion; it does not execute a device by itself.",
-    "Only live_device summaries without no-device blockers can be treated as promotable live proof candidates.",
-    "Promotion still requires human review of artifacts before expanding public support claims."
-  ]
-}
-</file>
-
-<file path="docs/showcase/evidence/mobile-change-live-proof-intake/intake.md">
-## Mobile change live proof intake
-
-Verdict: `promotable_live_proof_candidate`
-Proof level: `physical_or_emulator_candidate`
-Run ID: `android-10AEA40Z3Y000R5-2026-05-27-escalated`
-Source dir: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5`
-
-Surface:
-- Platform: `android`
-- App: `com.example.mobilechange`
-- Policy profile: `interactive`
-
-Readiness:
-- Expected screen: `not-specified`
-- Expected app phase: `authentication`
-- Matched: `false`
-
-Failure:
-- Category: `app_readiness`
-- Reason code: `ADAPTER_ERROR`
-- Next action: `wait_or_fix_readiness_contract`
-
-Blockers:
-- none
-
-Artifacts:
-- ui_tree: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/inspect-ui.xml`
-- summary: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/summary.json`
-- report: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md`
-- failure_packet: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/failure-packet.json`
-
-Next action:
-- `promote_live_evidence`: The live output looks promotable; copy the source proof directory into tracked showcase evidence and review it before committing.
-- Command: `mkdir -p docs/showcase/evidence/mobile-change-live && cp -R <live-output-dir> docs/showcase/evidence/mobile-change-live/`
-
-Boundaries:
-- This intake validates a live runner output directory before promotion; it does not execute a device by itself.
-- Only live_device summaries without no-device blockers can be treated as promotable live proof candidates.
-- Promotion still requires human review of artifacts before expanding public support claims.
 </file>
 
 <file path="docs/showcase/evidence/react-native-evidence-pack/evidence-pack.json">
@@ -208001,142 +208137,6 @@ function runWithOutput(command: string): void
 // .gitnexus may be gitignored in some setups — only add if tracked
 ⋮----
 // Verify tag was successfully pushed to remote
-</file>
-
-<file path="scripts/showcase/generate-mobile-change-live-proof-intake.test.ts">
-import assert from "node:assert/strict";
-import test from "node:test";
-</file>
-
-<file path="scripts/showcase/generate-mobile-change-live-proof-intake.ts">
-import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-⋮----
-interface ArtifactRef {
-  kind?: string;
-  path?: string;
-}
-⋮----
-interface VerificationStep {
-  id?: string;
-  status?: string;
-  reasonCode?: string;
-}
-⋮----
-interface VerificationBundle {
-  schema?: string;
-  runId?: string;
-  source?: string;
-  verdict?: string;
-  validationSurface?: {
-    platform?: string;
-    appId?: string;
-    policyProfile?: string;
-  };
-  readiness?: {
-    expectedScreenId?: string;
-    expectedAppPhase?: string;
-    matched?: boolean;
-  };
-  workflow?: {
-    stepIds?: string[];
-    steps?: VerificationStep[];
-  };
-  evidence?: {
-    artifacts?: ArtifactRef[];
-  };
-  boundaries?: string[];
-}
-⋮----
-interface FailurePacket {
-  schema?: string;
-  category?: string;
-  reasonCode?: string;
-  nextAction?: {
-    kind?: string;
-  };
-}
-⋮----
-export interface MobileChangeLiveProofIntake {
-  schema: "mobile-change-live-proof-intake/v1";
-  sourceDir: string;
-  runId: string;
-  verdict: "promotable_live_proof_candidate" | "not_promotable_live_proof";
-  proofLevel: "physical_or_emulator_candidate" | "no_device_or_controlled_output";
-  source: string;
-  verificationVerdict: string;
-  surface: {
-    platform: string;
-    appId: string;
-    policyProfile: string;
-  };
-  readiness: {
-    expectedScreenId?: string;
-    expectedAppPhase?: string;
-    matched?: boolean;
-  };
-  requiredStepIds: string[];
-  artifacts: Array<{
-    kind: string;
-    path: string;
-  }>;
-  failure?: {
-    category: string;
-    reasonCode: string;
-    nextActionKind: string;
-  };
-  blockers: Array<{
-    reasonCode:
-      | "NOT_LIVE_DEVICE_SOURCE"
-      | "DEVICE_UNAVAILABLE"
-      | "CONTROLLED_OUTPUT"
-      | "READINESS_NOT_MATCHED"
-      | "REQUIRED_STEP_MISSING";
-    detail: string;
-  }>;
-  nextAction: {
-    kind: "promote_live_evidence" | "run_on_connected_device_or_self_hosted_runner" | "inspect_live_proof_output";
-    command: string;
-    reason: string;
-  };
-  boundaries: string[];
-}
-⋮----
-function repoRoot(): string
-⋮----
-async function readJson<T>(filePath: string): Promise<T>
-⋮----
-function compactArtifacts(artifacts: ArtifactRef[] | undefined): Array<{ kind: string; path: string }>
-⋮----
-function hasStep(summary: VerificationBundle, stepId: string): boolean
-⋮----
-function hasReason(summary: VerificationBundle, reasonCode: string): boolean
-⋮----
-function requiredLiveStepsMissing(summary: VerificationBundle): string[]
-⋮----
-function isControlledOutput(sourceDir: string, summary: VerificationBundle): boolean
-⋮----
-function nextActionForBlockers(blockers: MobileChangeLiveProofIntake["blockers"]): MobileChangeLiveProofIntake["nextAction"]
-⋮----
-export function buildMobileChangeLiveProofIntake(input: {
-  sourceDir: string;
-  summary: VerificationBundle;
-  failurePacket?: FailurePacket;
-}): MobileChangeLiveProofIntake
-⋮----
-export function renderMobileChangeLiveProofIntakeMarkdown(intake: MobileChangeLiveProofIntake): string
-⋮----
-export async function writeMobileChangeLiveProofIntake(options: {
-  sourceDir?: string;
-  outputDir?: string;
-  check?: boolean;
-}): Promise<MobileChangeLiveProofIntake>
-⋮----
-async function main(): Promise<void>
-⋮----
-function isCliEntrypoint(): boolean
 </file>
 
 <file path="scripts/showcase/mobile-change-one-command.test.ts">
@@ -222300,6 +222300,119 @@ export function createIosUiRuntimeHooks(): UiRuntimePlatformHooks
 // CLI entry point
 </file>
 
+<file path="docs/showcase/ci-evidence.md">
+# CI Evidence and Boundary Guide
+
+This page is the fixed entry for CI execution evidence referenced by `README.md` and `README.zh-CN.md`.
+
+## Where to view the latest CI runs
+
+- CI workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/ci.yml
+- Platform smoke workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/platform-smoke.yml
+- Real-device acceptance workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/real-device-acceptance.yml
+
+## What evidence CI provides
+
+For each run of `CI` (`.github/workflows/ci.yml`):
+
+1. Job logs for `unit-and-typecheck` and `dry-run-smoke`
+2. Dedicated `explorer-evidence` job that validates the committed Android physical-device Explorer artifact contract
+3. Probe dry-run contract validation for Android + iOS simulator probe scripts
+4. `dry-run-smoke` also validates committed governed-control evidence contracts, the compact governed evidence brief, the PR-ready evidence summary, the one-command mobile change UX, the AUT readiness contract scaffold, the repo-owned app success candidate, the mobile change CI/PR evidence artifact, the mobile change failure memory artifact, the fixture-backed mobile change verification bundle, the controlled readiness failure packet, the PR/agent handoff, the live-proof readiness preflight, the Android Settings success-lane recipe, the tracked Android live evidence, and the live-proof intake gate through `pnpm run validate:governed-control-evidence`, `pnpm run validate:governed-business-app-evidence`, `pnpm run validate:governed-business-app-comparison`, `pnpm run validate:governed-policy-escalation-evidence`, `pnpm run validate:governed-evidence-brief`, `pnpm run validate:governed-pr-evidence-summary`, `pnpm run test:mobile-change-one-command`, `pnpm run validate:mobile-change-readiness-contract`, `pnpm run validate:mobile-change-repo-app-success-candidate`, `pnpm run validate:mobile-change-ci-pr-evidence`, `pnpm run validate:mobile-change-failure-memory`, `pnpm run validate:mobile-change-verification`, `pnpm run validate:mobile-change-readiness-failure`, `pnpm run validate:mobile-change-handoff`, `pnpm run validate:mobile-change-device-readiness`, `pnpm run validate:mobile-change-live-settings-lane`, `pnpm run validate:mobile-change-live-android-evidence`, and `pnpm run validate:mobile-change-live-proof-intake`
+5. Uploaded metadata artifacts:
+   - `ci-unit-typecheck-metadata`
+   - `ci-dry-run-smoke-metadata`
+   - `ci-explorer-evidence-metadata`
+   - `ci-probe-dry-run-metadata`
+6. Uploaded mobile change PR evidence artifact:
+   - `ci-mobile-change-pr-evidence-<run_id>`
+7. Uploaded Explorer evidence report artifact:
+   - `ci-android-explorer-evidence-<run_id>`
+8. Job-level step summary with:
+   - job status
+   - run URL
+   - artifact names
+   - boundary reminder
+
+For each run of `Platform Smoke` (`.github/workflows/platform-smoke.yml`):
+
+1. iOS simulator Maestro baseline lane (`flows/samples/ci/ios-settings-smoke.yaml`)
+2. Android emulator Maestro baseline lane (`flows/samples/ci/android-settings-smoke.yaml`)
+3. Uploaded debug artifacts for each lane under `output/evidence/platform-smoke/**`
+4. Job summaries that explicitly describe baseline scope vs real-device acceptance scope
+
+For each run of `Real Device Acceptance` (`.github/workflows/real-device-acceptance.yml`):
+
+1. Dry-run baseline (`validate:phase3-samples`) on Ubuntu
+2. Self-hosted macOS compatibility matrix + acceptance evidence artifacts
+3. Quality gate: workflow fails when any expected lane is missing/`NO_DATA`, or any lane status is `NO_GO` in `output/reports/phase-sample-report.json`
+4. Lane semantics:
+    - Phase 1 lanes (`react-native-ios`, `react-native-android`) are acceptance backbone lanes in this workflow.
+    - Phase 2 now defines a dedicated React Native Android acceptance entrypoint: `pnpm run validate:phase2-rn-android-acceptance`.
+    - Phase 3 framework-profile lanes are legacy sample-profile compatibility lanes (`flutter-android`, `native-android`, `native-ios` when enabled).
+    - The first framework-profile acceptance proof in the shared runner/report path is Flutter Android; Flutter iOS is not in that shared acceptance lane today.
+
+## CI boundary (important)
+
+- Ubuntu CI validates **buildability, type-safety, and smoke-level tool behavior**.
+- `explorer-evidence` is an offline contract check over the committed Android physical-device Explorer artifact. It validates artifact presence, app/platform/mode, pages/depth/failure metrics, entry probe evidence, and app-switch recovery logs. It does not rerun a phone.
+- `validate:governed-control-evidence` is an offline contract check over the committed compact vivo governed-control evidence. It validates that live inspection, read-only policy denial, and structured remediation were observed together. It does not rerun a phone.
+- `validate:governed-business-app-evidence` is an offline contract check over the committed compact vivo business-app evidence. It validates that setup launch, read-only app inspection, policy denial, and structured remediation were observed together. It does not rerun a phone.
+- `validate:governed-business-app-comparison` is an offline grounding check for the adb/Maestro/harness comparison. It keeps the comparison tied to tracked evidence and prevents broad replacement claims.
+- `validate:governed-policy-escalation-evidence` is an offline contract check over the committed dry-run escalation evidence. It validates read-only denial, governance remediation, and interactive retry semantics, but it does not prove physical-device launch fidelity.
+- `validate:governed-evidence-brief` is an offline grounding check for the compact developer/AI-facing brief. It keeps the current practical-use verdict tied to tracked Settings evidence, business-app evidence, and the comparison boundary.
+- `test:governed-pr-evidence-summary` verifies the generator can be imported without write/log side effects and keeps the compact PR comment sections stable. `validate:governed-pr-evidence-summary` is the offline drift check for the PR-ready Markdown/JSON evidence summary generated from the governed evidence brief.
+- `test:mobile-change-verification` verifies the mobile verification bundle, failure packet, and realistic scenario index builders. `validate:mobile-change-verification` is an offline drift check over the committed fixture evidence; it proves the workflow contract and debugging artifact shape, not live-device fidelity.
+- `test:mobile-change-one-command` verifies the one-command developer UX across fixture, live-blocked, intake-rejected, and live-success-shaped outcomes. It preserves lower-level proof labels rather than turning all paths into success.
+- `validate:mobile-change-readiness-contract` is an offline drift check for the scaffolded AUT readiness contract. It verifies deterministic entry, reset semantics, and ready-state signals before live proof relies on app-specific assumptions.
+- `validate:mobile-change-repo-app-success-candidate` is an offline drift check for the repo-owned demo Android app success candidate. It verifies the deterministic contract and reuses the committed candidate's artifact availability so clean CI does not require an ignored local APK build output, while keeping no-device output blocked until a real or explicitly labeled emulator run passes intake.
+- `validate:mobile-change-ci-pr-evidence` is an offline drift check for the compact PR/CI artifact generated from mobile change evidence sources. Blocked and no-device evidence maps to neutral CI status, while success requires promoted physical/emulator evidence with no blockers.
+- `validate:mobile-change-failure-memory` is an offline drift check for deterministic failure-pattern grouping and bounded next-action routing. It groups repeated app-readiness failures, environment blockers, and network policy evidence without claiming autonomous root-cause certainty.
+- `validate:mobile-change-device-readiness` is an offline drift check for the controlled live-proof preflight. It verifies structured device blocker diagnostics, optional app artifact, and readiness-contract checks are reported before UI-affecting live actions; the committed no-device blocker does not prove physical-device fidelity.
+- `proof:mobile-change-verification:live` is an optional local/self-hosted proof path over existing governed MCP tools. It writes timestamped live output when a device is available and can write structured no-device output with `M2E_LIVE_MOBILE_CHANGE_ALLOW_NO_DEVICE=1`; normal Ubuntu CI does not require this command.
+- `validate:mobile-change-live-settings-lane` is an offline drift check for the Android Settings no-APK success-lane recipe. It keeps the runnable command stable, but it is not live success evidence until executed on a connected device and accepted by the intake gate.
+- `validate:mobile-change-live-android-evidence` is an offline drift check for the tracked Android device `10AEA40Z3Y000R5` live app-readiness failure evidence. It proves device discovery, governed session start, UI evidence collection, and actionable failure classification, not a successful app verification.
+- `validate:mobile-change-live-proof-intake` is an offline drift check for the live-output promotion gate. It now points at the tracked Android live evidence, while tests still reject controlled, fixture, and no-device artifacts from being promoted as physical-device proof.
+- `validate:mobile-change-readiness-failure` is an offline drift check for a controlled live-runner-derived app readiness failure packet. It does not prove physical-device fidelity, but it keeps the failure packet shape grounded in the live runner path.
+- `validate:mobile-change-handoff` is an offline drift check for the PR/agent-ready handoff summary generated from the readiness failure bundle and packet. It does not post to GitHub or alter CI status.
+- Probe dry-run validates Android + iOS simulator probe structure without device dependencies.
+- Platform smoke validates simulator/emulator toolchain baseline only.
+- Ubuntu CI and platform smoke do **not** fully prove real-device execution fidelity.
+- `validate:phase2-rn-android` is the clean-clone prerequisite gate for the default RN Android acceptance lane and must pass before self-hosted acceptance is meaningful.
+- `validate:phase3-samples` preserves profile/matrix contract truth for Native + Flutter `validated-sample-baseline` and dry-run CLI semantics, but it is still smoke-level (not acceptance proof).
+- `validate:phase2-rn-android-acceptance` is the smallest dedicated command path for the default Phase 02 framework lane; it reuses the shared report generators but isolates the RN Android lane as an explicit entrypoint.
+- `validate:phase3-real-run` remains a compatibility wrapper for historical sample lanes. It is useful for report continuity, but Explorer/probe artifacts are the current primary real-device tool-surface proof.
+- Real-device confidence should be validated through Explorer/probe artifacts first, then historical showcase assets when reviewing demos:
+  - `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/` for Android physical-device Explorer evidence
+  - `docs/showcase/evidence/governed-control-vivo-2026-05-23/` plus `pnpm run validate:governed-control-evidence` for governed-control vivo evidence
+  - `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/` plus `pnpm run validate:governed-business-app-evidence` and `pnpm run validate:governed-business-app-comparison` for governed business-app vivo evidence
+  - `docs/showcase/evidence/governed-policy-escalation-dry-run-2026-05-25/` plus `pnpm run validate:governed-policy-escalation-evidence` for policy escalation dry-run evidence
+  - `docs/showcase/evidence/governed-control-brief/brief.md` plus `pnpm run validate:governed-evidence-brief` for the current practical-use evidence brief
+  - `docs/showcase/evidence/governed-control-brief/pr-comment.md` plus `pnpm run validate:governed-pr-evidence-summary` for the PR-ready evidence summary
+  - `docs/showcase/evidence/mobile-change-verification-fixture/` plus `pnpm run validate:mobile-change-verification` for the fixture-backed mobile change verification workflow, failure packet, and scenario index
+  - `docs/showcase/evidence/mobile-change-device-readiness/` plus `pnpm run validate:mobile-change-device-readiness` for the live-proof preflight readiness blocker
+  - `docs/showcase/evidence/mobile-change-live-settings-lane/` plus `pnpm run validate:mobile-change-live-settings-lane` for the Android Settings no-APK success-lane recipe
+  - `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/` plus `pnpm run validate:mobile-change-live-android-evidence` for tracked Android live app-readiness failure evidence
+  - `docs/showcase/evidence/mobile-change-live-proof-intake/` plus `pnpm run validate:mobile-change-live-proof-intake` for the live proof promotion gate
+  - `docs/showcase/evidence/mobile-change-repo-app-success-candidate/` plus `pnpm run validate:mobile-change-repo-app-success-candidate` for the repo-owned Android app success candidate and its no-device blocker boundary
+  - `docs/showcase/evidence/mobile-change-ci-pr-evidence/` plus `pnpm run validate:mobile-change-ci-pr-evidence` for the compact PR/CI artifact and proof-level-safe CI conclusion
+  - `docs/showcase/evidence/mobile-change-failure-memory/` plus `pnpm run validate:mobile-change-failure-memory` for deterministic repeated-failure routing and bounded remediation recommendations
+  - `docs/showcase/evidence/mobile-change-readiness-failure/` plus `pnpm run validate:mobile-change-readiness-failure` for the controlled app-readiness failure packet
+  - `docs/showcase/evidence/mobile-change-readiness-failure/handoff.md` plus `pnpm run validate:mobile-change-handoff` for the PR/agent handoff summary
+  - `pnpm run validate:android-tool-probe` and `pnpm run validate:ios-tool-probe`
+  - `real-device-acceptance` workflow artifacts and summaries
+  - `docs/showcase/README.md`
+  - `docs/showcase/demo-playbook.zh-CN.md`
+
+## Quick review checklist for maintainers
+
+- CI run is green on `main` and target PR branch.
+- Platform smoke run is green and both lane summaries are present.
+- If real-device acceptance ran, no platform should show `NO_GO` in `phase-sample-report.json`.
+- If real-device acceptance ran, verify docs/summaries keep lane boundaries explicit: smoke vs acceptance, framework-profile sample lanes vs React Native acceptance backbone lanes.
+- Boundary statements remain visible in this document and workflow summaries.
+</file>
+
 <file path="packages/adapter-maestro/src/device-runtime.ts">
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -223537,73 +223650,6 @@ const invokeScoped: MobileE2EMcpServer["invoke"] = (toolName, input) =>
 // Control-plane Decision Engine & optional advisors (M8, ADR-010).
 </file>
 
-<file path="packages/mcp-server/package.json">
-{
-  "name": "@shenyuexin/mobile-e2e-mcp",
-  "private": false,
-  "version": "0.2.0",
-  "description": "AI-first Mobile E2E MCP server for Android/iOS/React Native/Flutter",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/shenyuexin/mobile-e2e-mcp.git",
-    "directory": "packages/mcp-server"
-  },
-  "homepage": "https://github.com/shenyuexin/mobile-e2e-mcp/tree/main/packages/mcp-server#readme",
-  "bugs": {
-    "url": "https://github.com/shenyuexin/mobile-e2e-mcp/issues"
-  },
-  "type": "module",
-  "main": "./bundle/index.cjs",
-  "types": "./dist/index.d.ts",
-  "bin": {
-    "mobile-e2e-mcp": "./bundle/bin-stdio.cjs"
-  },
-  "files": [
-    "bundle",
-    "dist"
-  ],
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./bundle/index.cjs"
-    },
-    "./sdk": {
-      "types": "./dist/sdk.d.ts",
-      "import": "./bundle/sdk.mjs",
-      "require": "./bundle/sdk.cjs",
-      "default": "./bundle/sdk.mjs"
-    }
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.17.5",
-    "ajv": "^8.18.0"
-  },
-  "devDependencies": {
-    "@mobile-e2e-mcp/adapter-maestro": "workspace:*",
-    "@mobile-e2e-mcp/adapter-vision": "workspace:*",
-    "@mobile-e2e-mcp/contracts": "workspace:*",
-    "@mobile-e2e-mcp/core": "workspace:*",
-    "@mobile-e2e-mcp/explorer": "workspace:*",
-    "tsup": "^8.5.0"
-  },
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "bundle": "pnpm --filter @shenyuexin/mobile-e2e-mcp... build && node -e \"require('node:fs').rmSync('bundle', { recursive: true, force: true })\" && tsup --config tsup.config.ts && node -e \"const fs=require('node:fs');fs.mkdirSync('bundle/macos-ax-helper',{recursive:true});fs.copyFileSync('../adapter-maestro/runner/macos-ax-helper/main.swift','bundle/macos-ax-helper/main.swift')\"",
-    "dev:watch-bundle": "tsup --config tsup.config.ts --watch",
-    "test": "tsx --test test/*.test.ts",
-    "test:coverage": "bash ../../scripts/coverage.sh src",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "tsx src/dev-cli.ts",
-    "stdio": "tsx src/mcp-stdio-server.ts",
-    "stdio:minimal": "tsx src/stdio-server.ts",
-    "release:publish": "pnpm run bundle && pnpm publish --access public",
-    "release:publish:ci": "pnpm run bundle && pnpm publish --access public --no-git-checks",
-    "release:publish:dry-run": "pnpm run bundle && pnpm publish --access public --dry-run --no-git-checks",
-    "release:patch": "pnpm version patch && pnpm run release:publish"
-  }
-}
-</file>
-
 <file path="packages/mcp-server/README.md">
 # @shenyuexin/mobile-e2e-mcp
 
@@ -224270,119 +224316,6 @@ decisions: ADR-001 (deterministic-first), ADR-004 (three-layer surface),
 ADR-008 (Vision 2.0 SPI), ADR-009 (Multimodal Video Judge).
 </file>
 
-<file path="docs/showcase/ci-evidence.md">
-# CI Evidence and Boundary Guide
-
-This page is the fixed entry for CI execution evidence referenced by `README.md` and `README.zh-CN.md`.
-
-## Where to view the latest CI runs
-
-- CI workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/ci.yml
-- Platform smoke workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/platform-smoke.yml
-- Real-device acceptance workflow page: https://github.com/shenyuexin/mobile-e2e-mcp/actions/workflows/real-device-acceptance.yml
-
-## What evidence CI provides
-
-For each run of `CI` (`.github/workflows/ci.yml`):
-
-1. Job logs for `unit-and-typecheck` and `dry-run-smoke`
-2. Dedicated `explorer-evidence` job that validates the committed Android physical-device Explorer artifact contract
-3. Probe dry-run contract validation for Android + iOS simulator probe scripts
-4. `dry-run-smoke` also validates committed governed-control evidence contracts, the compact governed evidence brief, the PR-ready evidence summary, the one-command mobile change UX, the AUT readiness contract scaffold, the repo-owned app success candidate, the mobile change CI/PR evidence artifact, the mobile change failure memory artifact, the fixture-backed mobile change verification bundle, the controlled readiness failure packet, the PR/agent handoff, the live-proof readiness preflight, the Android Settings success-lane recipe, the tracked Android live evidence, and the live-proof intake gate through `pnpm run validate:governed-control-evidence`, `pnpm run validate:governed-business-app-evidence`, `pnpm run validate:governed-business-app-comparison`, `pnpm run validate:governed-policy-escalation-evidence`, `pnpm run validate:governed-evidence-brief`, `pnpm run validate:governed-pr-evidence-summary`, `pnpm run test:mobile-change-one-command`, `pnpm run validate:mobile-change-readiness-contract`, `pnpm run validate:mobile-change-repo-app-success-candidate`, `pnpm run validate:mobile-change-ci-pr-evidence`, `pnpm run validate:mobile-change-failure-memory`, `pnpm run validate:mobile-change-verification`, `pnpm run validate:mobile-change-readiness-failure`, `pnpm run validate:mobile-change-handoff`, `pnpm run validate:mobile-change-device-readiness`, `pnpm run validate:mobile-change-live-settings-lane`, `pnpm run validate:mobile-change-live-android-evidence`, and `pnpm run validate:mobile-change-live-proof-intake`
-5. Uploaded metadata artifacts:
-   - `ci-unit-typecheck-metadata`
-   - `ci-dry-run-smoke-metadata`
-   - `ci-explorer-evidence-metadata`
-   - `ci-probe-dry-run-metadata`
-6. Uploaded mobile change PR evidence artifact:
-   - `ci-mobile-change-pr-evidence-<run_id>`
-7. Uploaded Explorer evidence report artifact:
-   - `ci-android-explorer-evidence-<run_id>`
-8. Job-level step summary with:
-   - job status
-   - run URL
-   - artifact names
-   - boundary reminder
-
-For each run of `Platform Smoke` (`.github/workflows/platform-smoke.yml`):
-
-1. iOS simulator Maestro baseline lane (`flows/samples/ci/ios-settings-smoke.yaml`)
-2. Android emulator Maestro baseline lane (`flows/samples/ci/android-settings-smoke.yaml`)
-3. Uploaded debug artifacts for each lane under `output/evidence/platform-smoke/**`
-4. Job summaries that explicitly describe baseline scope vs real-device acceptance scope
-
-For each run of `Real Device Acceptance` (`.github/workflows/real-device-acceptance.yml`):
-
-1. Dry-run baseline (`validate:phase3-samples`) on Ubuntu
-2. Self-hosted macOS compatibility matrix + acceptance evidence artifacts
-3. Quality gate: workflow fails when any expected lane is missing/`NO_DATA`, or any lane status is `NO_GO` in `output/reports/phase-sample-report.json`
-4. Lane semantics:
-    - Phase 1 lanes (`react-native-ios`, `react-native-android`) are acceptance backbone lanes in this workflow.
-    - Phase 2 now defines a dedicated React Native Android acceptance entrypoint: `pnpm run validate:phase2-rn-android-acceptance`.
-    - Phase 3 framework-profile lanes are legacy sample-profile compatibility lanes (`flutter-android`, `native-android`, `native-ios` when enabled).
-    - The first framework-profile acceptance proof in the shared runner/report path is Flutter Android; Flutter iOS is not in that shared acceptance lane today.
-
-## CI boundary (important)
-
-- Ubuntu CI validates **buildability, type-safety, and smoke-level tool behavior**.
-- `explorer-evidence` is an offline contract check over the committed Android physical-device Explorer artifact. It validates artifact presence, app/platform/mode, pages/depth/failure metrics, entry probe evidence, and app-switch recovery logs. It does not rerun a phone.
-- `validate:governed-control-evidence` is an offline contract check over the committed compact vivo governed-control evidence. It validates that live inspection, read-only policy denial, and structured remediation were observed together. It does not rerun a phone.
-- `validate:governed-business-app-evidence` is an offline contract check over the committed compact vivo business-app evidence. It validates that setup launch, read-only app inspection, policy denial, and structured remediation were observed together. It does not rerun a phone.
-- `validate:governed-business-app-comparison` is an offline grounding check for the adb/Maestro/harness comparison. It keeps the comparison tied to tracked evidence and prevents broad replacement claims.
-- `validate:governed-policy-escalation-evidence` is an offline contract check over the committed dry-run escalation evidence. It validates read-only denial, governance remediation, and interactive retry semantics, but it does not prove physical-device launch fidelity.
-- `validate:governed-evidence-brief` is an offline grounding check for the compact developer/AI-facing brief. It keeps the current practical-use verdict tied to tracked Settings evidence, business-app evidence, and the comparison boundary.
-- `test:governed-pr-evidence-summary` verifies the generator can be imported without write/log side effects and keeps the compact PR comment sections stable. `validate:governed-pr-evidence-summary` is the offline drift check for the PR-ready Markdown/JSON evidence summary generated from the governed evidence brief.
-- `test:mobile-change-verification` verifies the mobile verification bundle, failure packet, and realistic scenario index builders. `validate:mobile-change-verification` is an offline drift check over the committed fixture evidence; it proves the workflow contract and debugging artifact shape, not live-device fidelity.
-- `test:mobile-change-one-command` verifies the one-command developer UX across fixture, live-blocked, intake-rejected, and live-success-shaped outcomes. It preserves lower-level proof labels rather than turning all paths into success.
-- `validate:mobile-change-readiness-contract` is an offline drift check for the scaffolded AUT readiness contract. It verifies deterministic entry, reset semantics, and ready-state signals before live proof relies on app-specific assumptions.
-- `validate:mobile-change-repo-app-success-candidate` is an offline drift check for the repo-owned demo Android app success candidate. It verifies the deterministic contract and reuses the committed candidate's artifact availability so clean CI does not require an ignored local APK build output, while keeping no-device output blocked until a real or explicitly labeled emulator run passes intake.
-- `validate:mobile-change-ci-pr-evidence` is an offline drift check for the compact PR/CI artifact generated from mobile change evidence sources. Blocked and no-device evidence maps to neutral CI status, while success requires promoted physical/emulator evidence with no blockers.
-- `validate:mobile-change-failure-memory` is an offline drift check for deterministic failure-pattern grouping and bounded next-action routing. It groups repeated app-readiness failures, environment blockers, and network policy evidence without claiming autonomous root-cause certainty.
-- `validate:mobile-change-device-readiness` is an offline drift check for the controlled live-proof preflight. It verifies structured device blocker diagnostics, optional app artifact, and readiness-contract checks are reported before UI-affecting live actions; the committed no-device blocker does not prove physical-device fidelity.
-- `proof:mobile-change-verification:live` is an optional local/self-hosted proof path over existing governed MCP tools. It writes timestamped live output when a device is available and can write structured no-device output with `M2E_LIVE_MOBILE_CHANGE_ALLOW_NO_DEVICE=1`; normal Ubuntu CI does not require this command.
-- `validate:mobile-change-live-settings-lane` is an offline drift check for the Android Settings no-APK success-lane recipe. It keeps the runnable command stable, but it is not live success evidence until executed on a connected device and accepted by the intake gate.
-- `validate:mobile-change-live-android-evidence` is an offline drift check for the tracked Android device `10AEA40Z3Y000R5` live app-readiness failure evidence. It proves device discovery, governed session start, UI evidence collection, and actionable failure classification, not a successful app verification.
-- `validate:mobile-change-live-proof-intake` is an offline drift check for the live-output promotion gate. It now points at the tracked Android live evidence, while tests still reject controlled, fixture, and no-device artifacts from being promoted as physical-device proof.
-- `validate:mobile-change-readiness-failure` is an offline drift check for a controlled live-runner-derived app readiness failure packet. It does not prove physical-device fidelity, but it keeps the failure packet shape grounded in the live runner path.
-- `validate:mobile-change-handoff` is an offline drift check for the PR/agent-ready handoff summary generated from the readiness failure bundle and packet. It does not post to GitHub or alter CI status.
-- Probe dry-run validates Android + iOS simulator probe structure without device dependencies.
-- Platform smoke validates simulator/emulator toolchain baseline only.
-- Ubuntu CI and platform smoke do **not** fully prove real-device execution fidelity.
-- `validate:phase2-rn-android` is the clean-clone prerequisite gate for the default RN Android acceptance lane and must pass before self-hosted acceptance is meaningful.
-- `validate:phase3-samples` preserves profile/matrix contract truth for Native + Flutter `validated-sample-baseline` and dry-run CLI semantics, but it is still smoke-level (not acceptance proof).
-- `validate:phase2-rn-android-acceptance` is the smallest dedicated command path for the default Phase 02 framework lane; it reuses the shared report generators but isolates the RN Android lane as an explicit entrypoint.
-- `validate:phase3-real-run` remains a compatibility wrapper for historical sample lanes. It is useful for report continuity, but Explorer/probe artifacts are the current primary real-device tool-surface proof.
-- Real-device confidence should be validated through Explorer/probe artifacts first, then historical showcase assets when reviewing demos:
-  - `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/` for Android physical-device Explorer evidence
-  - `docs/showcase/evidence/governed-control-vivo-2026-05-23/` plus `pnpm run validate:governed-control-evidence` for governed-control vivo evidence
-  - `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/` plus `pnpm run validate:governed-business-app-evidence` and `pnpm run validate:governed-business-app-comparison` for governed business-app vivo evidence
-  - `docs/showcase/evidence/governed-policy-escalation-dry-run-2026-05-25/` plus `pnpm run validate:governed-policy-escalation-evidence` for policy escalation dry-run evidence
-  - `docs/showcase/evidence/governed-control-brief/brief.md` plus `pnpm run validate:governed-evidence-brief` for the current practical-use evidence brief
-  - `docs/showcase/evidence/governed-control-brief/pr-comment.md` plus `pnpm run validate:governed-pr-evidence-summary` for the PR-ready evidence summary
-  - `docs/showcase/evidence/mobile-change-verification-fixture/` plus `pnpm run validate:mobile-change-verification` for the fixture-backed mobile change verification workflow, failure packet, and scenario index
-  - `docs/showcase/evidence/mobile-change-device-readiness/` plus `pnpm run validate:mobile-change-device-readiness` for the live-proof preflight readiness blocker
-  - `docs/showcase/evidence/mobile-change-live-settings-lane/` plus `pnpm run validate:mobile-change-live-settings-lane` for the Android Settings no-APK success-lane recipe
-  - `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/` plus `pnpm run validate:mobile-change-live-android-evidence` for tracked Android live app-readiness failure evidence
-  - `docs/showcase/evidence/mobile-change-live-proof-intake/` plus `pnpm run validate:mobile-change-live-proof-intake` for the live proof promotion gate
-  - `docs/showcase/evidence/mobile-change-repo-app-success-candidate/` plus `pnpm run validate:mobile-change-repo-app-success-candidate` for the repo-owned Android app success candidate and its no-device blocker boundary
-  - `docs/showcase/evidence/mobile-change-ci-pr-evidence/` plus `pnpm run validate:mobile-change-ci-pr-evidence` for the compact PR/CI artifact and proof-level-safe CI conclusion
-  - `docs/showcase/evidence/mobile-change-failure-memory/` plus `pnpm run validate:mobile-change-failure-memory` for deterministic repeated-failure routing and bounded remediation recommendations
-  - `docs/showcase/evidence/mobile-change-readiness-failure/` plus `pnpm run validate:mobile-change-readiness-failure` for the controlled app-readiness failure packet
-  - `docs/showcase/evidence/mobile-change-readiness-failure/handoff.md` plus `pnpm run validate:mobile-change-handoff` for the PR/agent handoff summary
-  - `pnpm run validate:android-tool-probe` and `pnpm run validate:ios-tool-probe`
-  - `real-device-acceptance` workflow artifacts and summaries
-  - `docs/showcase/README.md`
-  - `docs/showcase/demo-playbook.zh-CN.md`
-
-## Quick review checklist for maintainers
-
-- CI run is green on `main` and target PR branch.
-- Platform smoke run is green and both lane summaries are present.
-- If real-device acceptance ran, no platform should show `NO_GO` in `phase-sample-report.json`.
-- If real-device acceptance ran, verify docs/summaries keep lane boundaries explicit: smoke vs acceptance, framework-profile sample lanes vs React Native acceptance backbone lanes.
-- Boundary statements remain visible in this document and workflow summaries.
-</file>
-
 <file path="packages/adapter-maestro/src/ui-action-tools.ts">
 import { runMacosTap, runMacosTypeText, runMacosTapElement, runMacosTypeIntoElement } from "./ui-action-macos.js";
 import type {
@@ -224583,6 +224516,274 @@ export async function runUnifiedCli(
 ): Promise<number>
 ⋮----
 const createScopedServer = () =>
+</file>
+
+<file path="packages/mcp-server/package.json">
+{
+  "name": "@shenyuexin/mobile-e2e-mcp",
+  "private": false,
+  "version": "0.2.0",
+  "description": "AI-first Mobile E2E MCP server for Android/iOS/React Native/Flutter",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shenyuexin/mobile-e2e-mcp.git",
+    "directory": "packages/mcp-server"
+  },
+  "homepage": "https://github.com/shenyuexin/mobile-e2e-mcp/tree/main/packages/mcp-server#readme",
+  "bugs": {
+    "url": "https://github.com/shenyuexin/mobile-e2e-mcp/issues"
+  },
+  "type": "module",
+  "main": "./bundle/index.cjs",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mobile-e2e-mcp": "./bundle/bin-stdio.cjs"
+  },
+  "files": [
+    "bundle",
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./bundle/index.cjs"
+    },
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "import": "./bundle/sdk.mjs",
+      "require": "./bundle/sdk.cjs",
+      "default": "./bundle/sdk.mjs"
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.5",
+    "ajv": "^8.18.0"
+  },
+  "devDependencies": {
+    "@mobile-e2e-mcp/adapter-maestro": "workspace:*",
+    "@mobile-e2e-mcp/adapter-vision": "workspace:*",
+    "@mobile-e2e-mcp/contracts": "workspace:*",
+    "@mobile-e2e-mcp/core": "workspace:*",
+    "@mobile-e2e-mcp/explorer": "workspace:*",
+    "tsup": "^8.5.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "bundle": "pnpm --filter @shenyuexin/mobile-e2e-mcp... build && node -e \"require('node:fs').rmSync('bundle', { recursive: true, force: true })\" && tsup --config tsup.config.ts && node -e \"const fs=require('node:fs');fs.mkdirSync('bundle/macos-ax-helper',{recursive:true});fs.copyFileSync('../adapter-maestro/runner/macos-ax-helper/main.swift','bundle/macos-ax-helper/main.swift')\"",
+    "dev:watch-bundle": "tsup --config tsup.config.ts --watch",
+    "test": "tsx --test test/*.test.ts",
+    "test:coverage": "bash ../../scripts/coverage.sh src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx src/dev-cli.ts",
+    "stdio": "tsx src/mcp-stdio-server.ts",
+    "stdio:minimal": "tsx src/stdio-server.ts",
+    "release:publish": "pnpm run bundle && pnpm publish --access public",
+    "release:publish:ci": "pnpm run bundle && pnpm publish --access public --no-git-checks",
+    "release:publish:dry-run": "pnpm run bundle && pnpm publish --access public --dry-run --no-git-checks",
+    "release:patch": "pnpm version patch && pnpm run release:publish"
+  }
+}
+</file>
+
+<file path="docs/showcase/README.md">
+# Showcase Index
+
+This folder contains reproducible, real-device demo evidence used by README.
+
+## Reusable CI gate & real open-source app killer demo
+
+- [Reusable composite GitHub Action](../../.github/actions/mobile-e2e-gate/action.yml) — `audit` / `explore` / `run` / `diff` gate with `actions/upload-artifact@v4` and optional PR comment; inputs reach shell steps only via `env:` variables, and no MCP tool is added.
+- [Real open-source app killer demo](killer-demo-real-app.md) — two 60s workflows (Wikipedia `org.wikipedia`, Mastodon `org.joinmastodon.android`) with explicit `reproducible-demo` / not-live-proof boundaries.
+- Dry-run checks: `pnpm run validate:github-gate-assets`, `pnpm run test:github-gate-assets`, `pnpm run validate:killer-demo-real-app`, `pnpm run test:killer-demo-real-app`.
+
+## Failure-intelligence demo
+
+- `docs/showcase/failure-intelligence-demo.md`
+
+## Governed agent mobile control proof
+
+- `docs/showcase/governed-quickstart.md`
+- `docs/showcase/governed-agent-mobile-control.md`
+- `docs/showcase/governed-agent-mobile-control-live.md`
+- `docs/showcase/governed-business-app-workflow.md`
+- `docs/showcase/governed-policy-escalation.md`
+- Live preflight: `pnpm run proof:governed-agent-mobile-control:preflight`
+- Quickstart readiness: `pnpm run quickstart:governed-control`
+- Business app workflow: `pnpm run proof:governed-business-app-workflow`
+- Policy escalation proof: `pnpm run proof:governed-policy-escalation`
+- Tracked vivo evidence: `docs/showcase/evidence/governed-control-vivo-2026-05-23/`
+- Tracked business app vivo evidence: `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/`
+- Business app alternative comparison: `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/comparison.md`
+- Policy escalation dry-run evidence: `docs/showcase/evidence/governed-policy-escalation-dry-run-2026-05-25/`
+- Governed evidence brief: `docs/showcase/evidence/governed-control-brief/brief.md`
+- Governed PR evidence summary: `docs/showcase/evidence/governed-control-brief/pr-comment.md`
+- Mobile change verification fixture: `docs/showcase/evidence/mobile-change-verification-fixture/report.md`
+- One-command mobile change verification: `pnpm run verify:mobile-change`
+- AUT readiness contract scaffold: `configs/readiness/mobile-change.android.json`
+- Repo-owned demo app readiness contract: `configs/readiness/demo-android-app.android.json`
+- Repo-owned app success candidate: `docs/showcase/evidence/mobile-change-repo-app-success-candidate/candidate.md`
+- Mobile change CI/PR evidence: `docs/showcase/evidence/mobile-change-ci-pr-evidence/pr-summary.md`
+- Mobile change failure memory: `docs/showcase/evidence/mobile-change-failure-memory/remediation.md`
+- React Native selector audit: `docs/showcase/evidence/react-native-selector-audit/audit.md`
+- React Native runtime contract: `docs/showcase/evidence/react-native-runtime-contract/contract.md`
+- React Native readiness: `docs/showcase/evidence/react-native-readiness/report.md`
+- React Native evidence pack: `docs/showcase/evidence/react-native-evidence-pack/evidence-pack.md`
+- React Native one-command lane: `docs/showcase/evidence/react-native-one-command/result.md`
+- React Native live bridge command: `pnpm run verify:react-native-change -- --live-bridge --contract=configs/readiness/demo-android-app.android.json --output-dir=output/showcase/react-native-one-command-cli/<run-id>`
+- React Native live success candidate: `docs/showcase/evidence/react-native-live-success-candidate/candidate.md`
+- React Native failure taxonomy: `docs/showcase/evidence/react-native-failure-taxonomy/taxonomy.md`
+- Actionable failure packet fixture: `docs/showcase/evidence/mobile-change-verification-fixture/failure-packet.md`
+- Realistic scenario index fixture: `docs/showcase/evidence/mobile-change-verification-fixture/scenario-index.md`
+- Mobile change verification command: `pnpm run proof:mobile-change-verification`
+- Mobile change device readiness preflight: `docs/showcase/evidence/mobile-change-device-readiness/report.md`
+- Mobile change device readiness command: `pnpm run generate:mobile-change-device-readiness`
+- Optional live mobile change verification command: `pnpm run proof:mobile-change-verification:live`
+- Android Settings live success lane: `docs/showcase/evidence/mobile-change-live-settings-lane/lane.md`
+- Android Settings live success lane command: `pnpm run proof:mobile-change-verification:live-settings`
+- Android live mobile change evidence: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md`
+- Android live mobile change evidence check: `pnpm run validate:mobile-change-live-android-evidence`
+- Mobile change live proof intake: `docs/showcase/evidence/mobile-change-live-proof-intake/intake.md`
+- Mobile change live proof intake command: `pnpm run intake:mobile-change-live-proof`
+- Controlled readiness failure proof: `docs/showcase/evidence/mobile-change-readiness-failure/failure-packet.md`
+- Controlled readiness failure command: `pnpm run proof:mobile-change-verification:readiness-failure`
+- Mobile change handoff summary: `docs/showcase/evidence/mobile-change-readiness-failure/handoff.md`
+- Mobile change handoff command: `pnpm run generate:mobile-change-handoff`
+- Mobile change verification contract check: `pnpm run validate:mobile-change-verification`
+
+## Flow record/replay demo
+
+- `docs/showcase/flow-record-replay-demo.md`
+
+## Explorer real-device evidence
+
+- Android physical-device Explorer run: `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/`
+- Evidence summary: Settings app on device `10AEA40Z3Y000R5`, full mode, 45 pages, max depth 4, 0 failures, 33m 50s duration.
+- Key exercised paths: `inspect_ui`, `tap_element`, Android `navigate_back` via system back, external-app boundary recovery, page-context gating, screen-drift reconciliation, and report generation.
+
+## Record-session demo
+
+- `docs/showcase/record-session-demo.md`
+
+## iOS recording showcase
+
+- `docs/showcase/ios-recording-showcase.md`
+
+## Primary demo videos
+
+- Happy path (Android real device):
+  - `docs/showcase/videos/m2e-happy-path-scroll-pause-40s.mp4`
+- Visible interruption + recovery (Android real device):
+  - `docs/showcase/videos/m2e-interruption-home-recovery-35s.mp4`
+
+## Current real-device entrypoints
+
+- Android Explorer evidence: `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/`
+- Android Explorer evidence gate: `pnpm run validate:explorer-android-evidence -- --min-pages 45 --min-depth 4`
+- Android probe: `pnpm run validate:android-tool-probe`
+- iOS probe: `pnpm run validate:ios-tool-probe`
+
+## Legacy demo scripts
+
+- Happy path script: `pnpm tsx scripts/legacy/dev/demo-happy-path-android.ts`
+- Interruption/recovery script: `pnpm tsx scripts/legacy/dev/demo-interruption-home-recovery-android.ts`
+- Happy path recording wrapper: `bash scripts/legacy/dev/record-demo-happy-path-android.sh`
+- Interruption recording wrapper: `bash scripts/legacy/dev/record-demo-interruption-home-recovery-android.sh`
+- One-command publisher (record + curate + refresh assets): `bash scripts/legacy/dev/publish-showcase-assets-android.sh`
+
+## CI platform smoke baseline flows
+
+- iOS simulator baseline flow: `flows/samples/ci/ios-settings-smoke.yaml`
+- Android emulator baseline flow: `flows/samples/ci/android-settings-smoke.yaml`
+
+These flows are used by `.github/workflows/platform-smoke.yml` to keep simulator/emulator wiring visible in CI.
+They intentionally validate baseline toolchain execution only, and do not replace real-device acceptance evidence.
+
+## CI evidence jobs
+
+- `CI / dry-run-smoke`: runs `pnpm test:smoke` for deterministic dry-run contracts, committed governed-control vivo evidence contracts, and the governed evidence brief.
+- `CI / explorer-evidence`: validates the committed Android physical-device Explorer artifact contract and uploads `ci-android-explorer-evidence-<run_id>`.
+- `CI / probe-dry-run`: validates Android + iOS simulator probe dry-run metadata without requiring devices.
+- `Platform Smoke`: runs simulator/emulator baseline Maestro flows.
+- `Real Device Acceptance`: runs self-hosted acceptance lanes and report quality gates.
+
+See `docs/showcase/ci-evidence.md` for the current proof levels and boundaries.
+
+## Evidence contract and proof levels
+
+- Smoke proof (`pnpm test:smoke`, dry-run validators, Ubuntu CI): verifies deterministic contracts and dry-run behavior, not real-device fidelity.
+- Explorer evidence proof (`CI / explorer-evidence`): verifies the committed Android physical-device Explorer artifact remains present and internally consistent; it does not rerun a device.
+- Governed-control evidence proof (`pnpm run validate:governed-control-evidence`): verifies the committed compact vivo evidence still proves live inspection, read-only policy denial, and structured remediation together; it does not rerun a device.
+- Business-app governed workflow proof (`pnpm run validate:governed-business-app-evidence`): verifies the committed compact vivo evidence still proves setup launch, read-only business app inspection, policy denial, and governance remediation together; it does not rerun a device.
+- Business-app comparison proof (`pnpm run validate:governed-business-app-comparison`): verifies the committed comparison stays grounded in the business-app evidence and keeps the Appium/Maestro/adb boundary narrow.
+- Policy escalation proof (`pnpm run validate:governed-policy-escalation-evidence`): verifies the dry-run escalation evidence still shows read-only denial, governance remediation, and interactive retry without claiming live-device fidelity.
+- Governed evidence brief proof (`pnpm run validate:governed-evidence-brief`): verifies the compact brief stays grounded in the tracked Settings evidence, business-app evidence, and alternative comparison.
+- Governed PR evidence summary proof (`pnpm run test:governed-pr-evidence-summary` + `pnpm run validate:governed-pr-evidence-summary`): verifies the generator is import-safe and the PR-ready Markdown/JSON summary stays generated from the governed evidence brief.
+- One-command mobile change proof (`pnpm run test:mobile-change-one-command`): verifies the primary developer-facing entrypoint can produce a compact verdict across fixture, live-blocked, intake-rejected, and live-success-shaped outcomes. It orchestrates lower-level proof steps and preserves their proof-level boundaries.
+- AUT readiness contract proof (`pnpm run test:mobile-change-readiness-contract` + `pnpm run validate:mobile-change-readiness-contract`): verifies a scaffolded app-under-test readiness contract has app id, deterministic entry, reset semantics, and deterministic ready-state signals before live proof relies on it. Visual-only contracts are valid only as weak guidance and cannot promote strong proof.
+- Repo-owned app success candidate proof (`pnpm run test:mobile-change-repo-app-success-candidate` + `pnpm run validate:mobile-change-repo-app-success-candidate`): verifies the deterministic readiness contract and committed artifact-availability claim for the repo-owned demo Android app, then records that the current no-device environment is blocked before live success. It must not be described as successful app evidence until a connected device or explicitly labeled emulator run passes intake.
+- Mobile change CI/PR evidence proof (`pnpm run test:mobile-change-ci-pr-evidence` + `pnpm run validate:mobile-change-ci-pr-evidence`): verifies the compact CI artifact and PR summary preserve proof labels. Blocked/no-device evidence maps to neutral CI status; only promoted physical/emulator evidence can map to success.
+- Mobile change failure memory proof (`pnpm run test:mobile-change-failure-memory` + `pnpm run validate:mobile-change-failure-memory`): groups existing failure packets and blocked candidates into deterministic patterns. Repeated readiness failures route to readiness-contract repair, environment blockers route to the device doctor, and weak evidence routes to inspect-first collection.
+- React Native selector audit proof (`pnpm run test:react-native-selector-audit` + `pnpm run validate:react-native-selector-audit`): verifies declared RN stable selectors are present as source-level `testID`/accessibility literals. It is static source evidence and does not prove runtime UI visibility.
+- React Native runtime contract proof (`pnpm run test:react-native-runtime-contract` + `pnpm run validate:react-native-runtime-contract`): verifies Expo Go, Expo dev-client, bare debug, and bare release prerequisites are explicit. Release mode requires an app artifact and must not be blocked by missing Metro or JS debug target.
+- React Native evidence pack proof (`pnpm run test:react-native-evidence-pack` + `pnpm run validate:react-native-evidence-pack`): verifies RN readiness, Metro JS/network summaries, native evidence references, and RN failure taxonomy stay reviewable without promoting Metro-only evidence to live success.
+- React Native one-command proof (`pnpm run test:react-native-one-command` + `pnpm run validate:react-native-one-command`): verifies `react-native-one-command/v2` preserves proof labels and exposes an optional live bridge into mobile-change verification/intake. The committed fixture remains blocked before live. Ad-hoc live bridge attempts can use `--live-bridge`, `--contract`, and `--output-dir` without changing committed fixture evidence.
+- React Native live success candidate proof (`pnpm run test:react-native-live-success-candidate` + `pnpm run validate:react-native-live-success-candidate`): verifies RN live success promotion is allowed only when the one-command live bridge completed with physical/emulator proof and verification plus intake evidence. The committed candidate is blocked before RN live success because no live bridge ran in the current environment.
+- React Native failure taxonomy proof (`pnpm run test:react-native-failure-taxonomy` + `pnpm run validate:react-native-failure-taxonomy`): maps RN readiness blockers and JS/network signals to stable `RN_*` reason codes with bounded next actions. It is evidence grouping, not autonomous remediation.
+- Mobile change verification proof (`pnpm run test:mobile-change-verification` + `pnpm run validate:mobile-change-verification`): verifies the fixture-backed workflow bundle, failure packet, and realistic scenario index stay schema-backed and PR-ready. It does not rerun a device.
+- Mobile change device readiness proof (`pnpm run test:mobile-change-device-readiness` + `pnpm run validate:mobile-change-device-readiness`): verifies the live-proof preflight reports structured diagnostics for device availability, authorization/offline/requested-device blockers, app artifact availability, and deterministic readiness-contract presence before UI-affecting live actions. The committed proof is a controlled no-device blocker, not physical-device fidelity.
+- Live mobile change verification proof (`pnpm run proof:mobile-change-verification:live`): uses existing governed MCP tools to select a device, start a session, launch the app, inspect readiness, and write a timestamped bundle under `output/showcase/mobile-change-verification-live/`. It is optional and device-dependent; no-device runs can be captured as structured environment failure with `M2E_LIVE_MOBILE_CHANGE_ALLOW_NO_DEVICE=1`.
+- Android Settings live success lane (`pnpm run test:mobile-change-live-settings-lane` + `pnpm run validate:mobile-change-live-settings-lane`): verifies a no-APK success-lane recipe targeting the built-in `com.android.settings` app. It is a runnable recipe, not success evidence until the command executes on a connected device and the resulting bundle passes intake.
+- Android live mobile change evidence (`pnpm run test:mobile-change-live-android-evidence` + `pnpm run validate:mobile-change-live-android-evidence`): verifies the tracked Android device `10AEA40Z3Y000R5` run discovered the device, started a governed session, collected UI evidence, and produced an app-readiness failure packet. The app itself did not verify successfully because launch/readiness failed.
+- Mobile change live proof intake (`pnpm run test:mobile-change-live-proof-intake` + `pnpm run validate:mobile-change-live-proof-intake`): verifies a live runner output directory is promotable before it becomes tracked evidence. The committed intake now points at the tracked Android live evidence; tests still reject controlled, fixture, and no-device artifacts from being mislabeled as physical-device proof.
+- Controlled readiness failure proof (`pnpm run validate:mobile-change-readiness-failure`): verifies an app-readiness failure packet produced through the live runner contract with a controlled invoker. It proves failure packet usefulness for readiness mismatch, not physical-device fidelity.
+- Mobile change handoff proof (`pnpm run test:mobile-change-handoff` + `pnpm run validate:mobile-change-handoff`): verifies the PR/agent-ready handoff summary stays generated from the readiness failure bundle and failure packet. It does not post comments or change CI status by itself.
+- Platform smoke proof (`.github/workflows/platform-smoke.yml`): verifies simulator/emulator baseline wiring only.
+- Acceptance proof (`.github/workflows/real-device-acceptance.yml`): self-hosted real-run artifacts plus quality gate on `output/reports/phase-sample-report.json`.
+
+Framework lane boundary (current truth):
+
+- Native and Flutter profiles remain `validated-sample-baseline` in `configs/profiles/*.yaml` and `configs/matrices/framework-profile-matrix.md`.
+- In the current shared acceptance runner/report path, Flutter framework-lane proof is Android-only (`flutter-android`).
+- React Native acceptance lanes (`react-native-ios`, `react-native-android`) are workflow acceptance backbone lanes and are intentionally distinct from framework-profile matrix rows.
+- The default Phase 02 framework acceptance entrypoint is `pnpm run validate:phase2-rn-android-acceptance`, which isolates the RN Android lane as a dedicated command path while reusing the shared acceptance evidence generators.
+
+## Prerequisites for clone-and-run
+
+- Android emulator/device online via `adb devices` (recommended Android 9 / API 28 or newer)
+- `adb` and `pnpm` installed and available in your `PATH`
+- A local Expo React Native sample available via `EXPO_PROJECT_ROOT`
+- Expo Go (`host.exp.exponent`) installed on the selected Android device for the RN Phase 02 lane
+- `com.epam.mobitru` installed only when running the Mobitru showcase/native/flutter lanes
+- `ffmpeg` and `ffprobe` installed (required for the legacy `publish-showcase-assets-android.sh`)
+
+Optional fast install path from this repo before recording:
+
+```bash
+(cd examples/demo-android-app && ./gradlew assembleDebug)
+APK_PATH=examples/demo-android-app/app/build/outputs/apk/debug/app-debug.apk \
+  bash scripts/legacy/dev/record-demo-happy-path-android.sh
+```
+
+Notes:
+
+- If `DEVICE_ID` is unset, both recording wrappers and direct demo TS scripts auto-select the first online Android device.
+- `APK_PATH` is supported by both legacy recording wrappers and by `publish-showcase-assets-android.sh`.
+- Start Expo for the local RN sample referenced by `EXPO_PROJECT_ROOT` before running the dedicated Phase 02 acceptance command when using Expo Go.
+- `pnpm run validate:phase2-rn-android-acceptance` uses the React Native Android sample flow and writes lane-local artifacts under `output/evidence/phase2-rn-android/**` before regenerating `output/reports/phase-sample-report.*` and `output/reports/acceptance-evidence.*`.
+- `pnpm run validate:phase3-real-run` is retained as a legacy sample compatibility matrix. Use Explorer/probe artifacts as the primary real-device proof for the current tool surface.
+
+## Snapshot assets used by README
+
+- `docs/showcase/assets/happy-01-login.png`
+- `docs/showcase/assets/happy-02-scrolled.png`
+- `docs/showcase/assets/happy-03-add-to-cart.png`
+- `docs/showcase/assets/happy-04-orders-tab.png`
+- `docs/showcase/assets/happy-05-cart.png`
+- `docs/showcase/assets/interruption-01-before-home.png`
+- `docs/showcase/assets/interruption-02-launcher.png`
+- `docs/showcase/assets/interruption-03-recovered.png`
+- `docs/showcase/assets/happy-preview.gif`
+- `docs/showcase/assets/interruption-preview.gif`
 </file>
 
 <file path="packages/adapter-maestro/src/index.ts">
@@ -224860,207 +225061,6 @@ This project is indexed by GitNexus as **mobile-e2e-mcp** (22719 symbols, 47926 
 | Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
-</file>
-
-<file path="docs/showcase/README.md">
-# Showcase Index
-
-This folder contains reproducible, real-device demo evidence used by README.
-
-## Reusable CI gate & real open-source app killer demo
-
-- [Reusable composite GitHub Action](../../.github/actions/mobile-e2e-gate/action.yml) — `audit` / `explore` / `run` / `diff` gate with `actions/upload-artifact@v4` and optional PR comment; inputs reach shell steps only via `env:` variables, and no MCP tool is added.
-- [Real open-source app killer demo](killer-demo-real-app.md) — two 60s workflows (Wikipedia `org.wikipedia`, Mastodon `org.joinmastodon.android`) with explicit `reproducible-demo` / not-live-proof boundaries.
-- Dry-run checks: `pnpm run validate:github-gate-assets`, `pnpm run test:github-gate-assets`, `pnpm run validate:killer-demo-real-app`, `pnpm run test:killer-demo-real-app`.
-
-## Failure-intelligence demo
-
-- `docs/showcase/failure-intelligence-demo.md`
-
-## Governed agent mobile control proof
-
-- `docs/showcase/governed-quickstart.md`
-- `docs/showcase/governed-agent-mobile-control.md`
-- `docs/showcase/governed-agent-mobile-control-live.md`
-- `docs/showcase/governed-business-app-workflow.md`
-- `docs/showcase/governed-policy-escalation.md`
-- Live preflight: `pnpm run proof:governed-agent-mobile-control:preflight`
-- Quickstart readiness: `pnpm run quickstart:governed-control`
-- Business app workflow: `pnpm run proof:governed-business-app-workflow`
-- Policy escalation proof: `pnpm run proof:governed-policy-escalation`
-- Tracked vivo evidence: `docs/showcase/evidence/governed-control-vivo-2026-05-23/`
-- Tracked business app vivo evidence: `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/`
-- Business app alternative comparison: `docs/showcase/evidence/governed-business-app-vivo-2026-05-24/comparison.md`
-- Policy escalation dry-run evidence: `docs/showcase/evidence/governed-policy-escalation-dry-run-2026-05-25/`
-- Governed evidence brief: `docs/showcase/evidence/governed-control-brief/brief.md`
-- Governed PR evidence summary: `docs/showcase/evidence/governed-control-brief/pr-comment.md`
-- Mobile change verification fixture: `docs/showcase/evidence/mobile-change-verification-fixture/report.md`
-- One-command mobile change verification: `pnpm run verify:mobile-change`
-- AUT readiness contract scaffold: `configs/readiness/mobile-change.android.json`
-- Repo-owned demo app readiness contract: `configs/readiness/demo-android-app.android.json`
-- Repo-owned app success candidate: `docs/showcase/evidence/mobile-change-repo-app-success-candidate/candidate.md`
-- Mobile change CI/PR evidence: `docs/showcase/evidence/mobile-change-ci-pr-evidence/pr-summary.md`
-- Mobile change failure memory: `docs/showcase/evidence/mobile-change-failure-memory/remediation.md`
-- React Native selector audit: `docs/showcase/evidence/react-native-selector-audit/audit.md`
-- React Native runtime contract: `docs/showcase/evidence/react-native-runtime-contract/contract.md`
-- React Native readiness: `docs/showcase/evidence/react-native-readiness/report.md`
-- React Native evidence pack: `docs/showcase/evidence/react-native-evidence-pack/evidence-pack.md`
-- React Native one-command lane: `docs/showcase/evidence/react-native-one-command/result.md`
-- React Native live bridge command: `pnpm run verify:react-native-change -- --live-bridge --contract=configs/readiness/demo-android-app.android.json --output-dir=output/showcase/react-native-one-command-cli/<run-id>`
-- React Native live success candidate: `docs/showcase/evidence/react-native-live-success-candidate/candidate.md`
-- React Native failure taxonomy: `docs/showcase/evidence/react-native-failure-taxonomy/taxonomy.md`
-- Actionable failure packet fixture: `docs/showcase/evidence/mobile-change-verification-fixture/failure-packet.md`
-- Realistic scenario index fixture: `docs/showcase/evidence/mobile-change-verification-fixture/scenario-index.md`
-- Mobile change verification command: `pnpm run proof:mobile-change-verification`
-- Mobile change device readiness preflight: `docs/showcase/evidence/mobile-change-device-readiness/report.md`
-- Mobile change device readiness command: `pnpm run generate:mobile-change-device-readiness`
-- Optional live mobile change verification command: `pnpm run proof:mobile-change-verification:live`
-- Android Settings live success lane: `docs/showcase/evidence/mobile-change-live-settings-lane/lane.md`
-- Android Settings live success lane command: `pnpm run proof:mobile-change-verification:live-settings`
-- Android live mobile change evidence: `docs/showcase/evidence/mobile-change-live-android-10AEA40Z3Y000R5/report.md`
-- Android live mobile change evidence check: `pnpm run validate:mobile-change-live-android-evidence`
-- Mobile change live proof intake: `docs/showcase/evidence/mobile-change-live-proof-intake/intake.md`
-- Mobile change live proof intake command: `pnpm run intake:mobile-change-live-proof`
-- Controlled readiness failure proof: `docs/showcase/evidence/mobile-change-readiness-failure/failure-packet.md`
-- Controlled readiness failure command: `pnpm run proof:mobile-change-verification:readiness-failure`
-- Mobile change handoff summary: `docs/showcase/evidence/mobile-change-readiness-failure/handoff.md`
-- Mobile change handoff command: `pnpm run generate:mobile-change-handoff`
-- Mobile change verification contract check: `pnpm run validate:mobile-change-verification`
-
-## Flow record/replay demo
-
-- `docs/showcase/flow-record-replay-demo.md`
-
-## Explorer real-device evidence
-
-- Android physical-device Explorer run: `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/`
-- Evidence summary: Settings app on device `10AEA40Z3Y000R5`, full mode, 45 pages, max depth 4, 0 failures, 33m 50s duration.
-- Key exercised paths: `inspect_ui`, `tap_element`, Android `navigate_back` via system back, external-app boundary recovery, page-context gating, screen-drift reconciliation, and report generation.
-
-## Record-session demo
-
-- `docs/showcase/record-session-demo.md`
-
-## iOS recording showcase
-
-- `docs/showcase/ios-recording-showcase.md`
-
-## Primary demo videos
-
-- Happy path (Android real device):
-  - `docs/showcase/videos/m2e-happy-path-scroll-pause-40s.mp4`
-- Visible interruption + recovery (Android real device):
-  - `docs/showcase/videos/m2e-interruption-home-recovery-35s.mp4`
-
-## Current real-device entrypoints
-
-- Android Explorer evidence: `docs/showcase/evidence/android-explorer-full-2026-04-28T03-38-20/`
-- Android Explorer evidence gate: `pnpm run validate:explorer-android-evidence -- --min-pages 45 --min-depth 4`
-- Android probe: `pnpm run validate:android-tool-probe`
-- iOS probe: `pnpm run validate:ios-tool-probe`
-
-## Legacy demo scripts
-
-- Happy path script: `pnpm tsx scripts/legacy/dev/demo-happy-path-android.ts`
-- Interruption/recovery script: `pnpm tsx scripts/legacy/dev/demo-interruption-home-recovery-android.ts`
-- Happy path recording wrapper: `bash scripts/legacy/dev/record-demo-happy-path-android.sh`
-- Interruption recording wrapper: `bash scripts/legacy/dev/record-demo-interruption-home-recovery-android.sh`
-- One-command publisher (record + curate + refresh assets): `bash scripts/legacy/dev/publish-showcase-assets-android.sh`
-
-## CI platform smoke baseline flows
-
-- iOS simulator baseline flow: `flows/samples/ci/ios-settings-smoke.yaml`
-- Android emulator baseline flow: `flows/samples/ci/android-settings-smoke.yaml`
-
-These flows are used by `.github/workflows/platform-smoke.yml` to keep simulator/emulator wiring visible in CI.
-They intentionally validate baseline toolchain execution only, and do not replace real-device acceptance evidence.
-
-## CI evidence jobs
-
-- `CI / dry-run-smoke`: runs `pnpm test:smoke` for deterministic dry-run contracts, committed governed-control vivo evidence contracts, and the governed evidence brief.
-- `CI / explorer-evidence`: validates the committed Android physical-device Explorer artifact contract and uploads `ci-android-explorer-evidence-<run_id>`.
-- `CI / probe-dry-run`: validates Android + iOS simulator probe dry-run metadata without requiring devices.
-- `Platform Smoke`: runs simulator/emulator baseline Maestro flows.
-- `Real Device Acceptance`: runs self-hosted acceptance lanes and report quality gates.
-
-See `docs/showcase/ci-evidence.md` for the current proof levels and boundaries.
-
-## Evidence contract and proof levels
-
-- Smoke proof (`pnpm test:smoke`, dry-run validators, Ubuntu CI): verifies deterministic contracts and dry-run behavior, not real-device fidelity.
-- Explorer evidence proof (`CI / explorer-evidence`): verifies the committed Android physical-device Explorer artifact remains present and internally consistent; it does not rerun a device.
-- Governed-control evidence proof (`pnpm run validate:governed-control-evidence`): verifies the committed compact vivo evidence still proves live inspection, read-only policy denial, and structured remediation together; it does not rerun a device.
-- Business-app governed workflow proof (`pnpm run validate:governed-business-app-evidence`): verifies the committed compact vivo evidence still proves setup launch, read-only business app inspection, policy denial, and governance remediation together; it does not rerun a device.
-- Business-app comparison proof (`pnpm run validate:governed-business-app-comparison`): verifies the committed comparison stays grounded in the business-app evidence and keeps the Appium/Maestro/adb boundary narrow.
-- Policy escalation proof (`pnpm run validate:governed-policy-escalation-evidence`): verifies the dry-run escalation evidence still shows read-only denial, governance remediation, and interactive retry without claiming live-device fidelity.
-- Governed evidence brief proof (`pnpm run validate:governed-evidence-brief`): verifies the compact brief stays grounded in the tracked Settings evidence, business-app evidence, and alternative comparison.
-- Governed PR evidence summary proof (`pnpm run test:governed-pr-evidence-summary` + `pnpm run validate:governed-pr-evidence-summary`): verifies the generator is import-safe and the PR-ready Markdown/JSON summary stays generated from the governed evidence brief.
-- One-command mobile change proof (`pnpm run test:mobile-change-one-command`): verifies the primary developer-facing entrypoint can produce a compact verdict across fixture, live-blocked, intake-rejected, and live-success-shaped outcomes. It orchestrates lower-level proof steps and preserves their proof-level boundaries.
-- AUT readiness contract proof (`pnpm run test:mobile-change-readiness-contract` + `pnpm run validate:mobile-change-readiness-contract`): verifies a scaffolded app-under-test readiness contract has app id, deterministic entry, reset semantics, and deterministic ready-state signals before live proof relies on it. Visual-only contracts are valid only as weak guidance and cannot promote strong proof.
-- Repo-owned app success candidate proof (`pnpm run test:mobile-change-repo-app-success-candidate` + `pnpm run validate:mobile-change-repo-app-success-candidate`): verifies the deterministic readiness contract and committed artifact-availability claim for the repo-owned demo Android app, then records that the current no-device environment is blocked before live success. It must not be described as successful app evidence until a connected device or explicitly labeled emulator run passes intake.
-- Mobile change CI/PR evidence proof (`pnpm run test:mobile-change-ci-pr-evidence` + `pnpm run validate:mobile-change-ci-pr-evidence`): verifies the compact CI artifact and PR summary preserve proof labels. Blocked/no-device evidence maps to neutral CI status; only promoted physical/emulator evidence can map to success.
-- Mobile change failure memory proof (`pnpm run test:mobile-change-failure-memory` + `pnpm run validate:mobile-change-failure-memory`): groups existing failure packets and blocked candidates into deterministic patterns. Repeated readiness failures route to readiness-contract repair, environment blockers route to the device doctor, and weak evidence routes to inspect-first collection.
-- React Native selector audit proof (`pnpm run test:react-native-selector-audit` + `pnpm run validate:react-native-selector-audit`): verifies declared RN stable selectors are present as source-level `testID`/accessibility literals. It is static source evidence and does not prove runtime UI visibility.
-- React Native runtime contract proof (`pnpm run test:react-native-runtime-contract` + `pnpm run validate:react-native-runtime-contract`): verifies Expo Go, Expo dev-client, bare debug, and bare release prerequisites are explicit. Release mode requires an app artifact and must not be blocked by missing Metro or JS debug target.
-- React Native evidence pack proof (`pnpm run test:react-native-evidence-pack` + `pnpm run validate:react-native-evidence-pack`): verifies RN readiness, Metro JS/network summaries, native evidence references, and RN failure taxonomy stay reviewable without promoting Metro-only evidence to live success.
-- React Native one-command proof (`pnpm run test:react-native-one-command` + `pnpm run validate:react-native-one-command`): verifies `react-native-one-command/v2` preserves proof labels and exposes an optional live bridge into mobile-change verification/intake. The committed fixture remains blocked before live. Ad-hoc live bridge attempts can use `--live-bridge`, `--contract`, and `--output-dir` without changing committed fixture evidence.
-- React Native live success candidate proof (`pnpm run test:react-native-live-success-candidate` + `pnpm run validate:react-native-live-success-candidate`): verifies RN live success promotion is allowed only when the one-command live bridge completed with physical/emulator proof and verification plus intake evidence. The committed candidate is blocked before RN live success because no live bridge ran in the current environment.
-- React Native failure taxonomy proof (`pnpm run test:react-native-failure-taxonomy` + `pnpm run validate:react-native-failure-taxonomy`): maps RN readiness blockers and JS/network signals to stable `RN_*` reason codes with bounded next actions. It is evidence grouping, not autonomous remediation.
-- Mobile change verification proof (`pnpm run test:mobile-change-verification` + `pnpm run validate:mobile-change-verification`): verifies the fixture-backed workflow bundle, failure packet, and realistic scenario index stay schema-backed and PR-ready. It does not rerun a device.
-- Mobile change device readiness proof (`pnpm run test:mobile-change-device-readiness` + `pnpm run validate:mobile-change-device-readiness`): verifies the live-proof preflight reports structured diagnostics for device availability, authorization/offline/requested-device blockers, app artifact availability, and deterministic readiness-contract presence before UI-affecting live actions. The committed proof is a controlled no-device blocker, not physical-device fidelity.
-- Live mobile change verification proof (`pnpm run proof:mobile-change-verification:live`): uses existing governed MCP tools to select a device, start a session, launch the app, inspect readiness, and write a timestamped bundle under `output/showcase/mobile-change-verification-live/`. It is optional and device-dependent; no-device runs can be captured as structured environment failure with `M2E_LIVE_MOBILE_CHANGE_ALLOW_NO_DEVICE=1`.
-- Android Settings live success lane (`pnpm run test:mobile-change-live-settings-lane` + `pnpm run validate:mobile-change-live-settings-lane`): verifies a no-APK success-lane recipe targeting the built-in `com.android.settings` app. It is a runnable recipe, not success evidence until the command executes on a connected device and the resulting bundle passes intake.
-- Android live mobile change evidence (`pnpm run test:mobile-change-live-android-evidence` + `pnpm run validate:mobile-change-live-android-evidence`): verifies the tracked Android device `10AEA40Z3Y000R5` run discovered the device, started a governed session, collected UI evidence, and produced an app-readiness failure packet. The app itself did not verify successfully because launch/readiness failed.
-- Mobile change live proof intake (`pnpm run test:mobile-change-live-proof-intake` + `pnpm run validate:mobile-change-live-proof-intake`): verifies a live runner output directory is promotable before it becomes tracked evidence. The committed intake now points at the tracked Android live evidence; tests still reject controlled, fixture, and no-device artifacts from being mislabeled as physical-device proof.
-- Controlled readiness failure proof (`pnpm run validate:mobile-change-readiness-failure`): verifies an app-readiness failure packet produced through the live runner contract with a controlled invoker. It proves failure packet usefulness for readiness mismatch, not physical-device fidelity.
-- Mobile change handoff proof (`pnpm run test:mobile-change-handoff` + `pnpm run validate:mobile-change-handoff`): verifies the PR/agent-ready handoff summary stays generated from the readiness failure bundle and failure packet. It does not post comments or change CI status by itself.
-- Platform smoke proof (`.github/workflows/platform-smoke.yml`): verifies simulator/emulator baseline wiring only.
-- Acceptance proof (`.github/workflows/real-device-acceptance.yml`): self-hosted real-run artifacts plus quality gate on `output/reports/phase-sample-report.json`.
-
-Framework lane boundary (current truth):
-
-- Native and Flutter profiles remain `validated-sample-baseline` in `configs/profiles/*.yaml` and `configs/matrices/framework-profile-matrix.md`.
-- In the current shared acceptance runner/report path, Flutter framework-lane proof is Android-only (`flutter-android`).
-- React Native acceptance lanes (`react-native-ios`, `react-native-android`) are workflow acceptance backbone lanes and are intentionally distinct from framework-profile matrix rows.
-- The default Phase 02 framework acceptance entrypoint is `pnpm run validate:phase2-rn-android-acceptance`, which isolates the RN Android lane as a dedicated command path while reusing the shared acceptance evidence generators.
-
-## Prerequisites for clone-and-run
-
-- Android emulator/device online via `adb devices` (recommended Android 9 / API 28 or newer)
-- `adb` and `pnpm` installed and available in your `PATH`
-- A local Expo React Native sample available via `EXPO_PROJECT_ROOT`
-- Expo Go (`host.exp.exponent`) installed on the selected Android device for the RN Phase 02 lane
-- `com.epam.mobitru` installed only when running the Mobitru showcase/native/flutter lanes
-- `ffmpeg` and `ffprobe` installed (required for the legacy `publish-showcase-assets-android.sh`)
-
-Optional fast install path from this repo before recording:
-
-```bash
-(cd examples/demo-android-app && ./gradlew assembleDebug)
-APK_PATH=examples/demo-android-app/app/build/outputs/apk/debug/app-debug.apk \
-  bash scripts/legacy/dev/record-demo-happy-path-android.sh
-```
-
-Notes:
-
-- If `DEVICE_ID` is unset, both recording wrappers and direct demo TS scripts auto-select the first online Android device.
-- `APK_PATH` is supported by both legacy recording wrappers and by `publish-showcase-assets-android.sh`.
-- Start Expo for the local RN sample referenced by `EXPO_PROJECT_ROOT` before running the dedicated Phase 02 acceptance command when using Expo Go.
-- `pnpm run validate:phase2-rn-android-acceptance` uses the React Native Android sample flow and writes lane-local artifacts under `output/evidence/phase2-rn-android/**` before regenerating `output/reports/phase-sample-report.*` and `output/reports/acceptance-evidence.*`.
-- `pnpm run validate:phase3-real-run` is retained as a legacy sample compatibility matrix. Use Explorer/probe artifacts as the primary real-device proof for the current tool surface.
-
-## Snapshot assets used by README
-
-- `docs/showcase/assets/happy-01-login.png`
-- `docs/showcase/assets/happy-02-scrolled.png`
-- `docs/showcase/assets/happy-03-add-to-cart.png`
-- `docs/showcase/assets/happy-04-orders-tab.png`
-- `docs/showcase/assets/happy-05-cart.png`
-- `docs/showcase/assets/interruption-01-before-home.png`
-- `docs/showcase/assets/interruption-02-launcher.png`
-- `docs/showcase/assets/interruption-03-recovered.png`
-- `docs/showcase/assets/happy-preview.gif`
-- `docs/showcase/assets/interruption-preview.gif`
 </file>
 
 <file path="packages/contracts/src/types.ts">
