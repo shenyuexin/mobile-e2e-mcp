@@ -215,11 +215,13 @@ test("reset_app_state guard rejects tmpdir symlink escaping into a protected roo
   const base = await mkdtemp(path.join(os.tmpdir(), "m2e-phase1-symlink-"));
   const protectedRoot = path.join(os.homedir(), "Documents");
   const escapeLink = path.join(base, "escape-link");
+  const danglingLink = path.join(base, "dangling-protected-link");
   const safeTarget = path.join(base, "real-sandbox");
   const safeLink = path.join(base, "safe-link");
   try {
     await mkdir(safeTarget, { recursive: true });
     await symlink(protectedRoot, escapeLink, "dir");
+    await symlink(path.join(protectedRoot, "nonexistent-e2e-dangling-target"), danglingLink, "dir");
     await symlink(safeTarget, safeLink, "dir");
 
     const escaped = guardMacosIsolatedDataRoot(process.cwd(), "clear_data", escapeLink);
@@ -234,10 +236,15 @@ test("reset_app_state guard rejects tmpdir symlink escaping into a protected roo
     assert.equal(escapedSubpath.allowed, false, "symlink subpath into a protected user root must be rejected");
     assert.equal(escapedSubpath.allowed === false && escapedSubpath.reasonCode, "policyDenied");
 
+    const dangling = guardMacosIsolatedDataRoot(resolveRepoPath(), "clear_data", danglingLink);
+    assert.equal(dangling.allowed, false, "dangling symlink into a protected user root must be rejected");
+    assert.equal(dangling.allowed === false && dangling.reasonCode, "policyDenied");
+
     const safe = guardMacosIsolatedDataRoot(process.cwd(), "clear_data", safeLink);
     assert.equal(safe.allowed, true, "symlink resolving inside an ephemeral sandbox stays allowed");
   } finally {
     await unlink(escapeLink).catch(() => undefined);
+    await unlink(danglingLink).catch(() => undefined);
     await unlink(safeLink).catch(() => undefined);
     await rm(base, { recursive: true, force: true });
   }

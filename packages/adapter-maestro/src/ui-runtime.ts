@@ -822,7 +822,9 @@ export async function captureIosUiSnapshot(
 
 	if (backend.backendId === "axe") {
 		command = backend.buildHierarchyCaptureCommand(deviceId);
-		execution = await executeAxeCommandWithPool(command, repoRoot, process.env);
+		execution = await executeAxeCommandWithPool(command, repoRoot, process.env, {
+			timeoutMs: 30_000,
+		});
 	} else if (backend.backendId === "wda") {
 		command = backend.buildHierarchyCaptureCommand(deviceId);
 		const wdaBackend = backend as WdaRealDeviceBackend;

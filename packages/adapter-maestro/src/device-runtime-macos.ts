@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -136,7 +136,10 @@ function isStrictDescendant(child: string, parent: string): boolean {
  * cannot smuggle a forbidden target past the lexical checks below.
  * Non-existent trailing segments are re-attached verbatim.
  */
-function canonicalizePath(input: string): string {
+function canonicalizePath(input: string, depth = 0): string {
+  if (depth > 40) {
+    return path.resolve(input);
+  }
   const absolute = path.resolve(input);
   let existing = absolute;
   const suffix: string[] = [];
@@ -145,6 +148,20 @@ function canonicalizePath(input: string): string {
       const real = realpathSync(existing);
       return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real;
     } catch {
+      // Follow dangling symlinks so a symlink pointing to a non-existent protected root
+      // (e.g. ~/Documents on Linux CI) still resolves to that protected target.
+      try {
+        if (lstatSync(existing).isSymbolicLink()) {
+          const linkTarget = readlinkSync(existing);
+          const resolvedTarget = path.resolve(path.dirname(existing), linkTarget);
+          const recombined = suffix.length > 0
+            ? path.join(resolvedTarget, ...suffix.reverse())
+            : resolvedTarget;
+          return canonicalizePath(recombined, depth + 1);
+        }
+      } catch {
+        // `existing` genuinely does not exist; continue climbing to parent.
+      }
       const parent = path.dirname(existing);
       if (parent === existing) {
         return absolute;

@@ -38,6 +38,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - run: pnpm validate:ocr-fixtures
       - name: Run OCR smoke test
         if: ${{ hashFiles('tests/fixtures/ocr/manifest.json') != '' }}

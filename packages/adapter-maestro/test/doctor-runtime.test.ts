@@ -76,11 +76,25 @@ test("runDoctorWithMaestro({ platform: 'macos' }) scopes checks and advertises m
   assert.equal(names.includes("xcrun simctl"), false);
   assert.equal(names.includes("maestro"), false);
   assert.equal(names.some((name) => name.startsWith("idb")), false);
-  assert.deepEqual(
-    result.data.devices.macos?.map((device) => device.id),
-    ["macos-local"],
-  );
-  assert.equal(result.data.devices.macos?.[0]?.platform, "macos");
+  if (process.platform === "darwin") {
+    assert.deepEqual(
+      result.data.devices.macos?.map((device) => device.id),
+      ["macos-local"],
+    );
+    assert.equal(result.data.devices.macos?.[0]?.platform, "macos");
+  } else {
+    assert.deepEqual(result.data.devices.macos, []);
+    const withUnavailable = await runDoctorWithMaestro({
+      platform: "macos",
+      includeUnavailable: true,
+    });
+    assert.deepEqual(
+      withUnavailable.data.devices.macos?.map((device) => device.id),
+      ["macos-local"],
+    );
+    assert.equal(withUnavailable.data.devices.macos?.[0]?.available, false);
+    assert.equal(withUnavailable.data.devices.macos?.[0]?.state, "unavailable");
+  }
   assert.deepEqual(result.data.devices.android, []);
   assert.deepEqual(result.data.devices.ios, []);
 });
