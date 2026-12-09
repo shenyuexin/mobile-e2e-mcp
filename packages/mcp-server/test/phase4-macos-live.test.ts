@@ -78,11 +78,11 @@ function compileFixture(): Promise<string> {
 }
 
 async function requireLive(t: TestContext): Promise<boolean> {
-  const doctor = await macosDoctor(repoRoot);
   if (process.platform !== "darwin") {
     t.skip("live macOS window tests require Darwin");
     return false;
   }
+  const doctor = await macosDoctor(repoRoot);
   if (!doctor.data.guiSession) {
     t.skip("No active GUI session for real-window verification");
     return false;
