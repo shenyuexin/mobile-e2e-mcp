@@ -1,0 +1,179 @@
+# Architecture Decision Records (ADR)
+
+This file is the canonical index of architectural decisions for
+`mobile-e2e-mcp`. Each ADR uses a fixed five-field format so future agents
+and reviewers can distinguish settled decisions from open questions. When
+a change revisits an architectural boundary, append or amend the relevant
+ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
+
+## Active Decision Index
+
+| ID | Status | Date | Commit | Title | Primary Anchor |
+|---|---|---|---|---|---|
+| ADR-001 | Accepted | 2026-04-08 | `7c38e39` | Deterministic-first execution with bounded, explicit visual fallback | `docs/architecture/04-runtime-architecture.md` |
+| ADR-002 | Accepted | 2026-03-16 | `be51d9e` | Session-context downshift for MCP tools | `packages/mcp-server/src/index.ts` |
+| ADR-003 | Accepted | 2026-12-09 | `36e9396b52b2af475748eb239ecbeaf92e47b7f7` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
+| ADR-004 | Accepted | 2026-12-09 | (this commit, M2) | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
+
+---
+
+## ADR-001 — Deterministic-first execution with bounded, explicit visual fallback
+
+**Context & Prior Evolution**
+Early automation paths mixed stable selectors, semantic matching, and
+screenshot heuristics without recording which strategy resolved a target.
+That made failures unexplainable: a transport success could be reported
+while the app state never changed. The runtime architecture was later
+consolidated (runtime docs synthesized into `04-runtime-architecture.md`)
+around an explicit resolution ladder.
+
+**Decision**
+Action resolution is deterministic-first: stable ID/resource-id/testID/
+accessibility identifier, then semantic tree match, then bounded OCR, then
+bounded CV/template fallback, then fail with a reason code and artifacts.
+Fallback use must be explicit in the result (`resolutionStrategy`,
+`fallbackUsed`, `confidence`); unbounded retries and silent downgrades are
+prohibited. OCR/CV are never the default first path.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- OCR/CV-first automation as the primary path.
+- Silent fallback without recording strategy/confidence in the result.
+- Treating command delivery (`command sent`) as goal achievement.
+
+**Revisit Trigger**
+A deterministic path is shown to be unavailable on a platform/framework
+for a whole action class (not a single app), with evidence that bounded
+visual resolution is more reliable there.
+
+**Source of Truth & Mechanical Guard**
+`docs/architecture/04-runtime-architecture.md`, `AGENTS.md` §3 invariants,
+and tool result contracts (`packages/contracts/tool-result.schema.json`).
+Guarded by `pnpm validate:tool-output-contracts` and adapter tests that
+assert `resolutionStrategy`/`fallbackUsed` semantics.
+
+## ADR-002 — Session-context downshift for MCP tools
+
+**Context & Prior Evolution**
+Before the downshift, many tools resolved session context implicitly or
+required callers to re-supply platform/device/app on every call, producing
+ambiguous or stale-session behavior. The wave-based rollout
+(`bb84101` "downshift remaining MCP tools to session-first context";
+execution records in `be51d9e`, 2026-03-16) moved tools to session-first
+context resolution with explicit mismatch errors.
+
+**Decision**
+Tools are session-first: when a `sessionId` (explicit or unambiguously
+resolved) exists, platform/device/app mismatches against the active
+session are hard `CONFIGURATION_ERROR`s instead of silent overrides.
+Multiple ambiguous active sessions require an explicit `sessionId`.
+Lifecycle tools (`start_session`/`end_session`) remain the only way to
+create/close that context.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Per-call platform/device/app overrides silently re-targeting a session.
+- Implicit fan-out to an arbitrary active session when several exist.
+- Stateless tool calls that bypass session lease/audit context.
+
+**Revisit Trigger**
+Measured evidence that explicit session ids measurably hurt agent success
+rates despite `device_session state` introspection, with a replacement
+disambiguation mechanism of equal safety.
+
+**Source of Truth & Mechanical Guard**
+`packages/mcp-server/src/index.ts` (`withSessionExecution`,
+`pickImplicitSessionId`) and session tests
+(`session-lease*.test.ts`, `session-persistence.test.ts`).
+Commit anchor: `be51d9e`.
+
+## ADR-003 — Monorepo mechanical truth & vendor-neutral OSS boundaries
+
+**Context & Prior Evolution**
+By late 2026 several mechanical checks had silently stopped meaning what
+they claimed: Explorer's `tests/**/*.test.ts` glob never matched top-level
+tests under POSIX `sh`, `validate:tool-output-contracts` missed the
+`press_key` schema, the architecture guardrail reported a permanent
+tool-catalog parse failure, runtime sources contained customer-specific
+strings (customer app names or storage-engine brands), and the macOS isolated-data-root guard could
+be bypassed through symlinks. Latent Explorer tests had rotted unrun.
+
+**Decision**
+Mechanical truth is a release requirement: test discovery must actually
+run every test file, stdout of `--json` modes must stay pure JSON
+(progress logs go to stderr under `quiet`), tool-output/architecture
+validators must cover every registered tool/schema, runtime sources under
+`packages/*/src/` must stay vendor-neutral OSS code (enforced by the
+`no-app-specific-runtime-leakage` guardrail), and filesystem guards must
+canonicalize through the deepest existing ancestor via `realpath` before
+policy checks. Contracts types were modularized by domain with a barrel
+re-export preserving all import paths.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Keeping product/customer names or storage brands in shared runtime code.
+- Lexical-only path checks for destructive filesystem operations.
+- Validators that warn forever instead of being fixed or removed.
+- Tool discovery globs that silently skip test files on some shells.
+
+**Revisit Trigger**
+A check is proven structurally unable to express a rule (rather than
+merely noisy), in which case it is replaced by a stronger mechanical
+check in the same commit — not deleted into silence.
+
+**Source of Truth & Mechanical Guard**
+Commit `36e9396b52b2af475748eb239ecbeaf92e47b7f7` (M1-foundation).
+Guards: `scripts/validate-architecture-guardrails.ts`,
+`scripts/validate-tool-output-contracts.ts`,
+`packages/adapter-maestro/src/device-runtime-macos.ts`
+(`guardMacosIsolatedDataRoot` symlink test in `phase1-macos.test.ts`).
+
+## ADR-004 — Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` gateway
+
+**Context & Prior Evolution**
+The internal MCP registry grew to 69 tools (21-tool `core` preset from the
+session-context downshift era). Exposing all schemas by default costs
+every MCP client large `tools/list` context, while the bare
+`{type:"object", additionalProperties:true}` list schemas gave clients no
+validation or annotation signal. CLI commands and the TypeScript SDK
+already provide zero-context programmatic surfaces, so the MCP surface
+does not need to be the widest one.
+
+**Decision**
+Three layers, one guarded runtime:
+1. **Internal registry (69 tools)** — unchanged canonical tools behind
+   policy/session/audit composition (`runtime.invoke`).
+2. **CLI + SDK (zero MCP-context)** — unified CLI commands and
+   `@shenyuexin/mobile-e2e-mcp/sdk` remain the zero-schema surfaces.
+3. **MCP gateway (default `minimal`, 6 tools)** — `device_session`,
+   `observe_ui`, `act_ui`, `run_workflow`, `diagnose`, and
+   `advanced_capability` facades dispatch through `runtime.invoke` with
+   zero policy/session/audit bypass. `advanced_capability` provides
+   progressive disclosure: compact 69-tool catalog `list`, per-tool
+   `schema` (real JSON Schema + annotations), and policy-guarded `invoke`.
+   `core` (21) and `full` (69) toolsets remain available via
+   `--toolset`/`MOBILE_E2E_TOOLSET`. All tools carry real compact JSON
+   Schemas (serialized `minimal` `tools/list` < 6000 bytes), policy-derived
+   MCP annotations, ajv argument validation (`CONFIGURATION_ERROR`), and
+   `isError` mirroring `status === "failed"`.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Exposing all 69 schemas by default (context cost on every client).
+- Gateway handlers that call adapters directly, bypassing
+  policy/session/audit composition.
+- A second parallel registry for gateway tools (one runtime, facades only).
+- Bare `{type:"object", additionalProperties:true}` discovery schemas.
+
+**Revisit Trigger**
+Client telemetry shows the 6 facades cannot express common flows without
+excessive `advanced_capability invoke` round-trips, or a facade's routing
+ambiguity (e.g. tap/type target resolution) causes measured misroutes;
+then adjust facade selectors — not the three-layer split itself.
+
+**Source of Truth & Mechanical Guard**
+`packages/contracts/src/constants/toolsets.ts`
+(`MINIMAL_GATEWAY_TOOL_NAMES`, default `minimal`),
+`packages/mcp-server/src/gateway.ts` (all dispatch via `runtime.invoke`),
+`packages/mcp-server/src/tool-schemas.ts` +
+`packages/mcp-server/src/schemas/` (69-tool exhaustive
+`Record<MobileE2EMcpToolName, JsonSchemaObject>`).
+Guards: `gateway.test.ts` (routing, disclosure, ajv, size budget),
+`mcp-stdio-server.test.ts` (default minimal list, `isError`),
+`pnpm validate:architecture-guardrails`.

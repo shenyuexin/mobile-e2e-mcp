@@ -24,7 +24,7 @@ This repository is a pnpm monorepo that combines MCP tooling, adapter execution,
 }
 ```
 
-By default, the MCP stdio server exposes the **`core` toolset (21 high-frequency tools, including `press_key`, `audit_ui_surface`, `perform_gesture`, and `record_screen`)** to minimize agent context overhead (~71% fewer schemas). To enable all **69 MCP tools** (recording, failure intelligence, network policy/diagnosis, performance, JS debug targets), pass `--toolset full` or set `MOBILE_E2E_TOOLSET=full`:
+By default, the MCP stdio server exposes the **`minimal` gateway toolset (6 facade tools: `device_session`, `observe_ui`, `act_ui`, `run_workflow`, `diagnose`, `advanced_capability`)** — the lowest-context surface, with all **69 internal MCP tools** reachable via progressive disclosure (`advanced_capability` list/schema/invoke, still policy/session/audit-guarded). Use `--toolset core` for the 21 high-frequency tools, or `--toolset full` (or `MOBILE_E2E_TOOLSET=full`) for all 69 tools directly:
 
 ```json
 {
@@ -83,7 +83,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `run` accepts either a single YAML file or a directory of YAML flows (executed in sorted order, with optional `--fail-fast` and `--output <dir>` to write `summary.json`), rejecting unknown options with exit code `2`. `run --record-on-failure` starts `record_screen` before `run_flow` and stops it in a `finally` block: the video is discarded on pass and preserved on failure (reported as a path in text and `--json`). Live recording is skipped under `--dry-run`. `run --suggest-heal` combines `explain_last_failure`, `suggest_known_remediation`, and read-only `inspect_ui` into a structured proposal plus a unified diff snippet on failure — it is strictly proposal-only and never edits flow YAML files.
 
-`init` auto-detects Android, iOS, React Native / Expo and Flutter projects and prefills `platform`, `appId`, `runnerProfile`, and an informational `buildCommand`; `--with-smoke-flow` scaffolds `.e2e/flows/smoke.yaml` with a launch step and explicit settle delay. Explicit flags always win over detection. `setup-agent` idempotently merges the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and concise workflow guidance into the target client's config, preserving unrelated MCP servers. `doctor` parses `axe --version` and warns with a copy-pasteable `brew upgrade cameroncooke/axe/axe` when AXe is older than v2.2.0 (required by `perform_gesture` and `axe serve`). None of these commands add MCP tools — the registry stays at 69 tools / 21 core tools. `init` also detects native macOS Xcode targets and SwiftPM AppKit/SwiftUI packages as `macos` / `native_macos`.
+`init` auto-detects Android, iOS, React Native / Expo and Flutter projects and prefills `platform`, `appId`, `runnerProfile`, and an informational `buildCommand`; `--with-smoke-flow` scaffolds `.e2e/flows/smoke.yaml` with a launch step and explicit settle delay. Explicit flags always win over detection. `setup-agent` idempotently merges the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and concise workflow guidance into the target client's config, preserving unrelated MCP servers. `doctor` parses `axe --version` and warns with a copy-pasteable `brew upgrade cameroncooke/axe/axe` when AXe is older than v2.2.0 (required by `perform_gesture` and `axe serve`). None of these commands add MCP tools — the registry stays at 69 internal tools / 21 core tools / 6 minimal gateway tools. `init` also detects native macOS Xcode targets and SwiftPM AppKit/SwiftUI packages as `macos` / `native_macos`.
 
 ### Wave 1–3 capability notes
 
@@ -305,7 +305,7 @@ Tool registry/signature dispatch live in `packages/mcp-server/src/server.ts`, wh
 
 ## Complete MCP Tool Catalog (Current)
 
-The server exposes **21 `core` tools by default** and **69 tools in `--toolset full`** (via `--toolset full` or `MOBILE_E2E_TOOLSET=full`).
+The server exposes the **6-tool `minimal` gateway by default** (all 69 internal tools reachable via `advanced_capability`), **21 `core` tools with `--toolset core`**, and **69 tools with `--toolset full`** (via `--toolset full` or `MOBILE_E2E_TOOLSET=full`).
 
 <details>
 <summary>View all 69 MCP tools (9 categories)</summary>

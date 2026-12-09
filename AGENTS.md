@@ -21,6 +21,7 @@ Core execution model:
 5. `.planning/PLANNING-PROTOCOL.md` when the task adds, inserts, completes, or re-scopes planned work
 6. Live repo delta-check (`git ls-files` + targeted file reads)
 7. For implementation lookup, use `repomix-output.xml` for broad context first, then use Serena for symbol-level discovery (`find_symbol`, `find_referencing_symbols`, `get_symbols_overview`) and impact analysis
+8. `docs/architecture/DECISIONS.md` (ADR index) whenever the task changes an architectural boundary; append or amend the relevant ADR **in the same commit** as the code change
 
 Do not treat `repomix-output.xml` as the only source of truth.
 

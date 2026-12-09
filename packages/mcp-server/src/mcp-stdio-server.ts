@@ -1,14 +1,27 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { REASON_CODES, type ToolResult, type ToolSetName } from "@mobile-e2e-mcp/contracts";
+import {
+  MINIMAL_GATEWAY_TOOL_NAMES,
+  REASON_CODES,
+  TOOLSET_NAMES,
+  type ToolResult,
+  type ToolSetName,
+} from "@mobile-e2e-mcp/contracts";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { resolveMcpServerVersion } from "./constants/version.js";
-import { createServer } from "./index.js";
+import { dispatchGatewayTool } from "./gateway.js";
+import { buildInternalToolCatalog, buildMcpToolList, createServer } from "./index.js";
 import { installRuntimeSignalCleanupHandlers } from "./runtime-signal-cleanup.js";
-import { buildToolList } from "./stdio-server.js";
+import {
+  GATEWAY_TOOL_SCHEMAS,
+  INTERNAL_TOOL_SCHEMAS,
+  isGatewayToolName,
+  validateToolInput,
+  type JsonSchemaObject,
+} from "./tool-schemas.js";
 import {
   buildToolsetDeniedResult,
   isToolEnabledInToolset,
@@ -34,6 +47,30 @@ function buildUnknownToolResult(toolName: string, sessionId?: string): ToolResul
   };
 }
 
+function buildValidationErrorResult(
+  toolName: string,
+  sessionId: string | undefined,
+  errors: string[],
+): ToolResult<{ toolName: string; errors: string[] }> {
+  return {
+    status: "failed",
+    reasonCode: REASON_CODES.configurationError,
+    sessionId: sessionId ?? "validation",
+    durationMs: 0,
+    attempts: 1,
+    artifacts: [],
+    data: { toolName, errors },
+    nextSuggestions: errors.map((error) => `Fix argument: ${error}`),
+  };
+}
+
+function schemaForTool(name: string): JsonSchemaObject | undefined {
+  if (isGatewayToolName(name)) {
+    return GATEWAY_TOOL_SCHEMAS[name];
+  }
+  return (INTERNAL_TOOL_SCHEMAS as Record<string, JsonSchemaObject>)[name];
+}
+
 export async function startMcpStdioServer(options: StartMcpStdioServerOptions = {}): Promise<void> {
   const resolution = options.toolset
     ? { toolset: options.toolset, remainingArgs: [], source: "flag" as const, error: undefined }
@@ -48,6 +85,8 @@ export async function startMcpStdioServer(options: StartMcpStdioServerOptions = 
   const activeToolset = resolution.toolset;
   const runtime = createServer();
   const knownTools = new Set<string>(runtime.listTools());
+  const gatewayTools = new Set<string>(MINIMAL_GATEWAY_TOOL_NAMES);
+  const internalCatalog = buildInternalToolCatalog();
   const server = new Server(
     {
       name: "mobile-e2e-mcp",
@@ -61,13 +100,11 @@ export async function startMcpStdioServer(options: StartMcpStdioServerOptions = 
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const tools = buildToolList(activeToolset).map((tool) => ({
+    const tools = buildMcpToolList(activeToolset).map((tool) => ({
       name: tool.name,
       description: tool.description,
-      inputSchema: {
-        type: "object",
-        additionalProperties: true,
-      },
+      inputSchema: tool.inputSchema,
+      annotations: tool.annotations,
     }));
     return { tools };
   });
@@ -78,12 +115,29 @@ export async function startMcpStdioServer(options: StartMcpStdioServerOptions = 
     const sessionId = typeof args.sessionId === "string" ? args.sessionId : undefined;
 
     let result: ToolResult<unknown>;
-    if (!knownTools.has(name)) {
+    if (activeToolset === TOOLSET_NAMES.minimal && gatewayTools.has(name)) {
+      const validation = validateToolInput(
+        GATEWAY_TOOL_SCHEMAS[name as keyof typeof GATEWAY_TOOL_SCHEMAS],
+        args,
+      );
+      result = validation.valid
+        ? await dispatchGatewayTool(
+            runtime,
+            name as keyof typeof GATEWAY_TOOL_SCHEMAS,
+            args,
+            internalCatalog,
+          )
+        : buildValidationErrorResult(name, sessionId, validation.errors);
+    } else if (!knownTools.has(name)) {
       result = buildUnknownToolResult(name, sessionId);
     } else if (!isToolEnabledInToolset(name, activeToolset)) {
       result = buildToolsetDeniedResult(name, activeToolset, sessionId);
     } else {
-      result = await runtime.invoke(name as never, args as never);
+      const schema = schemaForTool(name);
+      const validation = schema ? validateToolInput(schema, args) : { valid: true, errors: [] };
+      result = validation.valid
+        ? await runtime.invoke(name as never, args as never)
+        : buildValidationErrorResult(name, sessionId, validation.errors);
     }
 
     const payload = JSON.stringify(result, null, 2);
@@ -95,6 +149,7 @@ export async function startMcpStdioServer(options: StartMcpStdioServerOptions = 
         },
       ],
       structuredContent: result as unknown as Record<string, unknown>,
+      isError: result.status === "failed",
     };
   });
 

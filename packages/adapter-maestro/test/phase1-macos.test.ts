@@ -489,6 +489,16 @@ test(
         appId: FIXTURE_BUNDLE_ID,
         text: "Review Mode",
       });
+      if (
+        tap.status !== "success" &&
+        tap.status !== "partial" &&
+        (tap.nextSuggestions ?? []).join(" ").includes("frontmost")
+      ) {
+        // Focus guard correctly refuses desktop input when the fixture cannot
+        // become frontmost (background/agent hosts); skip live input asserts.
+        t.skip("Fixture window is not frontmost; live desktop-input subtest skipped (focus guard refuses input)");
+        return;
+      }
       assert.equal(tap.status === "success" || tap.status === "partial", true);
 
       const press = await pressKeyWithMaestroTool({

@@ -27,7 +27,7 @@ export function printUnifiedHelp(): void {
   console.log(`mobile-e2e-mcp v${resolveMcpServerVersion()}
 
 Usage:
-  mobile-e2e-mcp [stdio] [--toolset core|full]    Start MCP stdio server (default: core, ${coreCount} tools)
+  mobile-e2e-mcp [stdio] [--toolset minimal|core|full]    Start MCP stdio server (default: minimal, 6 gateway tools)
   mobile-e2e-mcp doctor [--platform <ios|android|macos>] [--json]  Check scoped tools and devices
   mobile-e2e-mcp init [options]                   Generate .e2e/config.yaml in current project
   mobile-e2e-mcp explore [options]                Run automatic page exploration
@@ -41,12 +41,13 @@ Usage:
   mobile-e2e-mcp setup-agent [options]            Install MCP config + workflow guide for an AI client
 
 Toolsets:
-  --toolset core    Expose ${coreCount} high-frequency core tools (default; lowest context overhead)
+  --toolset minimal Expose 6 gateway facade tools (default; all ${fullCount} internal tools via advanced_capability)
+  --toolset core    Expose ${coreCount} high-frequency core tools
   --toolset full    Expose all ${fullCount} registered MCP tools
-  Env override:     MOBILE_E2E_TOOLSET=core|full (--toolset flag takes precedence)
+  Env override:     MOBILE_E2E_TOOLSET=minimal|core|full (--toolset flag takes precedence)
 
 Examples:
-  mobile-e2e-mcp                                  Start MCP stdio server with core toolset
+  mobile-e2e-mcp                                  Start MCP stdio server with minimal gateway toolset
   mobile-e2e-mcp --toolset full                   Start MCP stdio server with all ${fullCount} tools
   mobile-e2e-mcp doctor --platform macos          Check macOS host readiness and TCC trust
   mobile-e2e-mcp init --platform ios --app-id com.example.app --no-prompt
@@ -54,16 +55,16 @@ Examples:
   mobile-e2e-mcp run flows/smoke.yaml --dry-run
   mobile-e2e-mcp audit --baseline-path .e2e/ui-baseline.json --fail-on-regression
   mobile-e2e-mcp diff ./explore-report/base ./explore-report/head --markdown diff.md --html diff.html
-  mobile-e2e-mcp setup-agent --target claude --toolset core --dry-run`);
+  mobile-e2e-mcp setup-agent --target claude --toolset minimal --dry-run`);
 }
 
 function printStdioHelp(): void {
-  console.log(`Usage: mobile-e2e-mcp stdio [--toolset core|full]
+  console.log(`Usage: mobile-e2e-mcp stdio [--toolset minimal|core|full]
 
 Start the JSON-RPC MCP stdio server.
 
 Options:
-  --toolset <core|full>   Select exposed toolset (default: core, or MOBILE_E2E_TOOLSET)
+  --toolset <minimal|core|full>   Select exposed toolset (default: minimal, or MOBILE_E2E_TOOLSET)
   --help, -h              Show this help message`);
 }
 

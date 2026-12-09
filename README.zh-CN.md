@@ -24,7 +24,7 @@
 }
 ```
 
-默认情况下，MCP stdio 服务启用 **`core` 工具集（21 个高频核心工具，含 `press_key` 桌面按键、`audit_ui_surface` 结构体检、`perform_gesture` 画布/多点手势与 `record_screen` 录屏证据）**，可显著降低 Agent 上下文 schema 开销（减少约 71%）。如需暴露全部 **69 个 MCP 工具**（录制回放、失败归因、网络策略诊断、性能采集、JS 调试目标等），可传入 `--toolset full` 或设置环境变量 `MOBILE_E2E_TOOLSET=full`：
+默认情况下，MCP stdio 服务启用 **`minimal` 网关工具集（6 个门面工具：`device_session`、`observe_ui`、`act_ui`、`run_workflow`、`diagnose`、`advanced_capability`）**——上下文开销最低，全部 **69 个内部 MCP 工具**可通过渐进披露（`advanced_capability` 的 list/schema/invoke，仍受 policy/session/audit 保护）访问。使用 `--toolset core` 可暴露 21 个高频核心工具，使用 `--toolset full`（或 `MOBILE_E2E_TOOLSET=full`）可直接暴露全部 69 个工具：
 
 ```json
 {
@@ -305,7 +305,7 @@ Source-of-truth 说明：
 
 ## 完整 MCP 工具目录（当前）
 
-服务**默认暴露 21 个 `core` 工具**，传入 `--toolset full` 或设置 `MOBILE_E2E_TOOLSET=full` 可启用**全部 69 个工具**。
+服务**默认暴露 6 个 `minimal` 网关工具**（全部 69 个内部工具可经 `advanced_capability` 访问），`--toolset core` 暴露 **21 个 core 工具**，`--toolset full`（或 `MOBILE_E2E_TOOLSET=full`）暴露**全部 69 个工具**。
 
 <details>
 <summary>展开查看全部 69 个 MCP 工具（9 大分类）</summary>

@@ -201,7 +201,8 @@ test("normalizeExploreArgs maps short platforms and applies project config witho
 test("runUnifiedCli dispatches help, version, stdio, explore, unknown command, and run --dry-run", async () => {
   const helpOut = await captureConsole(() => runUnifiedCli(["--help"]));
   assert.equal(helpOut.result, 0);
-  assert.match(helpOut.stdout, /--toolset core\|full/);
+  assert.match(helpOut.stdout, /--toolset minimal\|core\|full/);
+  assert.match(helpOut.stdout, /default: minimal/);
   assert.match(helpOut.stdout, /doctor/);
   assert.match(helpOut.stdout, /init/);
   assert.match(helpOut.stdout, /explore/);

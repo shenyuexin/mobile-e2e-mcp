@@ -237,6 +237,17 @@ test(
       const windows = await macosListWindows(resolveRepoPath(), BUNDLE_ID);
       const frame = windows.data.windows.find((window) => window.isMain) ?? windows.data.windows[0];
       assert.ok(frame, "fixture window must be visible");
+      if (!windows.data.frontmost) {
+        execFileSync("open", [bundle], { timeout: 15_000 });
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        const reprobe = await macosListWindows(resolveRepoPath(), BUNDLE_ID);
+        if (!reprobe.data.frontmost) {
+          // CGEvent draw input is refused/misrouted when the fixture cannot
+          // become frontmost (background/agent hosts); flow+inspect already verified.
+          t.skip("Fixture window is not frontmost; skipping live gesture/menu/record assertions (focus guard)");
+          return;
+        }
+      }
 
       // The ink canvas starts at the stroke label's leading edge and sits just
       // below it. Derive the point from the live AX frame instead of a fixed
@@ -385,6 +396,17 @@ test(
       assert.ok(captureArtifacts.some((name) => name.endsWith(".png")), "capture must write a PNG screenshot");
       assert.ok(captureArtifacts.includes("ax-audit.json"), "capture must write ax-audit.json");
       assert.ok(captureArtifacts.includes("visual-proof.md"), "capture must write visual-proof.md");
+
+      let frontmostProbe = await macosListWindows(resolveRepoPath(), BUNDLE_ID);
+      if (!frontmostProbe.data.frontmost) {
+        execFileSync("open", [bundle], { timeout: 15_000 });
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        frontmostProbe = await macosListWindows(resolveRepoPath(), BUNDLE_ID);
+      }
+      if (!frontmostProbe.data.frontmost) {
+        t.skip("Fixture window is not frontmost; skipping non-dry-run verify --explore live subtest (audit+capture already verified)");
+        return;
+      }
 
       const verify = await captureConsole(() =>
         runUnifiedCli(

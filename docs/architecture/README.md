@@ -11,6 +11,7 @@ This directory contains the architecture and design documentation for mobile-e2e
 | [03](./03-capability-model.md) | AI-First Capability Model | State model, action evidence, attribution, recovery, governance layers, maturity levels (L1–L5) |
 | [04](./04-runtime-architecture.md) | Runtime Architecture | Execution coordinator, fallback ladder, bounded retry, failure attribution, evidence timeline, interruption handling, OCR fallback |
 | [05](./05-governance-security.md) | Governance & Security | Policy profiles, audit, SLOs, cost controls, OCR governance, human handoff |
+| [DECISIONS](./DECISIONS.md) | Architecture Decision Records | ADR index (decision, rejected alternatives, revisit trigger, mechanical guard) |
 
 ## Specialized Documents
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CORE_TOOL_NAMES,
+  MINIMAL_GATEWAY_TOOL_NAMES,
   REASON_CODES,
   TOOL_NAMES,
   TOOLSET_NAMES,
@@ -45,13 +46,25 @@ test("buildToolListMetadata filters core (21) vs full (69) and defaults to full"
     filterToolListByToolset(fullTools, TOOLSET_NAMES.core).length,
     21,
   );
+
+  const minimalTools = buildToolListMetadata(TOOLSET_NAMES.minimal);
+  assert.equal(minimalTools.length, 6);
+  assert.deepEqual(
+    minimalTools.map((tool) => tool.name),
+    [...MINIMAL_GATEWAY_TOOL_NAMES],
+  );
 });
 
-test("resolveMcpToolset respects --toolset flag > MOBILE_E2E_TOOLSET env > default core", () => {
+test("resolveMcpToolset respects --toolset flag > MOBILE_E2E_TOOLSET env > default minimal", () => {
   const defaultRes = resolveMcpToolset([], {});
-  assert.equal(defaultRes.toolset, TOOLSET_NAMES.core);
+  assert.equal(defaultRes.toolset, TOOLSET_NAMES.minimal);
   assert.equal(defaultRes.source, "default");
   assert.equal(defaultRes.error, undefined);
+
+  const envMinimal = resolveMcpToolset([], { MOBILE_E2E_TOOLSET: "minimal" });
+  assert.equal(envMinimal.toolset, TOOLSET_NAMES.minimal);
+  assert.equal(envMinimal.source, "env");
+  assert.equal(envMinimal.error, undefined);
 
   const envFull = resolveMcpToolset([], { MOBILE_E2E_TOOLSET: "full" });
   assert.equal(envFull.toolset, TOOLSET_NAMES.full);
@@ -77,14 +90,18 @@ test("resolveMcpToolset respects --toolset flag > MOBILE_E2E_TOOLSET env > defau
   const missingFlagValue = parseToolsetFlag(["--toolset"]);
   assert.match(missingFlagValue.error ?? "", /Missing value for --toolset/);
 
-  const invalidEnv = resolveMcpToolset([], { MOBILE_E2E_TOOLSET: "minimal" });
-  assert.match(invalidEnv.error ?? "", /Invalid MOBILE_E2E_TOOLSET value "minimal"/);
+  const invalidEnv = resolveMcpToolset([], { MOBILE_E2E_TOOLSET: "lite" });
+  assert.match(invalidEnv.error ?? "", /Invalid MOBILE_E2E_TOOLSET value "lite"/);
 });
 
 test("isToolEnabledInToolset and buildToolsetDeniedResult enforce toolset boundaries", () => {
   assert.equal(isToolEnabledInToolset(TOOL_NAMES.tapElement, TOOLSET_NAMES.core), true);
   assert.equal(isToolEnabledInToolset(TOOL_NAMES.collectDiagnostics, TOOLSET_NAMES.core), false);
   assert.equal(isToolEnabledInToolset(TOOL_NAMES.collectDiagnostics, TOOLSET_NAMES.full), true);
+  assert.equal(isToolEnabledInToolset("device_session", TOOLSET_NAMES.minimal), true);
+  assert.equal(isToolEnabledInToolset("advanced_capability", TOOLSET_NAMES.minimal), true);
+  assert.equal(isToolEnabledInToolset(TOOL_NAMES.tapElement, TOOLSET_NAMES.minimal), false);
+  assert.equal(isToolEnabledInToolset("device_session", TOOLSET_NAMES.core), false);
 
   const denied = buildToolsetDeniedResult(
     TOOL_NAMES.collectDiagnostics,
@@ -98,4 +115,12 @@ test("isToolEnabledInToolset and buildToolsetDeniedResult enforce toolset bounda
   assert.equal(denied.data.activeToolset, TOOLSET_NAMES.core);
   assert.equal(denied.data.requiredToolset, TOOLSET_NAMES.full);
   assert.match(denied.nextSuggestions[0] ?? "", /--toolset full/);
+
+  const minimalDenied = buildToolsetDeniedResult(
+    TOOL_NAMES.collectDiagnostics,
+    TOOLSET_NAMES.minimal,
+    "sess-456",
+  );
+  assert.equal(minimalDenied.status, "failed");
+  assert.match(minimalDenied.nextSuggestions[0] ?? "", /advanced_capability/);
 });

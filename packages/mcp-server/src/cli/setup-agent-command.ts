@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 
 /** Agent clients supported by the one-command setup flow. */
 export type SetupAgentTarget = "claude" | "cursor" | "opencode" | "codex";
-export type SetupAgentToolset = "core" | "full";
+export type SetupAgentToolset = "minimal" | "core" | "full";
 
 const VALID_TARGETS: readonly SetupAgentTarget[] = ["claude", "cursor", "opencode", "codex"];
 const MCP_SERVER_NAME = "mobile-e2e-mcp";
@@ -47,7 +47,7 @@ Existing unrelated MCP servers in the target config are always preserved.
 
 Options:
   --target <name>     claude | cursor | opencode | codex
-  --toolset <name>    core (default, 20 tools) | full (68 tools)
+  --toolset <name>    minimal (default, 6 gateway tools) | core (21 tools) | full (69 tools)
   --cwd <path>        Workspace root (default: current directory)
   --dry-run           Print the plan without writing files
   --force             Replace an existing managed guidance section
@@ -57,7 +57,7 @@ Options:
 
 export function parseSetupAgentArgs(argv: string[]): SetupAgentOptions {
   const options: SetupAgentOptions = {
-    toolset: "core",
+    toolset: "minimal",
     dryRun: false,
     force: false,
     json: false,
@@ -91,8 +91,8 @@ export function parseSetupAgentArgs(argv: string[]): SetupAgentOptions {
         options.error = `Missing value for ${arg}.`;
         return options;
       }
-      if (next !== "core" && next !== "full") {
-        options.error = `Invalid --toolset "${next}". Expected "core" or "full".`;
+      if (next !== "minimal" && next !== "core" && next !== "full") {
+        options.error = `Invalid --toolset "${next}". Expected "minimal", "core", or "full".`;
         return options;
       }
       options.toolset = next;
@@ -113,7 +113,7 @@ export function parseSetupAgentArgs(argv: string[]): SetupAgentOptions {
 }
 
 function npxArgs(toolset: SetupAgentToolset): string[] {
-  return ["-y", PACKAGE_SPEC, ...(toolset === "full" ? ["--toolset", "full"] : [])];
+  return ["-y", PACKAGE_SPEC, ...(toolset === "minimal" ? [] : ["--toolset", toolset])];
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -229,7 +229,7 @@ function buildGuidanceSection(toolset: SetupAgentToolset): string {
     `- Explore and export flows: \`npx -y ${PACKAGE_SPEC} explore --no-prompt --export-flows ./flows/generated\``,
     `- Run a flow: \`npx -y ${PACKAGE_SPEC} run .e2e/flows/smoke.yaml --dry-run\``,
     "- After every tap add 1500ms settle; after launch add 3000ms settle.",
-    `- Default toolset is core (20 tools); pass \`--toolset full\` for all 68 tools (current: ${toolset}).`,
+    `- Default toolset is minimal (6 gateway tools; all 69 internal tools via advanced_capability); pass \`--toolset core\` (21) or \`--toolset full\` (69) (current: ${toolset}).`,
     GUIDANCE_END,
   ].join("\n");
 }

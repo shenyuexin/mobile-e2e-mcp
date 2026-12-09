@@ -76,28 +76,43 @@ async function withMcpStdioClient<T>(
   }
 }
 
-test("mcp stdio entrypoint defaults to core toolset (21 tools), blocks hidden tools, and invokes core tools", async () => {
+test("mcp stdio entrypoint defaults to minimal gateway (6 tools), blocks direct internal tools, and dispatches gateway calls", async () => {
   await withMcpStdioClient({}, async ({ send }) => {
     const listResponse = await send(2, "tools/list", {});
     assert.equal(listResponse?.error, undefined);
-    const tools = listResponse?.result?.tools as Array<{ name: string }>;
+    const tools = listResponse?.result?.tools as Array<{
+      name: string;
+      inputSchema: { properties?: Record<string, unknown> };
+      annotations?: Record<string, unknown>;
+    }>;
     assert.equal(Array.isArray(tools), true);
-    assert.equal(tools.length, 21);
-    assert.equal(tools.some((tool) => tool.name === "describe_capabilities"), true);
-    assert.equal(tools.some((tool) => tool.name === "audit_ui_surface"), true);
-    assert.equal(tools.some((tool) => tool.name === "perform_gesture"), true);
-    assert.equal(tools.some((tool) => tool.name === "record_screen"), true);
-    assert.equal(tools.some((tool) => tool.name === "collect_diagnostics"), false);
+    assert.equal(tools.length, 6);
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      ["device_session", "observe_ui", "act_ui", "run_workflow", "diagnose", "advanced_capability"],
+    );
+    assert.ok(
+      JSON.stringify(tools).length < 6000,
+      `minimal tools/list must stay under 6000 bytes, got ${JSON.stringify(tools).length}`,
+    );
+    for (const tool of tools) {
+      assert.ok(tool.inputSchema.properties, `${tool.name} must expose a real inputSchema`);
+      assert.equal(typeof tool.annotations?.readOnlyHint, "boolean");
+      assert.equal(typeof tool.annotations?.destructiveHint, "boolean");
+      assert.equal(typeof tool.annotations?.idempotentHint, "boolean");
+      assert.equal(typeof tool.annotations?.openWorldHint, "boolean");
+    }
 
     const callResponse = await send(3, "tools/call", {
-      name: "describe_capabilities",
-      arguments: {
-        sessionId: `mcp-stdio-test-${Date.now()}`,
-        platform: "android",
-      },
+      name: "device_session",
+      arguments: { action: "doctor", platform: "android" },
     });
     assert.equal(callResponse?.error, undefined);
     assert.equal(typeof callResponse?.result?.structuredContent?.status, "string");
+    assert.equal(
+      callResponse?.result?.isError,
+      callResponse?.result?.structuredContent?.status === "failed",
+    );
 
     const blockedResponse = await send(4, "tools/call", {
       name: "collect_diagnostics",
@@ -107,12 +122,38 @@ test("mcp stdio entrypoint defaults to core toolset (21 tools), blocks hidden to
       },
     });
     assert.equal(blockedResponse?.error, undefined);
+    assert.equal(blockedResponse?.result?.isError, true);
     assert.equal(blockedResponse?.result?.structuredContent?.status, "failed");
     assert.equal(blockedResponse?.result?.structuredContent?.reasonCode, "UNSUPPORTED_OPERATION");
     assert.match(
       String(blockedResponse?.result?.structuredContent?.nextSuggestions?.[0] ?? ""),
-      /--toolset full/,
+      /advanced_capability/,
     );
+
+    const invalidResponse = await send(5, "tools/call", {
+      name: "observe_ui",
+      arguments: {},
+    });
+    assert.equal(invalidResponse?.error, undefined);
+    assert.equal(invalidResponse?.result?.isError, true);
+    assert.equal(invalidResponse?.result?.structuredContent?.reasonCode, "CONFIGURATION_ERROR");
+  });
+});
+
+test("mcp stdio entrypoint exposes core toolset (21 tools) with real schemas when requested", async () => {
+  await withMcpStdioClient({ args: ["--toolset", "core"] }, async ({ send }) => {
+    const listResponse = await send(2, "tools/list", {});
+    const tools = listResponse?.result?.tools as Array<{
+      name: string;
+      inputSchema: { properties?: Record<string, unknown> };
+      annotations?: Record<string, unknown>;
+    }>;
+    assert.equal(tools.length, 21);
+    assert.equal(tools.some((tool) => tool.name === "describe_capabilities"), true);
+    assert.equal(tools.some((tool) => tool.name === "collect_diagnostics"), false);
+    const describe = tools.find((tool) => tool.name === "describe_capabilities");
+    assert.ok(describe?.inputSchema.properties?.platform, "core schemas must be real, not bare objects");
+    assert.equal(typeof describe?.annotations?.readOnlyHint, "boolean");
   });
 });
 

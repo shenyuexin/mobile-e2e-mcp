@@ -36,6 +36,7 @@ For English readers, start with the numbered core documents:
 
 - [network-anomaly-runtime-architecture.md](./network-anomaly-runtime-architecture.md) — 网络异常处理运行时架构
 - [adapter-code-placement.md](./adapter-code-placement.md) — 代码放置指南
+- [DECISIONS.md](./DECISIONS.md) — 架构决策记录（ADR 索引：决策、被否决备选、重访触发器与机械守卫）
 
 > 其余专题已合并到 [04-runtime-architecture.md](./04-runtime-architecture.md)（执行协调、失败归因、证据时间线、OCR 回退、编排鲁棒性）
 > 治理详情已合并到 [05-governance-security.md](./05-governance-security.md)

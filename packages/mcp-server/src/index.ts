@@ -77,7 +77,23 @@ import type {
 	ToolResult,
 	ToolSetName,
 } from "@mobile-e2e-mcp/contracts";
-import { REASON_CODES, TOOL_NAMES, TOOLSET_NAMES } from "@mobile-e2e-mcp/contracts";
+import {
+	MINIMAL_GATEWAY_TOOL_NAMES,
+	REASON_CODES,
+	TOOL_NAMES,
+	TOOLSET_NAMES,
+	type MinimalGatewayToolName,
+} from "@mobile-e2e-mcp/contracts";
+import {
+	GATEWAY_TOOL_ANNOTATIONS,
+	GATEWAY_TOOL_DESCRIPTIONS,
+	GATEWAY_TOOL_SCHEMAS,
+	INTERNAL_TOOL_SCHEMAS,
+	deriveToolAnnotations,
+	type JsonSchemaObject,
+	type ToolAnnotations,
+	type ToolPolicyMetadata,
+} from "./tool-schemas.js";
 import { filterToolListByToolset } from "./toolsets.js";
 import {
 	appendSessionTimelineEvent,
@@ -1183,9 +1199,80 @@ const TOOL_DESCRIPTORS: ReadonlyArray<ToolDescriptor> = [
 	}),
 ];
 
+const TOOL_DESCRIPTOR_BY_NAME = new Map<string, ToolDescriptor>(
+	TOOL_DESCRIPTORS.map((descriptor) => [descriptor.name, descriptor]),
+);
+
+/** Policy/session metadata for one internal tool (drives MCP annotations). */
+export function getToolPolicyMetadata(
+	toolName: string,
+): ToolPolicyMetadata | undefined {
+	const descriptor = TOOL_DESCRIPTOR_BY_NAME.get(toolName);
+	if (!descriptor) {
+		return undefined;
+	}
+	return {
+		requiredScopes: descriptor.policy.requiredScopes,
+		sessionRequired: descriptor.session.required,
+	};
+}
+
+export interface McpToolListEntry {
+	name: string;
+	description: string;
+	inputSchema: JsonSchemaObject;
+	annotations: ToolAnnotations;
+}
+
+export interface InternalToolCatalogEntry extends McpToolListEntry {
+	name: ToolName;
+}
+
+/** Compact-but-real catalog of all 69 internal tools (schemas+annotations). */
+export function buildInternalToolCatalog(): InternalToolCatalogEntry[] {
+	return TOOL_DESCRIPTORS.map((descriptor) => ({
+		name: descriptor.name,
+		description: descriptor.description,
+		inputSchema: INTERNAL_TOOL_SCHEMAS[descriptor.name],
+		annotations: deriveToolAnnotations(descriptor.name, {
+			requiredScopes: descriptor.policy.requiredScopes,
+			sessionRequired: descriptor.session.required,
+		}),
+	}));
+}
+
+function buildGatewayToolList(): McpToolListEntry[] {
+	return MINIMAL_GATEWAY_TOOL_NAMES.map((name: MinimalGatewayToolName) => ({
+		name,
+		description: GATEWAY_TOOL_DESCRIPTIONS[name],
+		inputSchema: GATEWAY_TOOL_SCHEMAS[name],
+		annotations: GATEWAY_TOOL_ANNOTATIONS[name],
+	}));
+}
+
+/** Full MCP `tools/list` payload entries for the active toolset. */
+export function buildMcpToolList(
+	toolset: ToolSetName = TOOLSET_NAMES.full,
+): McpToolListEntry[] {
+	if (toolset === TOOLSET_NAMES.minimal) {
+		return buildGatewayToolList();
+	}
+	const catalog = new Map(
+		buildInternalToolCatalog().map((entry) => [entry.name, entry]),
+	);
+	return TOOL_DESCRIPTORS.map((descriptor) => catalog.get(descriptor.name)!)
+		.filter((entry) => filterToolListByToolset([entry], toolset).length > 0);
+}
+
 export function buildToolListMetadata(
 	toolset: ToolSetName = TOOLSET_NAMES.full,
 ): ToolListItem[] {
+	if (toolset === TOOLSET_NAMES.minimal) {
+		return buildGatewayToolList().map((entry) => ({
+			name: entry.name as ToolName,
+			description: entry.description,
+		}));
+	}
 	const items = TOOL_DESCRIPTORS.map((descriptor) => ({
 		name: descriptor.name,
 		description: descriptor.description,
@@ -1198,9 +1285,11 @@ export {
 	DEFAULT_MCP_TOOLSET,
 	filterToolListByToolset,
 	isToolEnabledInToolset,
+	MINIMAL_GATEWAY_TOOL_NAME_SET,
 	parseToolsetFlag,
 	resolveMcpToolset,
 } from "./toolsets.js";
+export { dispatchGatewayTool, type GatewayCatalogEntry } from "./gateway.js";
 
 export function createServer(options?: CreateServerOptions): MobileE2EMcpServer {
 	const registry: Record<ToolName, AnyToolHandler> = {} as Record<

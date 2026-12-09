@@ -6,8 +6,11 @@ export {
 export { TOOL_NAMES } from "./constants/tool-names.js";
 export {
 	CORE_TOOL_NAMES,
+	MINIMAL_GATEWAY_TOOL_NAMES,
 	TOOLSET_NAMES,
+	isMinimalGatewayToolName,
 	isToolSetName,
+	type MinimalGatewayToolName,
 	type ToolSetName,
 } from "./constants/toolsets.js";
 export type {
