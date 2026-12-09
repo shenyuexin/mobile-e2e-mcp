@@ -1,3 +1,4 @@
+import { axeHidQuarantineRecoveryHint, isAxeHidQuarantinedError } from "@mobile-e2e-mcp/adapter-maestro";
 import { escapeHtml } from "@mobile-e2e-mcp/explorer";
 import type { Platform } from "@mobile-e2e-mcp/contracts";
 import type { GitProvenance } from "./provenance.js";
@@ -124,6 +125,8 @@ export interface VerifyFailurePacket {
   failedTargets: VerifyMatrixTargetSummary[];
   recommendedRerunCommand: string;
   nextSuggestions: string[];
+  quarantined?: boolean;
+  recoveryHint?: string;
 }
 
 export function buildVerifyFailurePacket(
@@ -191,6 +194,14 @@ export function buildVerifyFailurePacket(
     defaultRerunParts.push("--flows", failedFlows[0]!.flowPath);
   }
 
+  const hidQuarantineEvidence = [
+    ...failedFlows.flatMap((flow) => [flow.reasonCode, ...flow.nextSuggestions]),
+    explorerFailure?.error ?? "",
+    auditFailure?.reasonCode ?? "",
+    ...summary.nextSuggestions,
+  ].join("\n");
+  const quarantined = isAxeHidQuarantinedError(hidQuarantineEvidence) || undefined;
+
   return {
     schemaVersion: "e2e-failure-packet/v1",
     runId: summary.runId,
@@ -207,6 +218,7 @@ export function buildVerifyFailurePacket(
     failedTargets,
     recommendedRerunCommand: options.rerunCommand ?? defaultRerunParts.join(" "),
     nextSuggestions: summary.nextSuggestions,
+    ...(quarantined ? { quarantined: true, recoveryHint: axeHidQuarantineRecoveryHint(summary.deviceId) } : {}),
   };
 }
 

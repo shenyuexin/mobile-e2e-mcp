@@ -61,6 +61,10 @@ function buildAuditOptions(
     floatingChromeIds: input.floatingChromeIds,
     containmentRules: input.containmentRules,
     checkTextTruncation: input.checkTextTruncation,
+    checkWrappedChips: input.checkWrappedChips,
+    chipKeywords: input.chipKeywords,
+    maxChipHeightPt: input.maxChipHeightPt,
+    maxChipWidthPt: input.maxChipWidthPt,
     i18nKeyPrefixes: input.i18nKeyPrefixes,
   };
 }

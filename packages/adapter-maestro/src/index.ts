@@ -193,10 +193,15 @@ export {
 export { cropElementScreenshot } from "./element-screenshot.js";
 export { auditUiNodes } from "./ui-audit-model.js";
 export {
+  DEFAULT_CHIP_KEYWORDS,
+  DEFAULT_MAX_CHIP_HEIGHT_PT,
+  DEFAULT_MAX_CHIP_WIDTH_PT,
   detectContainmentViolations,
   detectFloatingChromeOcclusions,
   detectHitTargetBites,
   detectTruncatedTextNodes,
+  detectWrappedChips,
+  resolveWindowAwareAuditScreenBounds,
 } from "./ui-audit-geometry.js";
 export { validateFlow } from "./flow-validation.js";
 export {
@@ -257,8 +262,11 @@ export {
   clampAxeSafeGestureDuration,
   encodeAsciiToAxeHidCommands,
   encodeAsciiToAxeHidSteps,
+  axeHidQuarantineRecoveryHint,
+  isAxeHidQuarantinedError,
   isAxeQuarantinedError,
   isAxeRejectedBeforeInputError,
+  withAxeHidQuarantineFields,
   isAxeSelectedScreenMismatchError,
   isTransientAxeInputStopped,
   resolveAxeSelectedScreen,
@@ -277,7 +285,22 @@ export {
   reportPaths,
   tmpPaths,
 } from "./artifact-paths.js";
-export { guardMacosIsolatedDataRoot, resetMacosIsolatedDataRoot } from "./device-runtime-macos.js";
+export {
+  collectMacosDiagnosticReports,
+  guardMacosIsolatedDataRoot,
+  resetMacosIsolatedDataRoot,
+  resolveIsolatedSandboxDir,
+  type CollectMacosDiagnosticReportsOptions,
+} from "./device-runtime-macos.js";
+export {
+  acquireMacHostLock,
+  inspectMacHostLock,
+  releaseMacHostLock,
+  withMacHostLock,
+  type AcquireMacHostLockOptions,
+  type MacHostLockHandle,
+  type MacHostLockStatus,
+} from "./macos-host-lock.js";
 
 async function executeIntentWithMaestro(
   params: {

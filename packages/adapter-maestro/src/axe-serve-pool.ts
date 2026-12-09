@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
+  axeHidQuarantineRecoveryHint,
+  isAxeHidQuarantinedError,
   appendAxeSelectedScreenArgs,
   type AxeSelectedScreen,
   clearAxeSelectedScreenCache,
@@ -50,8 +52,12 @@ export interface AxeServeParsedResponse {
   execution?: CommandExecution;
   transportFallback?: boolean;
   evictWorker?: boolean;
+  quarantined?: boolean;
+  recoveryHint?: string;
   reason?: string;
 }
+
+export { axeHidQuarantineRecoveryHint, isAxeHidQuarantinedError };
 
 export type AxeServeSpawnFn = (
   command: string,
@@ -199,6 +205,17 @@ export function parseAxeServeResponse(rawLine: string): AxeServeParsedResponse {
       typeof record.error?.message === "string"
         ? record.error.message
         : JSON.stringify(record.error ?? record);
+    if (isAxeHidQuarantinedError(message)) {
+      return {
+        execution: {
+          exitCode: 1,
+          stdout: "",
+          stderr: message,
+        },
+        quarantined: true,
+        recoveryHint: axeHidQuarantineRecoveryHint(),
+      };
+    }
     if (isTransientAxeTransportError(message)) {
       return {
         transportFallback: true,

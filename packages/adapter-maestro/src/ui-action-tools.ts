@@ -41,6 +41,8 @@ import {
 	encodeAsciiToAxeHidCommands,
 	executeWithAxeInputStoppedRetry,
 	isAxeQuarantinedError,
+	isAxeHidQuarantinedError,
+	axeHidQuarantineRecoveryHint,
 	isAxeRejectedBeforeInputError,
 	isAxeSelectedScreenUnsupportedError,
 	markAxeSelectedScreenUnsupported,
@@ -1338,6 +1340,8 @@ if (!input.platform) {
 						keyboardState,
 					},
 					nextSuggestions: [runtimeHooks.typeTextFailureSuggestion],
+					quarantined: true,
+					recoveryHint: axeHidQuarantineRecoveryHint(resolvedTypeDeviceId),
 				};
 			}
 		}
@@ -1617,6 +1621,12 @@ if (!input.platform) {
 			keyboardState,
 		},
 		nextSuggestions: typeSuggestions,
+		...(typeStatus === "failed" && isAxeHidQuarantinedError(primaryExecution)
+			? {
+					quarantined: true,
+					recoveryHint: axeHidQuarantineRecoveryHint(resolvedTypeDeviceId ?? input.deviceId),
+				}
+			: {}),
 	};
 }
 

@@ -276,7 +276,11 @@ export function filterCompactInspectNodes(
       : DEFAULT_COMPACT_INSPECT_MAX_NODES;
 
   const filtered: InspectUiCompactNode[] = [];
-  for (const node of nodes) {
+  for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex += 1) {
+    const node = nodes[nodeIndex];
+    if (!node) {
+      continue;
+    }
     if (options?.interactiveOnly && !isInteractiveInspectNode(node)) {
       continue;
     }
@@ -285,14 +289,29 @@ export function filterCompactInspectNodes(
     }
     const interactive = isInteractiveInspectNode(node);
     const label = node.text ?? node.contentDesc;
+    const rawValue = (node as { value?: unknown }).value;
+    const value = typeof rawValue === "string" && rawValue.length > 0 ? rawValue : undefined;
+    const parsedBounds = parseUiBounds(node.bounds);
     const compact: InspectUiCompactNode = {
-      ...(node.resourceId ? { id: node.resourceId } : {}),
+      id: node.resourceId ?? node.axPath ?? `node-${nodeIndex}`,
       ...(node.className ? { role: node.className } : {}),
       ...(label ? { label } : {}),
+      ...(value ? { value } : {}),
+      enabled: node.enabled !== false,
+      clickable: Boolean(node.clickable),
       ...(node.bounds ? { bounds: node.bounds } : {}),
+      ...(parsedBounds
+        ? {
+            frame: {
+              x: parsedBounds.left,
+              y: parsedBounds.top,
+              width: parsedBounds.width,
+              height: parsedBounds.height,
+            },
+          }
+        : {}),
       ...(interactive ? { interactive: true } : {}),
       ...(node.scrollable ? { scrollable: true } : {}),
-      ...(node.enabled === false ? { enabled: false } : {}),
       ...(node.depth !== undefined ? { depth: node.depth } : {}),
     };
     filtered.push(compact);

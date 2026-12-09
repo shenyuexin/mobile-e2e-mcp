@@ -202,6 +202,40 @@ test("ajv validation rejects missing required fields and bad enums", () => {
   );
 });
 
+test("verify failure packet elevates AXe HID quarantine to structured fields", async () => {
+  const { buildVerifyFailurePacket } = await import("../src/cli/verify-report.ts");
+  const packet = buildVerifyFailurePacket({
+    runId: "run-quarantine",
+    completedAt: "2026-12-09T00:00:00.000Z",
+    platform: "ios",
+    appId: "com.example.app",
+    deviceId: "SIM-UDID-1",
+    overallStatus: "failed",
+    dryRun: false,
+    durationMs: 100,
+    flows: {
+      enabled: true,
+      status: "failed",
+      entries: [
+        {
+          flowPath: "flows/smoke.yaml",
+          status: "failed",
+          reasonCode: "ACTION_TAP_FAILED",
+          durationMs: 5,
+          nextSuggestions: ["DTUHID initial guest barrier timed out"],
+        },
+      ],
+    },
+    audit: { enabled: false, status: "skipped", nextSuggestions: [] },
+    explorer: { enabled: false, status: "skipped" },
+    probes: { entries: [] },
+    matrix: { targets: [] },
+    nextSuggestions: [],
+  } as never);
+  assert.equal(packet.quarantined, true);
+  assert.match(packet.recoveryHint ?? "", /simctl shutdown SIM-UDID-1 && xcrun simctl boot SIM-UDID-1/);
+});
+
 test("gateway dispatch works end-to-end through the real runtime (advanced invoke list_devices)", async () => {
   const runtime = createServer();
   const catalog: GatewayCatalogEntry[] = buildInternalToolCatalog();

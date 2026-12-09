@@ -263,6 +263,8 @@ export async function runMacosTapElement(
     const wantShowMenu = input.button === "right" && !(input.modifiers && input.modifiers.length > 0);
     let command: string[] = located.command;
     let exitCode: number | null = 0;
+    let fallbackUsed = false;
+    let fallbackReason: string | undefined;
 
     if (node?.axPath && (defaultPrimaryClick || wantShowMenu)) {
       const action = wantShowMenu ? "show-menu" : "press";
@@ -282,11 +284,21 @@ export async function runMacosTapElement(
             resolution: buildUiTargetResolution(query, { totalMatches, matches, query }, "partial"),
             command,
             exitCode,
+            fallbackUsed: false,
           });
         }
-      } catch {
+        fallbackUsed = true;
+        fallbackReason = axResult.data.fallbackRecommended
+          ? "ax_action_fallback_recommended"
+          : "ax_action_not_performed";
+      } catch (error) {
         // Fall through to coordinate click when the semantic AX action is unavailable.
+        fallbackUsed = true;
+        fallbackReason = error instanceof Error ? error.message : String(error);
       }
+    } else if (node && !node.axPath && (defaultPrimaryClick || wantShowMenu)) {
+      fallbackUsed = true;
+      fallbackReason = "ax_path_unavailable";
     }
 
     const click = await macosClick(resolveRepoPath(), {
@@ -308,6 +320,9 @@ export async function runMacosTapElement(
       resolution: buildUiTargetResolution(query, { totalMatches, matches, query }, "partial"),
       command: click.command,
       exitCode: click.exitCode,
+      ...(fallbackUsed
+        ? { fallbackUsed: true, fallbackStrategy: "cg_event_click" as const, fallbackReason }
+        : { fallbackUsed: false }),
     });
   } catch (error) {
     return failureResult(input.sessionId, startTime, error, data);

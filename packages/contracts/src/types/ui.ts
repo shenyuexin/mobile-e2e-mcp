@@ -28,12 +28,18 @@ export interface InspectUiCompactNode {
   id?: string;
   role?: string;
   label?: string;
+  value?: string;
+  enabled?: boolean;
+  clickable?: boolean;
   bounds?: string;
+  frame?: { x: number; y: number; width: number; height: number };
   interactive?: boolean;
   scrollable?: boolean;
-  enabled?: boolean;
   depth?: number;
 }
+
+/** Unified compact node shape emitted by `inspect_ui(compact: true)` on every platform. */
+export type CompactUiNode = InspectUiCompactNode;
 
 export interface InspectUiSummary {
   totalNodes: number;
@@ -187,6 +193,9 @@ export interface TapElementData {
   command: string[];
   exitCode: number | null;
   supportLevel: "full" | "partial";
+  fallbackUsed?: boolean;
+  fallbackStrategy?: "cg_event_click";
+  fallbackReason?: string;
 }
 
 export interface ResolveUiTargetInput extends InspectUiQueryInput {}

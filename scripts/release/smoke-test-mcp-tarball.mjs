@@ -28,6 +28,16 @@ const SDK_EXPORT_FUNCTIONS = [
   "auditSelectorContracts",
   "planVerificationFromDiff",
   "stageFilesIntoIosContainer",
+  // M3 platform SDK exports
+  "detectWrappedChips",
+  "resolveWindowAwareAuditScreenBounds",
+  "isAxeHidQuarantinedError",
+  "resolveIsolatedSandboxDir",
+  "inspectMacHostLock",
+  "acquireMacHostLock",
+  "releaseMacHostLock",
+  "withMacHostLock",
+  "collectMacosDiagnosticReports",
 ];
 
 if (!existsSync(binBundlePath)) {

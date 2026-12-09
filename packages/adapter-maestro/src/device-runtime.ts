@@ -34,7 +34,7 @@ import {
   buildMacosScreenshotDryRunCommand,
   buildMacosTerminateDryRunCommand,
   captureMacosWindowRecording,
-  collectMacosCrashReports,
+  collectMacosDiagnosticReports,
   collectMacosLogs,
   captureMacosWindowScreenshot,
   MacosRecordPreflightError,
@@ -1490,7 +1490,7 @@ export async function getCrashSignalsWithRuntime(input: GetCrashSignalsInput): P
         nextSuggestions: ["Run without dryRun to scan ~/Library/Logs/DiagnosticReports read-only."],
       };
     }
-    const reports = await collectMacosCrashReports({ appId, lines });
+    const reports = await collectMacosDiagnosticReports({ appName: path.basename(appId) });
     const entries = reports.map((report) => `${report.name} (${report.modifiedAt}, ${String(report.sizeBytes)} bytes)`);
     const content = reports.map((report) => `${report.name}: ${report.path}`).join("\n");
     await mkdir(path.dirname(path.resolve(repoRoot, relativeOutputPath)), { recursive: true });

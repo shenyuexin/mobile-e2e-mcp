@@ -13,7 +13,8 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-001 | Accepted | 2026-04-08 | `7c38e39` | Deterministic-first execution with bounded, explicit visual fallback | `docs/architecture/04-runtime-architecture.md` |
 | ADR-002 | Accepted | 2026-03-16 | `be51d9e` | Session-context downshift for MCP tools | `packages/mcp-server/src/index.ts` |
 | ADR-003 | Accepted | 2026-12-09 | `36e9396b52b2af475748eb239ecbeaf92e47b7f7` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
-| ADR-004 | Accepted | 2026-12-09 | (this commit, M2) | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
+| ADR-004 | Accepted | 2026-12-09 | `3e0358a51d98cb69920273365f4c3cee8c2dcdf1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
+| ADR-005 | Accepted | 2026-12-09 | (this commit, M3) | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
 
 ---
 
@@ -177,3 +178,61 @@ then adjust facade selectors — not the three-layer split itself.
 Guards: `gateway.test.ts` (routing, disclosure, ajv, size budget),
 `mcp-stdio-server.test.ts` (default minimal list, `isError`),
 `pnpm validate:architecture-guardrails`.
+
+## ADR-005 — Downstream Glue Promotion Policy (vendor-neutral SDK primitives)
+
+**Context & Prior Evolution**
+Several hardened desktop/mobile primitives were proven in downstream
+consumer glue first: Geometry 2.0 audit findings (hit-target bites,
+floatingchrome occlusion) covered wrapped-chip detection and
+window-aware bounds on offset displays; AXPress→CGEvent tap recovery,
+simulator HID quarantine crash handling, and macOS host-lock/sandbox
+safety were worked out against real desktop apps. Keeping them in
+downstream glue duplicates fixes per consumer and hides the
+battle-tested semantics from the OSS surface this harness exists to
+provide. The three-layer surface (ADR-004, commit
+`3e0358a51d98cb69920273365f4c3cee8c2dcdf1`) gives these primitives a
+zero-context home: the TypeScript SDK.
+
+**Decision**
+Downstream glue promotes into this repo only as vendor-neutral OSS
+primitives: (1) no app/product/customer names anywhere in
+`packages/*/src/` (enforced by `no-app-specific-runtime-leakage`);
+(2) deterministic-first semantics with explicit fallback metadata
+(e.g. macOS `tap_element` AXPress→CGEvent fallback records
+`fallbackUsed`/`fallbackStrategy`/`fallbackReason` instead of silently
+swapping strategies); (3) structured failure elevation (AXe HID
+quarantine becomes first-class `quarantined`/`recoveryHint` fields on
+`ToolResult` and `VerifyFailurePacket`, with a single detector
+`isAxeHidQuarantinedError`); (4) filesystem safety via canonicalized
+paths (sandbox resolution and host lock reclaim only stale/dead-pid
+locks); (5) every promotion ships unit tests and a tarball-smoke SDK
+export assertion in the same commit.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Importing downstream app-specific constants, selectors, or storage
+  brands into shared runtime code.
+- Silent strategy substitution (AX→CGEvent, HID retry) without
+  structured result metadata.
+- Copy-pasting primitives per consumer instead of promoting once.
+- Detection heuristics that only exist as prose docs without a
+  mechanical guard or test.
+
+**Revisit Trigger**
+A promoted primitive's contract demonstrably cannot express a downstream
+need (e.g. a new platform form factor for window-aware bounds), at which
+point the primitive is extended generically — still vendor-neutral —
+rather than forked downstream.
+
+**Source of Truth & Mechanical Guard**
+`packages/mcp-server/src/sdk.ts` (promoted exports),
+`packages/adapter-maestro/src/ui-audit-geometry.ts`
+(`detectWrappedChips`, `resolveWindowAwareAuditScreenBounds`),
+`packages/adapter-maestro/src/macos-host-lock.ts`,
+`packages/adapter-maestro/src/device-runtime-macos.ts`
+(`resolveIsolatedSandboxDir`, `collectMacosDiagnosticReports`).
+Guards: `no-app-specific-runtime-leakage` in
+`scripts/validate-architecture-guardrails.ts`, M3 unit tests
+(`m3-platform.test.ts`, gateway/verify quarantine tests), and the SDK
+export list in `scripts/release/smoke-test-mcp-tarball.mjs`.
+Parent decision: ADR-004 (`3e0358a51d98cb69920273365f4c3cee8c2dcdf1`).

@@ -63,6 +63,7 @@ import {
   typeIntoElementWithMaestro as typeIntoElement,
   typeTextWithMaestro as typeText,
   validateFlow as validateFlowTool,
+  withAxeHidQuarantineFields,
   waitForUiStableWithMaestro as waitForUiStable,
   waitForUiWithMaestro as waitForUi,
 } from "@mobile-e2e-mcp/adapter-maestro";
@@ -541,7 +542,19 @@ function composeToolHandler(
 			},
 		) as AnyToolHandler;
 	}
-	return wrapped;
+	const inner = wrapped;
+	const withQuarantine: AnyToolHandler = async (input: unknown) => {
+		const result = await inner(input as never);
+		const deviceId =
+			typeof input === "object" &&
+			input !== null &&
+			"deviceId" in input &&
+			typeof (input as { deviceId?: unknown }).deviceId === "string"
+				? ((input as { deviceId: string }).deviceId as string)
+				: undefined;
+		return withAxeHidQuarantineFields(result as ToolResult<unknown>, deviceId);
+	};
+	return withQuarantine;
 }
 
 const TOOL_DESCRIPTORS: ReadonlyArray<ToolDescriptor> = [

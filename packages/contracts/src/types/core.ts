@@ -197,7 +197,7 @@ export interface CheckpointDecisionTrace {
   stableBoundaryReason?: string;
 }
 
-export interface ToolResult<TData = unknown> { status: ToolStatus; reasonCode: ReasonCode; sessionId: string; durationMs: number; attempts: number; artifacts: string[]; data: TData; nextSuggestions: string[]; }
+export interface ToolResult<TData = unknown> { status: ToolStatus; reasonCode: ReasonCode; sessionId: string; durationMs: number; attempts: number; artifacts: string[]; data: TData; nextSuggestions: string[]; quarantined?: boolean; recoveryHint?: string; }
 
 export interface UiPoint {
   x: number;

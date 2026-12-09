@@ -257,6 +257,34 @@ export function guardMacosIsolatedDataRoot(
   return { allowed: true, resolvedRoot };
 }
 
+/**
+ * Resolve `<baseDir>/<runId>` as a symlink-safe isolated sandbox directory.
+ * Both the base and the joined candidate are canonicalized through the
+ * deepest existing ancestor, so a symlinked run segment escaping the base
+ * is rejected instead of silently targeting the link destination.
+ */
+export function resolveIsolatedSandboxDir(baseDir: string, runId: string): string {
+  const segment = runId.trim();
+  if (
+    !segment ||
+    segment === "." ||
+    segment === ".." ||
+    segment.includes("/") ||
+    segment.includes("\\") ||
+    segment.includes("\0")
+  ) {
+    throw new Error(`Invalid runId "${runId}": must be a single non-empty path segment.`);
+  }
+  const canonicalBase = canonicalizePath(baseDir);
+  const candidate = canonicalizePath(path.join(baseDir, segment));
+  if (!isStrictDescendant(candidate, canonicalBase)) {
+    throw new Error(
+      `Refusing isolated sandbox ${candidate}: it escapes base directory ${canonicalBase}.`,
+    );
+  }
+  return candidate;
+}
+
 export interface MacosResetOutcome {
   commandLabels: string[];
   commands: string[][];
@@ -374,43 +402,46 @@ export interface MacosCrashReportEntry {
   sizeBytes: number;
 }
 
-export async function collectMacosCrashReports(
-  options: { appId: string; lines: number; sinceSeconds?: number },
+export interface CollectMacosDiagnosticReportsOptions {
+  appName: string;
+  sinceMs?: number;
+  crashDir?: string;
+}
+
+/**
+ * Read-only scanner for native macOS diagnostic reports
+ * (`DiagnosticReports/*.ips|*.crash`). Never mutates the report directory.
+ */
+export async function collectMacosDiagnosticReports(
+  options: CollectMacosDiagnosticReportsOptions,
 ): Promise<MacosCrashReportEntry[]> {
-  let entries: MacosCrashReportEntry[];
+  const crashDir = options.crashDir ?? MACOS_CRASH_REPORTS_DIR;
+  const appName = options.appName.trim();
+  const cutoff =
+    options.sinceMs && options.sinceMs > 0 ? Date.now() - options.sinceMs : undefined;
+  let dirEntries;
   try {
-    entries = (await readdir(MACOS_CRASH_REPORTS_DIR, { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && /\.(ips|crash)$/.test(entry.name))
-      .map((entry) => ({
-        name: entry.name,
-        path: path.join(MACOS_CRASH_REPORTS_DIR, entry.name),
-        modifiedAt: "",
-        sizeBytes: 0,
-      }));
+    dirEntries = await readdir(crashDir, { withFileTypes: true });
   } catch {
     return [];
   }
-  const processName = path.basename(options.appId);
-  const cutoff = options.sinceSeconds && options.sinceSeconds > 0
-    ? Date.now() - options.sinceSeconds * 1000
-    : undefined;
   const matched: MacosCrashReportEntry[] = [];
-  for (const entry of entries) {
-    if (!entry.name.includes(processName)) {
+  for (const entry of dirEntries) {
+    if (!entry.isFile() || !/\.(ips|crash)$/.test(entry.name)) {
       continue;
     }
+    if (appName && !entry.name.includes(appName)) {
+      continue;
+    }
+    const reportPath = path.join(crashDir, entry.name);
     try {
-      const info = await stat(entry.path);
+      const info = await stat(reportPath);
       if (cutoff !== undefined && info.mtimeMs < cutoff) {
         continue;
       }
-      if (options.lines > 0) {
-        // Read-only tail probe: never mutate real DiagnosticReports.
-        await readFile(entry.path, "utf8");
-      }
       matched.push({
         name: entry.name,
-        path: entry.path,
+        path: reportPath,
         modifiedAt: info.mtime.toISOString(),
         sizeBytes: info.size,
       });
@@ -418,7 +449,31 @@ export async function collectMacosCrashReports(
       continue;
     }
   }
+  matched.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
   return matched;
+}
+
+export async function collectMacosCrashReports(
+  options: { appId: string; lines: number; sinceSeconds?: number },
+): Promise<MacosCrashReportEntry[]> {
+  const reports = await collectMacosDiagnosticReports({
+    appName: path.basename(options.appId),
+    sinceMs: options.sinceSeconds && options.sinceSeconds > 0 ? options.sinceSeconds * 1000 : undefined,
+  });
+  if (!(options.lines > 0)) {
+    return reports;
+  }
+  const readable: MacosCrashReportEntry[] = [];
+  for (const report of reports) {
+    try {
+      // Read-only tail probe: never mutate real DiagnosticReports.
+      await readFile(report.path, "utf8");
+      readable.push(report);
+    } catch {
+      continue;
+    }
+  }
+  return readable;
 }
 
 /** Phase 0 compatibility hooks; tool entrypoints no longer route macOS through them. */

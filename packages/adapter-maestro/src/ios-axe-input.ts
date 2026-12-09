@@ -1,3 +1,4 @@
+import type { ToolResult } from "@mobile-e2e-mcp/contracts";
 import { isIosSimulatorUdid, parseAxeDisplaysOutput } from "./ios-simulator-env.js";
 import {
   type CommandExecution,
@@ -232,6 +233,73 @@ export function isAxeQuarantinedError(
     return false;
   }
   return /quarantined/i.test(`${execution.stderr ?? ""}\n${execution.stdout ?? ""}`);
+}
+
+/** Recovery hint for a quarantined AXe HID stream: restart the simulator guest. */
+export function axeHidQuarantineRecoveryHint(deviceId?: string): string {
+  const udid = deviceId?.trim() ? deviceId.trim() : "<udid>";
+  return `AXe HID stream quarantined; recover with: xcrun simctl shutdown ${udid} && xcrun simctl boot ${udid}`;
+}
+
+function hidQuarantineSubjectText(error: unknown): string {
+  if (typeof error === "string") {
+    return error;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (error && typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    const parts = [record.stderr, record.stdout, record.message, record.detail, record.error]
+      .filter((value): value is string => typeof value === "string");
+    if (parts.length > 0) {
+      return parts.join("\n");
+    }
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+/**
+ * True when an AXe/simulator HID failure is the DTUHID guest-barrier
+ * quarantine (`DTUHID initial guest barrier timed out` / quarantined
+ * stream). Accepts strings, Errors, command executions, and results.
+ */
+export function isAxeHidQuarantinedError(error: unknown): boolean {
+  const text = hidQuarantineSubjectText(error);
+  if (!text) {
+    return false;
+  }
+  if (/DTUHID/i.test(text) && (/initial guest barrier timed out/i.test(text) || /quarantin/i.test(text))) {
+    return true;
+  }
+  return /quarantined stream/i.test(text) || /simulator HID (?:stream )?quarantined/i.test(text);
+}
+
+/**
+ * Elevate a DTUHID quarantine failure to structured ToolResult fields
+ * (`quarantined` + `recoveryHint`) when the result payload/evidence
+ * matches the HID quarantine detector. No-op otherwise.
+ */
+export function withAxeHidQuarantineFields<TData>(
+  result: ToolResult<TData>,
+  deviceId?: string,
+): ToolResult<TData> {
+  if (result.quarantined || result.status !== "failed") {
+    return result;
+  }
+  if (!isAxeHidQuarantinedError(result)) {
+    return result;
+  }
+  return {
+    ...result,
+    quarantined: true,
+    recoveryHint: axeHidQuarantineRecoveryHint(deviceId),
+  };
 }
 
 /** Returns true when AXe rejected input before delivery (e.g. `AXTextArea` rejecting `--focus-id`). */

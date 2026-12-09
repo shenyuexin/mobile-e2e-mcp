@@ -6,9 +6,10 @@ import type {
   UiAuditFloatingOcclusionFinding,
   UiAuditHitTargetBiteFinding,
   UiAuditTruncatedTextFinding,
+  UiAuditWrappedChipFinding,
   UiBounds,
 } from "@mobile-e2e-mcp/contracts";
-import { parseUiBounds } from "./ui-model.js";
+import { detectScreenBounds, parseUiBounds } from "./ui-model.js";
 
 export interface IndexedInteractiveAuditItem {
   index: number;
@@ -283,4 +284,122 @@ export function detectTruncatedTextNodes(
     }
   }
   return findings;
+}
+
+export const DEFAULT_CHIP_KEYWORDS: readonly string[] = [
+  "chip",
+  "pill",
+  "template",
+  "grade",
+  "tag",
+];
+export const DEFAULT_MAX_CHIP_HEIGHT_PT = 44;
+export const DEFAULT_MAX_CHIP_WIDTH_PT = 180;
+
+export interface DetectWrappedChipsOptions {
+  chipKeywords?: readonly string[];
+  maxChipHeightPt?: number;
+  maxChipWidthPt?: number;
+}
+
+/**
+ * Detects chip/pill-like nodes whose rendered size exceeds chip bounds,
+ * indicating wrapped text or an unwrapped oversized chip.
+ */
+export function detectWrappedChips(
+  nodes: readonly InspectUiNode[],
+  options: DetectWrappedChipsOptions = {},
+): UiAuditWrappedChipFinding[] {
+  const keywords = (options.chipKeywords?.length ? options.chipKeywords : DEFAULT_CHIP_KEYWORDS)
+    .map((keyword) => keyword.trim().toLowerCase())
+    .filter(Boolean);
+  const maxChipHeightPt = options.maxChipHeightPt ?? DEFAULT_MAX_CHIP_HEIGHT_PT;
+  const maxChipWidthPt = options.maxChipWidthPt ?? DEFAULT_MAX_CHIP_WIDTH_PT;
+  const findings: UiAuditWrappedChipFinding[] = [];
+
+  for (const node of nodes) {
+    const bounds = parseUiBounds(node.bounds);
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) continue;
+    const label = resolveNodeText(node);
+    const haystack = `${label ?? ""} ${node.className ?? ""} ${node.resourceId ?? ""}`.toLowerCase();
+    const keyword = keywords
+      .map((candidate) => ({ candidate, index: haystack.indexOf(candidate) }))
+      .filter((entry) => entry.index >= 0)
+      .sort((a, b) => a.index - b.index || b.candidate.length - a.candidate.length)[0]?.candidate;
+    if (!keyword) continue;
+
+    if (bounds.height > maxChipHeightPt) {
+      findings.push({
+        ...toAuditFindingNode(node, bounds),
+        keyword,
+        reason: "wrapped_height",
+        heightPt: bounds.height,
+        widthPt: bounds.width,
+        maxChipHeightPt,
+        maxChipWidthPt,
+      });
+    } else if (bounds.width > maxChipWidthPt) {
+      findings.push({
+        ...toAuditFindingNode(node, bounds),
+        keyword,
+        reason: "width_exceeded",
+        heightPt: bounds.height,
+        widthPt: bounds.width,
+        maxChipHeightPt,
+        maxChipWidthPt,
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * Resolves an audit screen rect anchored at the detected window origin.
+ * On offset/secondary displays (common on macOS), node bounds are absolute
+ * screen coordinates; anchoring at the window origin prevents false
+ * `edgeClipping` findings that a 0,0-origin rect would produce.
+ */
+export function resolveWindowAwareAuditScreenBounds(
+  nodes: readonly InspectUiNode[],
+  fallbackScreen: { width: number; height: number },
+): UiBounds {
+  let minLeft = Number.POSITIVE_INFINITY;
+  let minTop = Number.POSITIVE_INFINITY;
+  let maxRight = Number.NEGATIVE_INFINITY;
+  let maxBottom = Number.NEGATIVE_INFINITY;
+  for (const node of nodes) {
+    const bounds = parseUiBounds(node.bounds);
+    if (!bounds) continue;
+    minLeft = Math.min(minLeft, bounds.left);
+    minTop = Math.min(minTop, bounds.top);
+    maxRight = Math.max(maxRight, bounds.right);
+    maxBottom = Math.max(maxBottom, bounds.bottom);
+  }
+  if (!Number.isFinite(minLeft) || !Number.isFinite(minTop)) {
+    const width = Math.max(0, fallbackScreen.width);
+    const height = Math.max(0, fallbackScreen.height);
+    return {
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+      center: { x: Math.round(width / 2), y: Math.round(height / 2) },
+    };
+  }
+  const detected = detectScreenBounds([...nodes]);
+  const unionWidth = maxRight - minLeft;
+  const unionHeight = maxBottom - minTop;
+  const width = fallbackScreen.width > 0 ? fallbackScreen.width : Math.max(detected.width, unionWidth);
+  const height = fallbackScreen.height > 0 ? fallbackScreen.height : Math.max(detected.height, unionHeight);
+  return {
+    left: minLeft,
+    top: minTop,
+    right: minLeft + width,
+    bottom: minTop + height,
+    width,
+    height,
+    center: { x: Math.round(minLeft + width / 2), y: Math.round(minTop + height / 2) },
+  };
 }

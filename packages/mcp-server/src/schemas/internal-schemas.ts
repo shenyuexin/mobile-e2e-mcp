@@ -51,7 +51,7 @@ const NUMBER_FIELDS = new Set([
   "x", "y", "timeoutMs", "intervalMs", "sinceSeconds", "durationMs",
   "bitrateMbps", "scale", "fps", "maxSwipes", "swipeDurationMs",
   "settleDelayMs", "screenWidth", "screenHeight", "minTouchTargetPt",
-  "severeTouchTargetPt", "maxOverlapRatio", "minVisibleRatio",
+  "severeTouchTargetPt", "maxOverlapRatio", "minVisibleRatio", "maxChipHeightPt", "maxChipWidthPt",
   "minCenterDistancePt", "threshold", "cropPadding", "focusSettleDelayMs",
   "jsInspectorTimeoutMs", "logLines", "verificationTimeoutMs",
 ]);
@@ -60,7 +60,7 @@ const BOOLEAN_FIELDS = new Set([
   "dryRun", "compact", "interactiveOnly", "clickable", "includeUnavailable",
   "includeDebugSignals", "failuresOnly", "terminateRunning", "autoExport",
   "runReplayDryRun", "includeLaunchStep", "blocking", "checkTextTruncation",
-  "ignoreBaselineMetadataMismatch", "autoRemediate", "stopOnFailure",
+  "ignoreBaselineMetadataMismatch", "autoRemediate", "stopOnFailure", "checkWrappedChips",
   "preferHid", "clearBeforeType", "postBackWaitForStable", "discardOnStop",
   "includeDiagnostics", "includeJsInspector",
 ]);
@@ -76,6 +76,7 @@ const ARRAY_OBJECT_FIELDS = new Set(["nodes", "steps", "events", "signals"]);
 const ARRAY_STRING_FIELDS = new Set([
   "launchArgs", "suggestedOperatorActions", "resumeHints", "artifactRefs",
   "urls", "domains", "floatingChromeIds", "i18nKeyPrefixes", "artifacts",
+  "chipKeywords",
 ]);
 
 function propertyFor(field: string): JsonSchemaProperty {
@@ -187,7 +188,7 @@ export const INTERNAL_TOOL_SCHEMAS: Record<MobileE2EMcpToolName, JsonSchemaObjec
     "sessionId* platform* runnerProfile deviceId appId timeoutMs intervalMs consecutiveStable",
   ),
   audit_ui_surface: expandDsl(
-    `${SESSION} outputPath surfaceName screenWidth screenHeight minTouchTargetPt severeTouchTargetPt maxOverlapRatio minVisibleRatio minCenterDistancePt floatingChromeIds containmentRules checkTextTruncation i18nKeyPrefixes nodes baselinePath baselineMode baselineMetadata ignoreBaselineMetadataMismatch dryRun`,
+    `${SESSION} outputPath surfaceName screenWidth screenHeight minTouchTargetPt severeTouchTargetPt maxOverlapRatio minVisibleRatio minCenterDistancePt floatingChromeIds containmentRules checkTextTruncation checkWrappedChips chipKeywords maxChipHeightPt maxChipWidthPt i18nKeyPrefixes nodes baselinePath baselineMode baselineMetadata ignoreBaselineMetadataMismatch dryRun`,
   ),
   get_screen_summary: expandDsl(`${SESSION} outputPath includeDebugSignals dryRun`),
   get_page_context: expandDsl(SESSION_DRY),

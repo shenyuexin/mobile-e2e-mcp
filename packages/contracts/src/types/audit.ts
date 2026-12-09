@@ -108,6 +108,15 @@ export interface UiAuditTruncatedTextFinding extends UiAuditFindingNode {
   reason: "ellipsis_suffix" | "width_overflow_estimate";
 }
 
+export interface UiAuditWrappedChipFinding extends UiAuditFindingNode {
+  keyword: string;
+  reason: "wrapped_height" | "width_exceeded";
+  heightPt: number;
+  widthPt: number;
+  maxChipHeightPt: number;
+  maxChipWidthPt: number;
+}
+
 export interface AuditUiSurfaceInput {
   sessionId: string;
   platform?: Platform;
@@ -126,6 +135,10 @@ export interface AuditUiSurfaceInput {
   floatingChromeIds?: string[];
   containmentRules?: UiAuditContainmentRule[];
   checkTextTruncation?: boolean;
+  checkWrappedChips?: boolean;
+  chipKeywords?: string[];
+  maxChipHeightPt?: number;
+  maxChipWidthPt?: number;
   i18nKeyPrefixes?: string[];
   nodes?: InspectUiNode[];
   baselinePath?: string;
@@ -193,6 +206,7 @@ export interface UiSurfaceAuditIssueCounts {
   floatingOcclusions?: number;
   containmentViolations?: number;
   truncatedTexts?: number;
+  wrappedChips?: number;
   total: number;
 }
 
@@ -219,5 +233,6 @@ export interface AuditUiSurfaceData {
   floatingOcclusions?: UiAuditFloatingOcclusionFinding[];
   containmentViolations?: UiAuditContainmentViolationFinding[];
   truncatedTexts?: UiAuditTruncatedTextFinding[];
+  wrappedChips?: UiAuditWrappedChipFinding[];
   baselineDiff?: UiAuditBaselineDiff;
 }

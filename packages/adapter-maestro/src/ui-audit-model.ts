@@ -16,6 +16,7 @@ import type {
   UiAuditRawI18nFinding,
   UiAuditSmallTargetFinding,
   UiAuditTruncatedTextFinding,
+  UiAuditWrappedChipFinding,
   UiAuditZeroSizeFinding,
   UiBounds,
   UiSurfaceAuditIssueCounts,
@@ -25,6 +26,8 @@ import {
   detectFloatingChromeOcclusions,
   detectHitTargetBites,
   detectTruncatedTextNodes,
+  detectWrappedChips,
+  resolveWindowAwareAuditScreenBounds,
 } from "./ui-audit-geometry.js";
 import { detectScreenBounds, parseUiBounds } from "./ui-model.js";
 
@@ -195,6 +198,10 @@ export interface AuditUiNodesOptions {
   floatingChromeIds?: string[];
   containmentRules?: UiAuditContainmentRule[];
   checkTextTruncation?: boolean;
+  checkWrappedChips?: boolean;
+  chipKeywords?: string[];
+  maxChipHeightPt?: number;
+  maxChipWidthPt?: number;
   i18nKeyPrefixes?: string[];
 }
 
@@ -216,6 +223,7 @@ export type UiNodesAuditCoreResult = Pick<
   | "floatingOcclusions"
   | "containmentViolations"
   | "truncatedTexts"
+  | "wrappedChips"
 >;
 
 function isLikelySfSymbolName(label: string, i18nKeyPrefixes: readonly string[]): boolean {
@@ -332,15 +340,21 @@ export function auditUiNodes(
   const detectedViewport = detectScreenBounds(nodes);
   const width = options.screenWidth && options.screenWidth > 0 ? options.screenWidth : detectedViewport.right - detectedViewport.left;
   const height = options.screenHeight && options.screenHeight > 0 ? options.screenHeight : detectedViewport.bottom - detectedViewport.top;
-  const screenRect: UiBounds = {
-    left: 0,
-    top: 0,
-    right: width,
-    bottom: height,
-    width,
-    height,
-    center: { x: Math.round(width / 2), y: Math.round(height / 2) },
-  };
+  const screenRect: UiBounds =
+    platform === "macos"
+      ? resolveWindowAwareAuditScreenBounds(nodes, {
+          width: options.screenWidth && options.screenWidth > 0 ? options.screenWidth : width,
+          height: options.screenHeight && options.screenHeight > 0 ? options.screenHeight : height,
+        })
+      : {
+          left: 0,
+          top: 0,
+          right: width,
+          bottom: height,
+          width,
+          height,
+          center: { x: Math.round(width / 2), y: Math.round(height / 2) },
+        };
 
   const ancestorSets = buildAncestorSets(nodes);
   const edgeClipping: UiAuditEdgeClipFinding[] = [];
@@ -504,6 +518,14 @@ export function auditUiNodes(
     options.checkTextTruncation === true
       ? detectTruncatedTextNodes(nodes, screenRect)
       : undefined;
+  const wrappedChips: UiAuditWrappedChipFinding[] | undefined =
+    options.checkWrappedChips === true
+      ? detectWrappedChips(nodes, {
+          chipKeywords: options.chipKeywords,
+          maxChipHeightPt: options.maxChipHeightPt,
+          maxChipWidthPt: options.maxChipWidthPt,
+        })
+      : undefined;
 
   const severeSmallTargets = smallTargets.filter((item) => item.severity === "severe").length;
   const issueCounts: UiSurfaceAuditIssueCounts = {
@@ -519,6 +541,7 @@ export function auditUiNodes(
     ...(floatingOcclusions !== undefined ? { floatingOcclusions: floatingOcclusions.length } : {}),
     ...(containmentViolations !== undefined ? { containmentViolations: containmentViolations.length } : {}),
     ...(truncatedTexts !== undefined ? { truncatedTexts: truncatedTexts.length } : {}),
+    ...(wrappedChips !== undefined ? { wrappedChips: wrappedChips.length } : {}),
     total:
       edgeClipping.length +
       siblingOverlaps.length +
@@ -530,7 +553,8 @@ export function auditUiNodes(
       (hitTargetBites?.length ?? 0) +
       (floatingOcclusions?.length ?? 0) +
       (containmentViolations?.length ?? 0) +
-      (truncatedTexts?.length ?? 0),
+      (truncatedTexts?.length ?? 0) +
+      (wrappedChips?.length ?? 0),
   };
 
   return {
@@ -550,6 +574,7 @@ export function auditUiNodes(
     ...(floatingOcclusions !== undefined ? { floatingOcclusions } : {}),
     ...(containmentViolations !== undefined ? { containmentViolations } : {}),
     ...(truncatedTexts !== undefined ? { truncatedTexts } : {}),
+    ...(wrappedChips !== undefined ? { wrappedChips } : {}),
   };
 }
 
@@ -606,6 +631,9 @@ export function buildUiAuditNextSuggestions(
   }
   if ((report.truncatedTexts?.length ?? 0) > 0) {
     suggestions.push(`Review ${report.truncatedTexts!.length} truncated or overflowing label(s) on '${report.surfaceName}'.`);
+  }
+  if ((report.wrappedChips?.length ?? 0) > 0) {
+    suggestions.push(`Constrain ${report.wrappedChips!.length} wrapped/oversized chip(s) on '${report.surfaceName}' to single-line pill bounds.`);
   }
   return suggestions;
 }
