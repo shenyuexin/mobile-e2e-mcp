@@ -5,7 +5,7 @@ milestone_name: milestone
 status: executed
 stopped_at: Explorer product capability roadmap added
 last_updated: "2026-12-09T00:00:00.000Z"
-last_activity: 2026-12-09 -- M1-M5 foundation baseline landed (ADR-001..007)
+last_activity: 2026-12-09 -- M1-M8 baseline ready for 0.2.0 release (ADR-001..010)
 progress:
   total_phases: 16
   completed_phases: 16
@@ -29,8 +29,8 @@ Phase: Phase 73 Native macOS E2E Complete Parity & Live Real-Window Verification
 Plan: Phases 0–4 native macOS E2E architecture, native AX/CGEvent execution backbone, declarative desktop flows and gestures, window-scoped recording, platform-scoped `doctor --platform macos` with `devices.macos`, bounded window-scoped `explore` / `verify --explore` with menu bar stripping and window-control skipping, and the `macos-e2e-readiness` skill with `macos-development` remediation handoff are complete. Live TCC real-window verification passes with 0 skips on an authorized Darwin host (flow, polyline ink gesture, menu bar tap, `.mov` recording, audit, capture, non-dry-run `verify --explore`). MCP registry is 69 total / 21 core tools. Phase 72 unified `verify`, evidence redaction and iOS parity remain intact.
 Status: Phase 73 implemented and verified for `0.1.24`.
 
-**M1-M5 foundation baseline (2026-12-09, ADR-001..007):** MCP default is the 6-tool `minimal` gateway with progressive disclosure to all 69 internal tools (real JSON Schemas, policy-derived annotations, `isError`); audit sync failures are observable (`auditSyncWarning`); all hotspot files are below the 1500-line ceiling; the standalone CLI and unified CLI share one truth (dynamic version, full subcommand coverage); OCR is cross-platform (Apple Vision + Tesseract CLI via `resolveDefaultOcrProvider`); vendor-neutral runtime sources are mechanically enforced (zero app-specific leakage, symlink-safe sandbox guards); Platform Smoke CI dogfoods the bundled CLI on iOS simulator, Android emulator, and macOS host. See `docs/architecture/DECISIONS.md`.
-Last activity: 2026-12-03 -- Phase 4 macOS complete parity and live TCC window suite completed for `@shenyuexin/mobile-e2e-mcp@0.1.24`.
+**M1-M8 baseline (2026-12-09, ADR-001..010, pre-0.2.0):** MCP default is the 6-tool `minimal` gateway with progressive disclosure to all 69 internal tools (real JSON Schemas, policy-derived annotations, `isError`); audit sync failures are observable (`auditSyncWarning`); all hotspot files are below the 1500-line ceiling; the standalone CLI and unified CLI share one truth (dynamic version, full subcommand coverage); OCR is cross-platform (Apple Vision + Tesseract CLI via `resolveDefaultOcrProvider`); vendor-neutral runtime sources are mechanically enforced (zero app-specific leakage, symlink-safe sandbox guards); Platform Smoke CI dogfoods the bundled CLI on iOS simulator, Android emulator, and macOS host; Vision 2.0 + Multimodal Video Judge (`ffprobe` precheck + native/keyframe dual-path, `gemini-decision-1` default) and the control-plane `DecisionEngine` (`packages/core/src/decision/`) ship with isolated in-memory `.env` loading, strictly opt-in deterministic-first advisors across `adapter-maestro` & `explorer`, and 100% zero-decision offline operability. See `docs/architecture/DECISIONS.md`.
+Last activity: 2026-12-09 -- M8 Control-Plane Multimodal DecisionEngine & ADR-010 verified, preparing 0.2.0.
 
 Progress: [██████████] 100%
 

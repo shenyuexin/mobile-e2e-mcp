@@ -88,6 +88,8 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 ### Wave 1–3 capability notes
 
 - **Vision 2.0 (opt-in, SDK-level)**: `VisualJudgeService` (Gemini Decisions / OpenAI-compatible VLM verdicts) and `VisualGroundingService` (local UI-TARS/Qwen2.5-VL-style grounding) behind ADR-001 boundedness — explicit failed-stage gates, structured `VisionProviderError`s, zero new MCP tools or npm deps. See [Vision 2.0 providers](docs/guides/vision-2-providers.md).
+- **Multimodal Video Judge (M7, opt-in, SDK-level)**: deterministic `ffprobe` precheck (`probeVideoMetadata`, `evaluateVideoPrecheck`) + dual-path native video / `ffmpeg` keyframe contact-sheet triage (`triageScreenRecording`, `triageShowcaseVideo`, `assertVideoChecks`), defaulting to `gemini-decision-1`.
+- **Control-Plane Multimodal Decision Engine (M8, strictly opt-in, ADR-010)**: `DecisionService` (`GeminiDecisionEngine` via `/v1beta/decisions` with 0 output tokens and optional `:generateContent` fallback, plus `OpenAiCompatibleDecisionEngine`), isolated in-memory `.env` loader (`loadDecisionEnv`, reading `<cwd>/.e2e/.env` and `~/.config/mobile-e2e-mcp/{decision,vision}.env` without mutating `process.env`), and strictly opt-in deterministic-first runtime advisors (`adviseInterruptionClassificationWithDecision`, `adviseFailureAttributionWithDecision`, `adviseExplorerPageWithDecision`, `adviseExplorerElementsWithDecision`) with **100% zero-decision offline operability** by default. See [Control-plane Decision Engine](docs/guides/decision-engine.md).
 
 - `audit_ui_surface` Geometry 2.0 adds hit-target bite, floating-chrome occlusion, containment, and text-truncation findings.
 - `verify` adds `--journeys` / `--journey-suite` (programmatic journeys), `--concurrency` / `--claim-ceiling` (bounded concurrent device matrix), and `--plan-from-diff` (changed-file impact map).
@@ -409,7 +411,9 @@ Key policy/config locations:
 - [docs/architecture/03-capability-model.md](docs/architecture/03-capability-model.md) — capability taxonomy and maturity levels
 - [docs/architecture/04-runtime-architecture.md](docs/architecture/04-runtime-architecture.md) — execution coordinator, fallback, and recovery
 - [docs/architecture/05-governance-security.md](docs/architecture/05-governance-security.md) — governance, policy, and security model
-- [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md) — architecture decision records (ADR-001..007)
+- [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md) — architecture decision records (ADR-001..010)
+- [docs/guides/vision-2-providers.md](docs/guides/vision-2-providers.md) — Vision 2.0 judge & grounding setup and isolated `.env` guide
+- [docs/guides/decision-engine.md](docs/guides/decision-engine.md) — control-plane System-1 Decision Engine & opt-in advisor guide
 - [docs/guides/sdk-migration-and-thin-wrappers.md](docs/guides/sdk-migration-and-thin-wrappers.md) — SDK migration & thin-wrapper guide for downstream runners
 - [docs/architecture/README.zh-CN.md](docs/architecture/README.zh-CN.md) — architecture navigation index (zh-CN)
 - [docs/architecture/session-orchestration-architecture.zh-CN.md](docs/architecture/session-orchestration-architecture.zh-CN.md) — session lease/scheduler/runtime orchestration

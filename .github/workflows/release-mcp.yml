@@ -57,7 +57,11 @@ jobs:
           git checkout "${DEFAULT_BRANCH}"
           pnpm tsx scripts/release/sync-mcp-release-changelog.ts --tag "${GITHUB_REF_NAME}"
           npx repomix@latest --output repomix-output.xml --quiet --compress
-          npx gitnexus analyze
+          if [ -f .gitnexus/run.cjs ]; then
+            node .gitnexus/run.cjs analyze --index-only || echo "Warning: GitNexus refresh skipped"
+          else
+            npx gitnexus analyze || echo "Warning: GitNexus refresh skipped"
+          fi
           if git diff --quiet -- CHANGELOG.md repomix-output.xml AGENTS.md; then
             echo "CHANGELOG.md, repomix-output.xml, and AGENTS.md already up to date"
             exit 0

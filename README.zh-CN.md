@@ -88,6 +88,8 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 ### Wave 1–3 能力补充
 
 - **Vision 2.0（可选、SDK 层）**：`VisualJudgeService`（Gemini Decisions / OpenAI 兼容 VLM 判定）与 `VisualGroundingService`（本地 UI-TARS/Qwen2.5-VL 风格定位），受 ADR-001 有界回退约束——显式失败阶段门控、结构化 `VisionProviderError`、零新增 MCP 工具与 npm 依赖。见 [Vision 2.0 提供方指南](docs/guides/vision-2-providers.md)。
+- **多模态视频判定（M7，可选、SDK 层）**：先执行确定性 `ffprobe` 预检（`probeVideoMetadata`、`evaluateVideoPrecheck`），再按边界走原生视频直传或 `ffmpeg` 关键帧拼图双路径（`triageScreenRecording`、`triageShowcaseVideo`、`assertVideoChecks`），默认模型为 `gemini-decision-1`。
+- **控制面多模态决策引擎（M8，严格按需开启，ADR-010）**：`DecisionService`（`GeminiDecisionEngine` 默认走 0 输出 token 的 `/v1beta/decisions`，支持显式 `:generateContent` 兜底，并兼容 `OpenAiCompatibleDecisionEngine`）、内存隔离 `.env` 加载器（`loadDecisionEnv`，读取 `<cwd>/.e2e/.env` 与 `~/.config/mobile-e2e-mcp/{decision,vision}.env` 且不污染 `process.env`），以及中断分类、失败归因、Explorer 页面与批量元素风险评分等按需顾问（`adviseInterruptionClassificationWithDecision`、`adviseFailureAttributionWithDecision`、`adviseExplorerPageWithDecision`、`adviseExplorerElementsWithDecision`）；未显式开启或未配置密钥时**100% 离线零网络调用可用**。见 [控制面 Decision Engine 指南](docs/guides/decision-engine.md)。
 
 - `audit_ui_surface` Geometry 2.0 新增 hit-target bite、浮层遮挡、包含关系违规与文本截断四类几何检查。
 - `verify` 新增 `--journeys` / `--journey-suite`（程序化 journey）、`--concurrency` / `--claim-ceiling`（有界并发设备矩阵）与 `--plan-from-diff`（变更文件影响映射）。
@@ -409,6 +411,10 @@ Source-of-truth 说明：
 - [docs/architecture/03-capability-model.md](docs/architecture/03-capability-model.md) — 能力域与成熟度
 - [docs/architecture/04-runtime-architecture.md](docs/architecture/04-runtime-architecture.md) — 执行协调、兜底与恢复
 - [docs/architecture/05-governance-security.md](docs/architecture/05-governance-security.md) — 治理、策略与安全模型
+- [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md) — 架构决策记录（ADR-001..010）
+- [docs/guides/sdk-migration-and-thin-wrappers.md](docs/guides/sdk-migration-and-thin-wrappers.md) — 下游 SDK 迁移与薄封装指南
+- [docs/guides/vision-2-providers.md](docs/guides/vision-2-providers.md) — Vision 2.0 提供方配置与独立 `.env` 指南
+- [docs/guides/decision-engine.md](docs/guides/decision-engine.md) — 控制面 Decision Engine 与按需顾问指南
 - [docs/architecture/README.zh-CN.md](docs/architecture/README.zh-CN.md) — 架构导航索引（中文版）
 - [docs/architecture/session-orchestration-architecture.zh-CN.md](docs/architecture/session-orchestration-architecture.zh-CN.md) — 会话租约/调度/运行时编排
 - [docs/architecture/policy-engine-runtime-architecture.zh-CN.md](docs/architecture/policy-engine-runtime-architecture.zh-CN.md) — 策略运行时/守卫/范围映射

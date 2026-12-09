@@ -12,13 +12,14 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 |---|---|---|---|---|---|
 | ADR-001 | Accepted | 2026-04-08 | `7c38e39` | Deterministic-first execution with bounded, explicit visual fallback | `docs/architecture/04-runtime-architecture.md` |
 | ADR-002 | Accepted | 2026-03-16 | `be51d9e` | Session-context downshift for MCP tools | `packages/mcp-server/src/index.ts` |
-| ADR-003 | Accepted | 2026-12-09 | `36e9396b52b2af475748eb239ecbeaf92e47b7f7` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
-| ADR-004 | Accepted | 2026-12-09 | `3e0358a51d98cb69920273365f4c3cee8c2dcdf1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
-| ADR-005 | Accepted | 2026-12-09 | `27a42efed5ed02156482398e9d4eb5427027edbf` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
-| ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
-| ADR-007 | Accepted | 2026-12-09 | `74590f7c4f95877f90d260a5dd8e066febaae21c` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
-| ADR-008 | Accepted | 2026-12-09 | `a238488b6206559ac036c83a78f3b51ce9674fac` | Vision 2.0 opt-in providers: VLM judge + visual grounding behind ADR-001 boundedness, zero new MCP surface | `packages/adapter-vision/src/vision-v2/service.ts` |
-| ADR-009 | Accepted | 2026-12-09 | `c83f94c5f4b4430dc5178822bddd6ff171c397ae` | Multimodal Video Judge: deterministic `ffprobe` precheck + dual-path native/keyframe judgment (`gemini-decision-1` default) | `packages/adapter-vision/src/vision-v2/video-media.ts` |
+| ADR-003 | Accepted | 2026-12-09 | `0d332890424b94476f923ee054e156e4fd71cded` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
+| ADR-004 | Accepted | 2026-12-09 | `af4a369f780793705e89eddb03bb28eab34f2fa1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
+| ADR-005 | Accepted | 2026-12-09 | `8bd295d58c79fc02d67bd5e5444370f72d5afc54` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
+| ADR-006 | Accepted | 2026-12-09 | `daad3801cd0ebb65501e9fe3d86f076accd91241` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
+| ADR-007 | Accepted | 2026-12-09 | `8a0904e86d0a24c4064b2e91fe6bc75fcfafabe8` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
+| ADR-008 | Accepted | 2026-12-09 | `9084c16253924628b14bdf6e8421f6801132d076` | Vision 2.0 opt-in providers: VLM judge + visual grounding behind ADR-001 boundedness, zero new MCP surface | `packages/adapter-vision/src/vision-v2/service.ts` |
+| ADR-009 | Accepted | 2026-12-09 | `ef860cf7be1492e6ee63092fb5397dbf22647dc6` | Multimodal Video Judge: deterministic `ffprobe` precheck + dual-path native/keyframe judgment (`gemini-decision-1` default) | `packages/adapter-vision/src/vision-v2/video-media.ts` |
+| ADR-010 | Accepted | 2026-12-09 | `879ea41495f751248311acb53b71008173d9bb41` | Control-Plane Multimodal System-1 Decision Engine (strictly optional, deterministic-first) | `packages/core/src/decision/service.ts` |
 
 ---
 
@@ -124,7 +125,7 @@ merely noisy), in which case it is replaced by a stronger mechanical
 check in the same commit — not deleted into silence.
 
 **Source of Truth & Mechanical Guard**
-Commit `36e9396b52b2af475748eb239ecbeaf92e47b7f7` (M1-foundation).
+Commit `0d332890424b94476f923ee054e156e4fd71cded` (M1-foundation).
 Guards: `scripts/validate-architecture-guardrails.ts`,
 `scripts/validate-tool-output-contracts.ts`,
 `packages/adapter-maestro/src/device-runtime-macos.ts`
@@ -195,7 +196,7 @@ safety were worked out against real desktop apps. Keeping them in
 downstream glue duplicates fixes per consumer and hides the
 battle-tested semantics from the OSS surface this harness exists to
 provide. The three-layer surface (ADR-004, commit
-`3e0358a51d98cb69920273365f4c3cee8c2dcdf1`) gives these primitives a
+`af4a369f780793705e89eddb03bb28eab34f2fa1`) gives these primitives a
 zero-context home: the TypeScript SDK.
 
 **Decision**
@@ -239,7 +240,7 @@ Guards: `no-app-specific-runtime-leakage` in
 `scripts/validate-architecture-guardrails.ts`, M3 unit tests
 (`m3-platform.test.ts`, gateway/verify quarantine tests), and the SDK
 export list in `scripts/release/smoke-test-mcp-tarball.mjs`.
-Parent decision: ADR-004 (`3e0358a51d98cb69920273365f4c3cee8c2dcdf1`).
+Parent decision: ADR-004 (`af4a369f780793705e89eddb03bb28eab34f2fa1`).
 
 ## ADR-006 — Non-silent audit observability, hotspot ceiling, CLI single-truth & cross-platform OCR
 
@@ -414,7 +415,7 @@ policy).
 ## ADR-009 — Multimodal Video Judge (`ffprobe` precheck + native/keyframe dual-path)
 
 **Context & Prior Evolution**
-Visual Judge (`ADR-008`, `a238488b`) only inspected single screenshots or
+Visual Judge (`ADR-008`, `9084c162`) only inspected single screenshots or
 screenshot diffs, leaving two high-frequency workflows unaddressed:
 triaging screen recordings of temporal UI bugs (flicker, rendering
 glitches, animation stutters) and verifying deliverable/showcase videos

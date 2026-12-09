@@ -84,7 +84,9 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 - `explore --seed-flow`, `--seed-url`, repeatable `--seed-tap-id`, `--scope-container-id`, and `--scope-bounds <x,y,w,h>`.
 - iOS physical-device `perform_gesture` via WDA W3C Pointer Actions (`draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`, `segmentDurationsMs`, `coordinateOrigin`).
 - SDK also re-exports `auditUiNodes`, `inspectPixelRegion`, `composeContactSheet`, `executeVerifyJourney`, `runConcurrentVerifyMatrix`, `inspectExportedArtifact`, `auditSelectorContracts`, `planVerificationFromDiff`, and `stageFilesIntoIosContainer`. Tool count stays at 69 internal / 21 core / 6 minimal gateway.
-- Architecture decisions: see [DECISIONS.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/architecture/DECISIONS.md) (ADR-001..007); SDK migration guide: [sdk-migration-and-thin-wrappers.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/guides/sdk-migration-and-thin-wrappers.md).
+- Architecture decisions: see [DECISIONS.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/architecture/DECISIONS.md) (ADR-001..010); SDK migration guide: [sdk-migration-and-thin-wrappers.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/guides/sdk-migration-and-thin-wrappers.md).
+- Vision 2.0 & Video Judge (M6–M7, opt-in SDK): [vision-2-providers.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/guides/vision-2-providers.md) (`VisualJudgeService`, `VisualGroundingService`, deterministic `ffprobe` precheck + native/keyframe video triage, `gemini-decision-1` default).
+- Control-plane Multimodal Decision Engine (M8, opt-in, 100% offline zero-decision operability by default): [decision-engine.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/guides/decision-engine.md) (`DecisionService`, `GeminiDecisionEngine`, `OpenAiCompatibleDecisionEngine`, isolated `loadDecisionEnv`, runtime & Explorer opt-in advisors).
 
 ## OpenCode MCP config
 

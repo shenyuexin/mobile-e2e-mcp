@@ -44,10 +44,11 @@
 
 优先使用能返回结构化 outcome、`reasonCode`、`artifacts`、`nextSuggestions` 的链路，而不是只看某个底层命令有没有发出去。
 
-### 1.4 工具集选择（core vs full）
+### 1.4 工具集选择（minimal vs core vs full）
 
-- **默认 `core` 工具集（20 个高频核心工具）**：MCP stdio 服务默认只暴露 `core`（含 `audit_ui_surface`、`perform_gesture`、`record_screen` 等高频工具），减少约 71% 的上下文 schema 开销。
-- **`full` 工具集（全部 68 个工具）**：当需要录制/回放、失败归因记忆、网络策略诊断、性能采集或 React Native JS 调试目标工具时，通过 `--toolset full` 或环境变量 `MOBILE_E2E_TOOLSET=full` 启用。
+- **默认 `minimal` 网关（6 个门面工具）**：MCP stdio 服务默认仅暴露 6 个门面工具（`device_session`、`observe_ui`、`act_ui`、`run_workflow`、`diagnose`、`advanced_capability`），将上下文 schema 开销降至最低；全部 **69 个内部工具**仍可通过 `advanced_capability`（`list` / `schema` / `invoke`）按需渐进披露调用，且同样受 policy / session / audit 守卫保护。
+- **`core` 工具集（21 个高频核心工具）**：通过 `--toolset core` 直接暴露 21 个高频核心工具（含 `audit_ui_surface`、`perform_gesture`、`record_screen`、`press_key` 等）。
+- **`full` 工具集（全部 69 个工具）**：当需要直接调用录制/回放、失败归因记忆、网络策略诊断、性能采集或 React Native JS 调试目标工具时，通过 `--toolset full` 或环境变量 `MOBILE_E2E_TOOLSET=full` 启用。
 
 ## 2. 默认决策阶梯
 

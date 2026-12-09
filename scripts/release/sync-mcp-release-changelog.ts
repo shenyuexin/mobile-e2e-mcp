@@ -1,4 +1,6 @@
 import { execSync } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { buildReleaseMetadata, readChangelog, readMcpPackageVersion, writeChangelog } from "./release-changelog.js";
 
 type SectionName = "Added" | "Changed" | "Fixed";
@@ -6,6 +8,10 @@ type SectionName = "Added" | "Changed" | "Fixed";
 function parseArg(name: string): string | undefined {
   const index = process.argv.indexOf(name);
   return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+function hasFlag(name: string): boolean {
+  return process.argv.includes(name);
 }
 
 function run(command: string): string {
@@ -174,7 +180,12 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function upsertReleaseSection(changelog: string, version: string, section: string): string {
+export function upsertReleaseSection(
+  changelog: string,
+  version: string,
+  section: string,
+  options: { force?: boolean } = {},
+): string {
   const normalized = changelog.replace(/\r/g, "");
   const unreleasedHeading = "## [Unreleased]";
   const unreleasedIndex = normalized.indexOf(unreleasedHeading);
@@ -190,6 +201,14 @@ function upsertReleaseSection(changelog: string, version: string, section: strin
     const rest = normalized.slice(bodyStart);
     const nextHeading = /^## \[.+?\](?: - \d{4}-\d{2}-\d{2})?\s*$/m.exec(rest);
     const end = nextHeading && nextHeading.index !== undefined ? bodyStart + nextHeading.index : normalized.length;
+    const existingBody = normalized.slice(bodyStart, end);
+    const hasCuratedNotes = existingBody
+      .split("\n")
+      .map((line) => line.trim())
+      .some((line) => line.startsWith("- "));
+    if (hasCuratedNotes && !options.force) {
+      return normalized;
+    }
     return `${normalized.slice(0, start)}${section}\n${normalized.slice(end).replace(/^\n+/, "")}`.replace(/\n{3,}/g, "\n\n");
   }
 
@@ -199,19 +218,30 @@ function upsertReleaseSection(changelog: string, version: string, section: strin
   return `${before}\n\n${section}${after}`.replace(/\n{3,}/g, "\n\n");
 }
 
-const { version, tagName } = resolveTagAndVersion();
-const metadata = buildReleaseMetadata(version);
-const prevTag = previousTag(tagName);
-const range = releaseCommitRange(tagName, prevTag);
-const subjects = collectSubjects(range);
-const grouped = summarizeSubjects(subjects, prevTag);
-const section = renderReleaseSection(version, metadata.releaseDate, grouped);
-const updated = upsertReleaseSection(readChangelog(), version, section);
-writeChangelog(updated);
+function main(): void {
+  const force = hasFlag("--force");
+  const { version, tagName } = resolveTagAndVersion();
+  const metadata = buildReleaseMetadata(version);
+  const prevTag = previousTag(tagName);
+  const range = releaseCommitRange(tagName, prevTag);
+  const subjects = collectSubjects(range);
+  const grouped = summarizeSubjects(subjects, prevTag);
+  const section = renderReleaseSection(version, metadata.releaseDate, grouped);
+  const updated = upsertReleaseSection(readChangelog(), version, section, { force });
+  writeChangelog(updated);
 
-process.stdout.write([
-  `✅ Synced CHANGELOG.md for ${version}`,
-  `ℹ️ Commit range: ${range}`,
-  `ℹ️ Previous tag: ${prevTag ?? "none (first release)"}`,
-  `ℹ️ Summarized ${subjects.length} commit subject${subjects.length === 1 ? "" : "s"}`,
-].join("\n"));
+  process.stdout.write([
+    `✅ Synced CHANGELOG.md for ${version}`,
+    `ℹ️ Commit range: ${range}`,
+    `ℹ️ Previous tag: ${prevTag ?? "none (first release)"}`,
+    `ℹ️ Summarized ${subjects.length} commit subject${subjects.length === 1 ? "" : "s"}`,
+  ].join("\n"));
+}
+
+const isEntrypoint = process.argv[1]
+  ? fileURLToPath(import.meta.url) === resolve(process.argv[1])
+  : false;
+
+if (isEntrypoint) {
+  main();
+}

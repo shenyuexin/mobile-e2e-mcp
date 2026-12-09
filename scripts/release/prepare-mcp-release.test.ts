@@ -6,6 +6,7 @@ import {
   parsePrepareReleaseArgs,
   resolveTargetVersion,
 } from "./prepare-mcp-release-lib.ts";
+import { upsertReleaseSection } from "./sync-mcp-release-changelog.ts";
 
 test("bumpSemver increments patch releases", () => {
   assert.equal(bumpSemver("0.1.9", "patch"), "0.1.10");
@@ -43,4 +44,30 @@ test("resolveTargetVersion rejects equal or lower explicit versions", () => {
 
 test("buildPrepareReleaseArgv maps exact versions onto --version CLI form", () => {
   assert.deepEqual(buildPrepareReleaseArgv("0.1.10"), ["--version", "0.1.10"]);
+});
+
+test("upsertReleaseSection preserves curated release notes by default and overwrites only with force", () => {
+  const sample = [
+    "# Changelog",
+    "",
+    "## [Unreleased]",
+    "",
+    "## [0.2.0] - 2026-12-09",
+    "",
+    "### Added",
+    "- Curated release highlight.",
+    "",
+  ].join("\n");
+  const generated = "## [0.2.0] - 2026-12-09\n\n### Changed\n- Generic summary.\n";
+
+  const preserved = upsertReleaseSection(sample, "0.2.0", generated);
+  assert.match(preserved, /Curated release highlight/);
+  assert.doesNotMatch(preserved, /Generic summary/);
+
+  const forced = upsertReleaseSection(sample, "0.2.0", generated, { force: true });
+  assert.doesNotMatch(forced, /Curated release highlight/);
+  assert.match(forced, /Generic summary/);
+
+  const inserted = upsertReleaseSection("# Changelog\n\n## [Unreleased]\n\n", "0.2.0", generated);
+  assert.match(inserted, /## \[0\.2\.0\] - 2026-12-09[\s\S]*Generic summary/);
 });
