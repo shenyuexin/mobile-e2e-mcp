@@ -141,6 +141,33 @@ const triage = await judge.triageVisualDiff({ screenshotPath, baselineScreenshot
 // canonical ids: has_layout_regression, has_visual_overlap_or_clipping, is_cosmetic_noise_only
 ```
 
+## Video & Screen-Recording Checks
+
+`VisualJudgeService` also evaluates `.mp4` / `.mov` / `.webm` screen recordings and deliverable showcase videos using the same ADR-001 philosophy:
+
+1. **Deterministic `ffprobe` precheck first**: validates duration, resolution, fps, file size, and audio presence (`precheck` constraints). Failing recordings short-circuit as `modeUsed: "precheck_only"` without spending VLM tokens.
+2. **Dual-path VLM check (`mode: "auto" | "native" | "keyframes"`)**:
+   - **Native path**: sends inline video bytes directly when the provider supports native video (e.g. `GeminiDecisionsJudgeProvider`) and the clip fits `maxNativeBytes` (default 15 MiB) / `maxNativeDurationSec` (default 30s) without sub-clip trimming.
+   - **Keyframe contact-sheet path**: extracts evenly spaced keyframes via `ffmpeg` and composes one timestamped contact sheet PNG via `composeContactSheet`, so local OpenAI-compatible small VLMs (Ollama / MLX-VLM / LM Studio) and trimmed/long videos work identically.
+
+```ts
+// Screen-recording bug triage (flicker, rendering glitches, freeze, progression)
+const bugTriage = await judge.triageScreenRecording({
+  videoPath: "./repro.mp4",
+  startSec: 2,
+  endSec: 12,
+  maxFrames: 9,
+  precheck: { minDurationSec: 1, minFps: 15 },
+});
+
+// Showcase / promo video QA (clipped captions, dead frames, framing, transitions)
+const videoQa = await judge.triageShowcaseVideo({
+  videoPath: "./release-demo.mp4",
+  mode: "auto",
+  precheck: { minWidth: 720, minFps: 24 },
+});
+```
+
 ## Grounding with ADR-001 boundedness
 
 `VisualGroundingService.resolveTarget` only consults the VLM after

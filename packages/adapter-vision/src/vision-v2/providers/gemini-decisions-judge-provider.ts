@@ -1,4 +1,5 @@
 import type {
+  VisualCheckQuestion,
   VisualJudgeInput,
   VisualJudgeOutput,
 } from "@mobile-e2e-mcp/contracts";
@@ -7,6 +8,7 @@ import {
   evaluateVerdicts,
   fetchJsonWithTimeout,
   readScreenshotAsBase64,
+  readVideoAsBase64,
   type RawVerdict,
 } from "./image-io.js";
 import { buildJudgePromptShared } from "./judge-prompt.js";
@@ -52,6 +54,7 @@ export class GeminiDecisionsJudgeProvider implements VisualJudgeProvider {
   readonly providerName: string;
   readonly engineName = "gemini";
   readonly model: string;
+  readonly supportsNativeVideo = true;
   private readonly apiKey: string;
   private readonly endpointUrl: string;
   private readonly timeoutMs: number;
@@ -83,14 +86,50 @@ export class GeminiDecisionsJudgeProvider implements VisualJudgeProvider {
   }
 
   async judgeScreenshot(input: VisualJudgeInput): Promise<VisualJudgeOutput> {
-    const startedMs = Date.now();
     const [screenshot, baseline] = await Promise.all([
       readScreenshotAsBase64(input.screenshotPath),
       input.baselineScreenshotPath
         ? readScreenshotAsBase64(input.baselineScreenshotPath)
         : Promise.resolve(undefined),
     ]);
+    const parts = [
+      { text: buildJudgePromptShared(input) },
+      ...(baseline
+        ? [
+            { inlineData: { mimeType: baseline.mimeType, data: baseline.base64 } },
+            { inlineData: { mimeType: screenshot.mimeType, data: screenshot.base64 } },
+          ]
+        : [{ inlineData: { mimeType: screenshot.mimeType, data: screenshot.base64 } }]),
+    ];
+    return this.executeGeminiJudge(input.questions, input.screenshotPath, parts);
+  }
 
+  /** Native multimodal video judging using inline video bytes + typed JSON responseSchema. */
+  async judgeVideo(input: {
+    videoPath: string;
+    questions: VisualCheckQuestion[];
+    context?: string;
+  }): Promise<VisualJudgeOutput> {
+    const video = await readVideoAsBase64(input.videoPath);
+    const prompt = buildJudgePromptShared({
+      screenshotPath: input.videoPath,
+      questions: input.questions,
+      context: input.context
+        ? `[Video clip] ${input.context}`
+        : "[Video clip] Evaluate the temporal video recording as a whole.",
+    });
+    return this.executeGeminiJudge(input.questions, input.videoPath, [
+      { text: prompt },
+      { inlineData: { mimeType: video.mimeType, data: video.base64 } },
+    ]);
+  }
+
+  private async executeGeminiJudge(
+    questions: VisualCheckQuestion[],
+    sourcePath: string,
+    parts: Array<Record<string, unknown>>,
+  ): Promise<VisualJudgeOutput> {
+    const startedMs = Date.now();
     const payload = await fetchJsonWithTimeout(
       this.fetchFn,
       this.endpointUrl,
@@ -101,20 +140,7 @@ export class GeminiDecisionsJudgeProvider implements VisualJudgeProvider {
           "x-goog-api-key": this.apiKey,
         },
         body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: buildJudgePromptShared(input) },
-                ...(baseline
-                  ? [
-                      { inlineData: { mimeType: baseline.mimeType, data: baseline.base64 } },
-                      { inlineData: { mimeType: screenshot.mimeType, data: screenshot.base64 } },
-                    ]
-                  : [{ inlineData: { mimeType: screenshot.mimeType, data: screenshot.base64 } }]),
-              ],
-            },
-          ],
+          contents: [{ role: "user", parts }],
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -142,13 +168,13 @@ export class GeminiDecisionsJudgeProvider implements VisualJudgeProvider {
       this.timeoutMs,
     );
 
-    const evaluated = evaluateVerdicts(input.questions, parseGeminiVerdicts(payload), this.minConfidence);
+    const evaluated = evaluateVerdicts(questions, parseGeminiVerdicts(payload), this.minConfidence);
     return {
       provider: this.providerName,
       engine: this.engineName,
       model: this.model,
       durationMs: Math.max(0, Date.now() - startedMs),
-      screenshotPath: input.screenshotPath,
+      screenshotPath: sourcePath,
       capturedAt: new Date().toISOString(),
       ...evaluated,
     };

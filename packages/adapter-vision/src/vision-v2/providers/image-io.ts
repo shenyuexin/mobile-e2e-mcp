@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { VisualCheckQuestion, VisualCheckVerdict } from "@mobile-e2e-mcp/contracts";
 import { clampOcrConfidence } from "../../ocr/types.js";
 import { VisionProviderError, type VisionFetchFn } from "../types.js";
+import { detectVideoMimeType } from "../video-media.js";
 
 export interface EncodedScreenshotImage {
   base64: string;
@@ -42,6 +43,24 @@ export async function readScreenshotAsBase64(
   return {
     base64: buffer.toString("base64"),
     mimeType: detectImageMimeType(screenshotPath),
+  };
+}
+
+/** Read a video clip and return base64 + video MIME type for native video providers. */
+export async function readVideoAsBase64(videoPath: string): Promise<EncodedScreenshotImage> {
+  let buffer: Buffer;
+  try {
+    buffer = await readFile(videoPath);
+  } catch (error) {
+    throw new VisionProviderError(
+      "execution_failed",
+      `Failed to read video at ${videoPath}: ${error instanceof Error ? error.message : String(error)}`,
+      error,
+    );
+  }
+  return {
+    base64: buffer.toString("base64"),
+    mimeType: detectVideoMimeType(videoPath),
   };
 }
 

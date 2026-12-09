@@ -18,6 +18,7 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
 | ADR-007 | Accepted | 2026-12-09 | `74590f7c4f95877f90d260a5dd8e066febaae21c` | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
 | ADR-008 | Accepted | 2026-12-09 | `a238488b6206559ac036c83a78f3b51ce9674fac` | Vision 2.0 opt-in providers: VLM judge + visual grounding behind ADR-001 boundedness, zero new MCP surface | `packages/adapter-vision/src/vision-v2/service.ts` |
+| ADR-009 | Accepted | 2026-12-09 | (this commit, M7) | Multimodal Video Judge: deterministic `ffprobe` precheck + dual-path native/keyframe judgment | `packages/adapter-vision/src/vision-v2/video-media.ts` |
 
 ---
 
@@ -409,3 +410,60 @@ export assertions, and the `minimal` tools/list size budget staying
 < 6000 bytes (unchanged surface). Parent decisions: ADR-001
 (bounded fallback), ADR-004 (three-layer surface), ADR-005 (promotion
 policy).
+
+## ADR-009 — Multimodal Video Judge (`ffprobe` precheck + native/keyframe dual-path)
+
+**Context & Prior Evolution**
+Visual Judge (`ADR-008`, `a238488b`) only inspected single screenshots or
+screenshot diffs, leaving two high-frequency workflows unaddressed:
+triaging screen recordings of temporal UI bugs (flicker, rendering
+glitches, animation stutters) and verifying deliverable/showcase videos
+(clipped captions, black frames, transitions). Both workflows require
+reasoning over time, yet shipping a video codec library or forcing models
+to guess deterministic properties (FPS, resolution, duration) would
+violate zero-heavy-deps and `ADR-001`.
+
+**Decision**
+Extend `VisualJudgeService` in `adapter-vision` + SDK (keeping zero new
+npm dependencies and zero new MCP surface):
+1. **Deterministic precheck first (`ffprobe`)**: `probeVideoMetadata` and
+   `evaluateVideoPrecheck` validate duration, resolution, FPS, size, and
+   audio before any VLM call; failing prechecks short-circuit with
+   `modeUsed: "precheck_only"` and `precheck:<check>` failure IDs.
+2. **Dual-path VLM execution (`auto | native | keyframes`)**:
+   - **Native video path** (`supportsNativeVideo`, e.g.
+     `GeminiDecisionsJudgeProvider.judgeVideo`): sends raw video bytes
+     when within bounded `maxNativeBytes` (15 MiB) / `maxNativeDurationSec`
+     (30s) and unclipped.
+   - **Keyframe contact-sheet path** (`extractVideoKeyframeContactSheet`):
+     samples `[startSec, endSec]` evenly via local `ffmpeg` + Jimp
+     `composeContactSheet` and feeds the timestamped contact sheet into
+     `judgeScreenshot`, supporting local OpenAI-compatible VLMs (Ollama /
+     MLX-VLM) and longer/trimmed clips uniformly.
+3. **Domain triage presets**: `triageScreenRecording` and
+   `triageShowcaseVideo` codify canonical structured checks while keeping
+   custom questions open via `assertVideoChecks`.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Using VLMs to estimate FPS, resolution, duration, or byte size instead
+  of `ffprobe`.
+- Passing multi-minute videos verbatim as inline base64 payloads without
+  size/duration caps.
+- Adding `fluent-ffmpeg`, `@ffmpeg/ffmpeg`, or video wasm packages as
+  npm dependencies.
+
+**Revisit Trigger**
+A local provider standardizes direct multi-frame image arrays with
+strictly better accuracy/cost than contact sheets, or CI/consumer
+workflows require a dedicated `diagnose` MCP video mode — then adjust the
+internal carrier or expose via existing gateway dispatch without dropping
+the `ffprobe` precheck gate.
+
+**Source of Truth & Mechanical Guard**
+`packages/contracts/src/types/vision.ts` (`VideoJudge*`,
+`VideoPrecheck*`), `packages/adapter-vision/src/vision-v2/video-media.ts`,
+and `packages/adapter-vision/src/vision-v2/service.ts` (`assertVideoChecks`).
+Guards: `packages/adapter-vision/test/vision-v2-video.test.ts` (offline
+mocked + real `ffmpeg`/`ffprobe` synthetic test) and tarball-smoke SDK
+export checks in `scripts/release/smoke-test-mcp-tarball.mjs`. Parent
+decisions: ADR-001 (deterministic-first), ADR-008 (Vision 2.0 SPI).

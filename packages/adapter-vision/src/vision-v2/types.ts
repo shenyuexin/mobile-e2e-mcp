@@ -9,6 +9,9 @@ import type {
   VisualGroundingOutput,
   VisualJudgeInput,
   VisualJudgeOutput,
+  VideoJudgeInput,
+  VideoJudgeOutput,
+  VideoPrecheckConstraints,
 } from "@mobile-e2e-mcp/contracts";
 
 export type {
@@ -24,14 +27,56 @@ export type {
   VisualGroundingResolution,
   VisualJudgeInput,
   VisualJudgeOutput,
+  VideoJudgeInput,
+  VideoJudgeMode,
+  VideoJudgeOutput,
+  VideoJudgeResolvedMode,
+  VideoPrecheckConstraints,
+  VideoPrecheckResult,
+  VideoPrecheckViolation,
+  VideoTechnicalMetadata,
 } from "@mobile-e2e-mcp/contracts";
 
-/** System-1 visual judge: answers structured questions about a screenshot. */
+/** System-1 visual judge: answers structured questions about a screenshot (and optionally native video). */
 export interface VisualJudgeProvider {
   readonly providerName: string;
   readonly engineName: string;
   readonly model: string;
+  readonly supportsNativeVideo?: boolean;
   judgeScreenshot(input: VisualJudgeInput): Promise<VisualJudgeOutput>;
+  judgeVideo?(input: {
+    videoPath: string;
+    questions: VisualCheckQuestion[];
+    context?: string;
+  }): Promise<VisualJudgeOutput>;
+}
+
+export interface VideoJudgeRuntimeOptions {
+  ffprobeBin?: string;
+  ffmpegBin?: string;
+  execFileFn?: (file: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
+  extractKeyframesFn?: (
+    videoPath: string,
+    options: Record<string, unknown>,
+  ) => Promise<{ contactSheetPath: string; timestampsSec: number[]; frameCount: number; cleanupDir?: string }>;
+}
+
+export interface ScreenRecordingTriageInput {
+  videoPath: string;
+  context?: string;
+  mode?: "auto" | "native" | "keyframes";
+  maxFrames?: number;
+  startSec?: number;
+  endSec?: number;
+  precheck?: VideoPrecheckConstraints;
+}
+
+export interface ShowcaseVideoTriageInput {
+  videoPath: string;
+  context?: string;
+  mode?: "auto" | "native" | "keyframes";
+  maxFrames?: number;
+  precheck?: VideoPrecheckConstraints;
 }
 
 /** Visual grounding provider: locates a described target in a screenshot. */

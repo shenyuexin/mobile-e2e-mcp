@@ -124,3 +124,75 @@ export interface VisualGroundingResolution {
   durationMs: number;
   nextSuggestions: string[];
 }
+
+export type VideoJudgeMode = "auto" | "native" | "keyframes";
+export type VideoJudgeResolvedMode = "native" | "keyframes";
+
+export interface VideoTechnicalMetadata {
+  videoPath: string;
+  sizeBytes: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  codec?: string;
+  hasAudio: boolean;
+  audioCodec?: string;
+  bitrateBps?: number;
+}
+
+export interface VideoPrecheckConstraints {
+  minDurationSec?: number;
+  maxDurationSec?: number;
+  minWidth?: number;
+  minHeight?: number;
+  minFps?: number;
+  maxSizeBytes?: number;
+  requireAudio?: boolean;
+}
+
+export interface VideoPrecheckViolation {
+  check: string;
+  expected: string;
+  actual: string;
+}
+
+export interface VideoPrecheckResult {
+  passed: boolean;
+  metadata: VideoTechnicalMetadata;
+  violations: VideoPrecheckViolation[];
+}
+
+export interface VideoJudgeInput {
+  videoPath: string;
+  questions: VisualCheckQuestion[];
+  context?: string;
+  mode?: VideoJudgeMode;
+  maxFrames?: number;
+  startSec?: number;
+  endSec?: number;
+  maxNativeBytes?: number;
+  maxNativeDurationSec?: number;
+  contactSheetPath?: string;
+  keepContactSheet?: boolean;
+  precheck?: VideoPrecheckConstraints;
+  skipVlmOnPrecheckFailure?: boolean;
+}
+
+export interface VideoJudgeOutput {
+  provider: string;
+  engine: string;
+  model: string;
+  modeUsed: VideoJudgeResolvedMode | "precheck_only";
+  durationMs: number;
+  videoPath: string;
+  capturedAt: string;
+  precheck: VideoPrecheckResult;
+  contactSheetPath?: string;
+  extractedFrameCount?: number;
+  extractedTimestampsSec?: number[];
+  verdicts: Record<string, VisualCheckVerdict>;
+  allPassed: boolean;
+  failedIds: string[];
+  lowConfidenceIds: string[];
+}

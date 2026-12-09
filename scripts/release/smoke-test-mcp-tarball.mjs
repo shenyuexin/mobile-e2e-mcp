@@ -50,6 +50,11 @@ const SDK_EXPORT_FUNCTIONS = [
   "shouldUseVisualGroundingFallback",
   "normalizeGroundingPoint",
   "loadVisionEnv",
+  // Video Judge (M7)
+  "probeVideoMetadata",
+  "evaluateVideoPrecheck",
+  "computeSampleTimestamps",
+  "extractVideoKeyframeContactSheet",
 ];
 
 if (!existsSync(binBundlePath)) {

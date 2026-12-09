@@ -6,4 +6,5 @@ export * from "./providers/judge-prompt.js";
 export * from "./providers/openai-compatible-judge-provider.js";
 export * from "./providers/gemini-decisions-judge-provider.js";
 export * from "./providers/openai-compatible-grounding-provider.js";
+export * from "./video-media.js";
 export * from "./service.js";

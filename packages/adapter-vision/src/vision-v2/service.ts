@@ -1,10 +1,18 @@
+import { rm } from "node:fs/promises";
 import type {
+  VideoJudgeInput,
+  VideoJudgeOutput,
   VisualFallbackPolicy,
   VisualGroundingResolution,
   VisualJudgeInput,
   VisualJudgeOutput,
 } from "@mobile-e2e-mcp/contracts";
 import { loadVisionEnv } from "./env-loader.js";
+import {
+  evaluateVideoPrecheck,
+  extractVideoKeyframeContactSheet,
+  probeVideoMetadata,
+} from "./video-media.js";
 import { GeminiDecisionsJudgeProvider } from "./providers/gemini-decisions-judge-provider.js";
 import { OpenAiCompatibleGroundingProvider } from "./providers/openai-compatible-grounding-provider.js";
 import { OpenAiCompatibleJudgeProvider } from "./providers/openai-compatible-judge-provider.js";
@@ -14,6 +22,9 @@ import {
 } from "./policy.js";
 import {
   VisionProviderError,
+  type ScreenRecordingTriageInput,
+  type ShowcaseVideoTriageInput,
+  type VideoJudgeRuntimeOptions,
   type VisualGroundingCoordinateScale,
   type VisualGroundingFallbackContext,
   type VisualGroundingProvider,
@@ -21,6 +32,9 @@ import {
   type VisionFetchFn,
   type VisualDiffTriageInput,
 } from "./types.js";
+
+export const DEFAULT_MAX_NATIVE_VIDEO_BYTES = 15 * 1024 * 1024;
+export const DEFAULT_MAX_NATIVE_VIDEO_DURATION_SEC = 30;
 
 export interface ResolveVisualJudgeProviderOptions {
   env?: Record<string, string | undefined>;
@@ -172,6 +186,236 @@ export class VisualJudgeService {
         },
       ],
     });
+  }
+
+  /**
+   * ADR-001 bounded multimodal video judge:
+   * 1) Deterministic `ffprobe` metadata + precheck gate runs first; failures
+   *    short-circuit (`modeUsed: "precheck_only"`) before touching a VLM.
+   * 2) Dual-path VLM check: native video bytes when supported and within size/
+   *    duration/no-clip bounds; otherwise `ffmpeg` keyframe contact sheet.
+   */
+  async assertVideoChecks(
+    input: VideoJudgeInput,
+    runtimeOptions: VideoJudgeRuntimeOptions = {},
+  ): Promise<VideoJudgeOutput> {
+    const startedMs = Date.now();
+    const metadata = await probeVideoMetadata(input.videoPath, {
+      ffprobeBin: runtimeOptions.ffprobeBin,
+      execFileFn: runtimeOptions.execFileFn,
+    });
+    const precheck = evaluateVideoPrecheck(metadata, input.precheck);
+
+    if (!precheck.passed && input.skipVlmOnPrecheckFailure !== false) {
+      return {
+        provider: this.provider?.providerName ?? "precheck",
+        engine: this.provider?.engineName ?? "ffprobe",
+        model: this.provider?.model ?? "deterministic",
+        modeUsed: "precheck_only",
+        durationMs: Math.max(0, Date.now() - startedMs),
+        videoPath: input.videoPath,
+        capturedAt: new Date().toISOString(),
+        precheck,
+        verdicts: {},
+        allPassed: false,
+        failedIds: precheck.violations.map((v) => `precheck:${v.check}`),
+        lowConfidenceIds: [],
+      };
+    }
+
+    if (!this.provider) {
+      throw new VisionProviderError(
+        "provider_not_configured",
+        "VisualJudgeService has no provider configured; set M2E_VISUAL_JUDGE_PROVIDER or pass a provider explicitly.",
+      );
+    }
+
+    const mode = input.mode ?? "auto";
+    const maxNativeBytes = input.maxNativeBytes ?? DEFAULT_MAX_NATIVE_VIDEO_BYTES;
+    const maxNativeDurationSec =
+      input.maxNativeDurationSec ?? DEFAULT_MAX_NATIVE_VIDEO_DURATION_SEC;
+    const hasNativeMethod =
+      this.provider.supportsNativeVideo === true &&
+      typeof this.provider.judgeVideo === "function";
+    const withinNativeBounds =
+      metadata.sizeBytes <= maxNativeBytes &&
+      metadata.durationSec <= maxNativeDurationSec &&
+      input.startSec === undefined &&
+      input.endSec === undefined;
+
+    if (mode === "native") {
+      if (!hasNativeMethod) {
+        throw new VisionProviderError(
+          "execution_failed",
+          `Provider ${this.provider.providerName} does not support native video input; use mode "keyframes" or "auto".`,
+        );
+      }
+      if (!withinNativeBounds) {
+        throw new VisionProviderError(
+          "execution_failed",
+          `Video ${input.videoPath} exceeds native bounds (${metadata.sizeBytes}B/${metadata.durationSec}s vs limit ${maxNativeBytes}B/${maxNativeDurationSec}s, or startSec/endSec clip requested); use mode "keyframes" or "auto".`,
+        );
+      }
+    }
+
+    if (mode === "native" || (mode === "auto" && hasNativeMethod && withinNativeBounds)) {
+      const judged = await this.provider.judgeVideo!({
+        videoPath: input.videoPath,
+        questions: input.questions,
+        context: input.context,
+      });
+      return {
+        provider: judged.provider,
+        engine: judged.engine,
+        model: judged.model,
+        modeUsed: "native",
+        durationMs: Math.max(0, Date.now() - startedMs),
+        videoPath: input.videoPath,
+        capturedAt: judged.capturedAt,
+        precheck,
+        verdicts: judged.verdicts,
+        allPassed: precheck.passed && judged.allPassed,
+        failedIds: judged.failedIds,
+        lowConfidenceIds: judged.lowConfidenceIds,
+      };
+    }
+
+    const extractFn =
+      runtimeOptions.extractKeyframesFn ??
+      ((videoPath, opts) => extractVideoKeyframeContactSheet(videoPath, opts));
+    const sheet = await extractFn(input.videoPath, {
+      metadata,
+      maxFrames: input.maxFrames,
+      startSec: input.startSec,
+      endSec: input.endSec,
+      outputPath: input.contactSheetPath,
+      ffmpegBin: runtimeOptions.ffmpegBin,
+      ffprobeBin: runtimeOptions.ffprobeBin,
+      execFileFn: runtimeOptions.execFileFn,
+    });
+
+    try {
+      const stampText = sheet.timestampsSec.map((t) => `${t.toFixed(2)}s`).join(", ");
+      const keyframeContext = [
+        `Keyframe contact sheet ordered left-to-right, top-to-bottom across timestamps: ${stampText}.`,
+        ...(input.context ? [input.context] : []),
+      ].join(" ");
+      const judged = await this.provider.judgeScreenshot({
+        screenshotPath: sheet.contactSheetPath,
+        questions: input.questions,
+        context: keyframeContext,
+      });
+      const persistSheet = input.keepContactSheet === true || Boolean(input.contactSheetPath);
+      return {
+        provider: judged.provider,
+        engine: judged.engine,
+        model: judged.model,
+        modeUsed: "keyframes",
+        durationMs: Math.max(0, Date.now() - startedMs),
+        videoPath: input.videoPath,
+        capturedAt: judged.capturedAt,
+        precheck,
+        ...(persistSheet ? { contactSheetPath: sheet.contactSheetPath } : {}),
+        extractedFrameCount: sheet.frameCount,
+        extractedTimestampsSec: sheet.timestampsSec,
+        verdicts: judged.verdicts,
+        allPassed: precheck.passed && judged.allPassed,
+        failedIds: judged.failedIds,
+        lowConfidenceIds: judged.lowConfidenceIds,
+      };
+    } finally {
+      if (sheet.cleanupDir && input.keepContactSheet !== true) {
+        await rm(sheet.cleanupDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  }
+
+  /** Canonical QA preset for debugging bug-reproduction screen recordings. */
+  async triageScreenRecording(
+    input: ScreenRecordingTriageInput,
+    runtimeOptions: VideoJudgeRuntimeOptions = {},
+  ): Promise<VideoJudgeOutput> {
+    return this.assertVideoChecks(
+      {
+        videoPath: input.videoPath,
+        context: input.context,
+        mode: input.mode,
+        maxFrames: input.maxFrames,
+        startSec: input.startSec,
+        endSec: input.endSec,
+        precheck: input.precheck,
+        questions: [
+          {
+            id: "has_flicker_or_blank_flash",
+            prompt: "Does the recording show unexpected white flashes, blank frames, or rapid UI flickering?",
+            kind: "boolean",
+            expectedAnswer: false,
+          },
+          {
+            id: "has_rendering_glitch_or_ghosting",
+            prompt: "Does the recording show corrupted canvas/ink strokes, ghost trails, or broken graphic tiles?",
+            kind: "boolean",
+            expectedAnswer: false,
+          },
+          {
+            id: "has_animation_stutter_or_freeze",
+            prompt: "Does the UI appear frozen or suffer severe animation/scroll stutter after interactions?",
+            kind: "boolean",
+            expectedAnswer: false,
+          },
+          {
+            id: "ui_progressed_cleanly",
+            prompt: "Did the UI transition and progress cleanly across the recorded sequence?",
+            kind: "boolean",
+            expectedAnswer: true,
+          },
+        ],
+      },
+      runtimeOptions,
+    );
+  }
+
+  /** Canonical QA preset for deliverable showcase / promo / comparison videos. */
+  async triageShowcaseVideo(
+    input: ShowcaseVideoTriageInput,
+    runtimeOptions: VideoJudgeRuntimeOptions = {},
+  ): Promise<VideoJudgeOutput> {
+    return this.assertVideoChecks(
+      {
+        videoPath: input.videoPath,
+        context: input.context,
+        mode: input.mode,
+        maxFrames: input.maxFrames,
+        precheck: input.precheck,
+        questions: [
+          {
+            id: "has_clipped_or_occluded_captions",
+            prompt: "Are any overlays, titles, or captions clipped at screen edges or occluded by controls?",
+            kind: "boolean",
+            expectedAnswer: false,
+          },
+          {
+            id: "has_unintended_black_or_dead_frames",
+            prompt: "Are there unintended solid black/blank frames or stalled dead segments in the video?",
+            kind: "boolean",
+            expectedAnswer: false,
+          },
+          {
+            id: "clean_framing_and_chrome",
+            prompt: "Is device framing, aspect ratio, and status-bar/chrome presentation clean throughout?",
+            kind: "boolean",
+            expectedAnswer: true,
+          },
+          {
+            id: "smooth_transitions_no_artifacts",
+            prompt: "Are transitions and comparisons smooth without obvious compression/tearing artifacts?",
+            kind: "boolean",
+            expectedAnswer: true,
+          },
+        ],
+      },
+      runtimeOptions,
+    );
   }
 }
 
