@@ -124,7 +124,7 @@ test("GeminiDecisionsJudgeProvider parses structured JSON and requires an API ke
     const provider = new GeminiDecisionsJudgeProvider({ apiKey: "test-key", fetchFn });
     const output = await provider.judgeScreenshot({ screenshotPath, questions: QUESTIONS });
     assert.equal(output.provider, "gemini-decisions-judge");
-    assert.equal(output.model, "gemini-2.5-flash");
+    assert.equal(output.model, "gemini-3.5-flash-lite");
     assert.equal(output.allPassed, true);
     assert.deepEqual(output.failedIds, []);
   });

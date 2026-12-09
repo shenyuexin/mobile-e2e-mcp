@@ -182,14 +182,46 @@ export function computeSampleTimestamps(
   if (maxFrames === 1 || span <= 0.01) {
     return [round2(start)];
   }
-  // Keep final sample just inside total duration so ffmpeg doesn't seek past EOF.
-  const effectiveEnd = Math.max(start, end === safeDuration && safeDuration > 0.05 ? end - 0.04 : end);
+  // Keep final sample safely inside the last frame PTS even for 15-24fps clips.
+  const tailMargin = end === safeDuration && safeDuration > 0.2 ? Math.min(0.12, safeDuration * 0.05) : 0;
+  const effectiveEnd = Math.max(start, end - tailMargin);
   const timestamps: number[] = [];
   for (let i = 0; i < maxFrames; i += 1) {
     const t = start + ((effectiveEnd - start) * i) / (maxFrames - 1);
     timestamps.push(round2(t));
   }
   return timestamps;
+}
+
+async function hasNonEmptyFile(filePath: string): Promise<boolean> {
+  try {
+    const info = await stat(filePath);
+    return info.isFile() && info.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function invokeFfmpegFrame(
+  execFn: VideoExecFileFn,
+  ffmpegBin: string,
+  args: string[],
+  label: string,
+): Promise<void> {
+  try {
+    await execFn(ffmpegBin, args);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ENOENT") {
+      throw new VisionProviderError(
+        "execution_failed",
+        `ffmpeg binary not found (${ffmpegBin}). Install ffmpeg (e.g. brew install ffmpeg / apt-get install ffmpeg).`,
+        error,
+      );
+    }
+    const detail = (error as { stderr?: string } | undefined)?.stderr?.trim() || (error instanceof Error ? error.message : String(error));
+    throw new VisionProviderError("execution_failed", `ffmpeg keyframe extraction failed (${label}): ${detail}`, error);
+  }
 }
 
 export interface ExtractVideoKeyframeContactSheetOptions {
@@ -228,39 +260,42 @@ export async function extractVideoKeyframeContactSheet(
 
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "m2e-video-frames-"));
   const framePaths: string[] = [];
+  const emittedTimestampsSec: number[] = [];
   try {
     for (let i = 0; i < timestampsSec.length; i += 1) {
       const t = timestampsSec[i] ?? 0;
       const framePath = path.join(tempDir, `frame-${String(i).padStart(2, "0")}.png`);
-      try {
-        await execFn(ffmpegBin, [
-          "-v", "error",
-          "-y",
-          "-ss", String(t),
-          "-i", videoPath,
-          "-frames:v", "1",
-          framePath,
-        ]);
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException | undefined)?.code;
-        if (code === "ENOENT") {
-          throw new VisionProviderError(
-            "execution_failed",
-            `ffmpeg binary not found (${ffmpegBin}). Install ffmpeg (e.g. brew install ffmpeg / apt-get install ffmpeg).`,
-            error,
-          );
-        }
-        const detail = (error as { stderr?: string } | undefined)?.stderr?.trim() || (error instanceof Error ? error.message : String(error));
-        throw new VisionProviderError("execution_failed", `ffmpeg keyframe extraction failed at ${t}s: ${detail}`, error);
+      await invokeFfmpegFrame(
+        execFn,
+        ffmpegBin,
+        ["-v", "error", "-y", "-ss", String(t), "-i", videoPath, "-frames:v", "1", framePath],
+        `at ${t}s`,
+      );
+      if (!(await hasNonEmptyFile(framePath))) {
+        await invokeFfmpegFrame(
+          execFn,
+          ffmpegBin,
+          ["-v", "error", "-y", "-sseof", "-0.15", "-i", videoPath, "-frames:v", "1", framePath],
+          `sseof fallback after ${t}s`,
+        );
       }
-      framePaths.push(framePath);
+      if (await hasNonEmptyFile(framePath)) {
+        framePaths.push(framePath);
+        emittedTimestampsSec.push(t);
+      }
+    }
+    if (framePaths.length === 0) {
+      throw new VisionProviderError(
+        "execution_failed",
+        `ffmpeg extracted zero keyframes from ${videoPath}.`,
+      );
     }
 
     const contactSheetPath = options.outputPath ?? path.join(tempDir, "contact-sheet.png");
     await composeContactSheet(
       framePaths.map((imagePath, index) => ({
         imagePath,
-        label: `${(timestampsSec[index] ?? 0).toFixed(2)}s`,
+        label: `${(emittedTimestampsSec[index] ?? 0).toFixed(2)}s`,
       })),
       {
         outputPath: contactSheetPath,
@@ -272,7 +307,7 @@ export async function extractVideoKeyframeContactSheet(
     await Promise.all(framePaths.map((p) => rm(p, { force: true }).catch(() => {})));
     return {
       contactSheetPath,
-      timestampsSec,
+      timestampsSec: emittedTimestampsSec,
       frameCount: framePaths.length,
       ...(options.outputPath ? {} : { cleanupDir: tempDir }),
     };

@@ -10,7 +10,7 @@ OCR remain the default path.
 
 | SPI | Question it answers | Typical backends |
 |---|---|---|
-| `VisualJudgeProvider` (System-1 judge) | "Does this screenshot satisfy these structured checks?" — boolean/choice/score verdicts with confidence | Gemini Decisions (`gemini-2.5-flash`), OpenAI-compatible small VLMs (local MLX/Ollama or hosted) |
+| `VisualJudgeProvider` (System-1 judge) | "Does this screenshot satisfy these structured checks?" — boolean/choice/score verdicts with confidence | Gemini Decisions (`gemini-3.5-flash-lite`), OpenAI-compatible small VLMs (local MLX/Ollama or hosted) |
 | `VisualGroundingProvider` | "Where is the element described by this text?" — ranked click-point candidates | Local MLX/Ollama UI-TARS / Qwen2.5-VL / Gemma 3n via an OpenAI-compatible endpoint |
 
 Both providers are implemented with `globalThis.fetch` + `node:fs`
@@ -25,7 +25,7 @@ requests are ever made**. Selection is explicit:
 # Judge: Gemini Decisions
 M2E_VISUAL_JUDGE_PROVIDER=gemini
 M2E_GEMINI_API_KEY=...            # or GEMINI_API_KEY
-# M2E_GEMINI_DECISIONS_MODEL=gemini-2.5-flash   # optional override
+# M2E_GEMINI_DECISIONS_MODEL=gemini-3.5-flash-lite   # optional override
 
 # Judge: local/hosted OpenAI-compatible VLM
 M2E_VISUAL_JUDGE_PROVIDER=openai-compatible   # or "local"
@@ -53,7 +53,7 @@ mkdir -p ~/.config/mobile-e2e-mcp
 cat <<'EOF' > ~/.config/mobile-e2e-mcp/vision.env
 M2E_VISUAL_JUDGE_PROVIDER=gemini
 M2E_GEMINI_API_KEY=AIza...
-# M2E_GEMINI_DECISIONS_MODEL=gemini-2.5-flash
+# M2E_GEMINI_DECISIONS_MODEL=gemini-3.5-flash-lite
 EOF
 chmod 600 ~/.config/mobile-e2e-mcp/vision.env
 

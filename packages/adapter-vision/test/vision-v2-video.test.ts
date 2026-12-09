@@ -74,7 +74,7 @@ test("parseFfprobeFraction, detectVideoMimeType, and computeSampleTimestamps han
   const full = computeSampleTimestamps(10, { maxFrames: 5 });
   assert.equal(full.length, 5);
   assert.equal(full[0], 0);
-  assert.ok((full[4] ?? 0) > 9.9 && (full[4] ?? 0) < 10);
+  assert.ok((full[4] ?? 0) >= 9.85 && (full[4] ?? 0) < 10);
 
   const clipped = computeSampleTimestamps(12, { maxFrames: 3, startSec: 2, endSec: 8 });
   assert.deepEqual(clipped, [2, 5, 8]);
@@ -333,6 +333,25 @@ test("real ffmpeg + ffprobe integration: probe synthetic mp4 and extract keyfram
     assert.equal(extracted.timestampsSec.length, 4);
     const pngBytes = await readFile(sheetPath);
     assert.deepEqual([...pngBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    // 2s @ 24fps clip (regression check: last frame PTS ~1.958s must still emit 4/4 frames).
+    const fps24Path = path.join(dir, "clip24.mp4");
+    const fps24SheetPath = path.join(dir, "sheet24.png");
+    await runRawExecFile("ffmpeg", [
+      "-v", "error",
+      "-y",
+      "-f", "lavfi",
+      "-i", "testsrc2=size=320x240:rate=24:duration=2",
+      "-pix_fmt", "yuv420p",
+      fps24Path,
+    ]);
+    const extracted24 = await extractVideoKeyframeContactSheet(fps24Path, {
+      maxFrames: 4,
+      outputPath: fps24SheetPath,
+    });
+    assert.equal(extracted24.frameCount, 4);
+    const png24Bytes = await readFile(fps24SheetPath);
+    assert.deepEqual([...png24Bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -23,7 +23,7 @@ export interface GeminiDecisionsJudgeProviderOptions {
   providerName?: string;
 }
 
-export const DEFAULT_GEMINI_DECISIONS_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_DECISIONS_MODEL = "gemini-3.5-flash-lite";
 
 function defaultGeminiEndpoint(model: string): string {
   return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
