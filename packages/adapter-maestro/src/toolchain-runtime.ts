@@ -22,6 +22,7 @@ export interface OcrHostSupportSummary {
   supported: boolean;
   defaultProvider?: string;
   configuredProviders: string[];
+  tesseractAvailable?: boolean;
 }
 
 export function resolveIdbCliPath(): string | undefined {
@@ -51,11 +52,45 @@ export function resolveTraceProcessorPath(): string | undefined {
   });
 }
 
+const PREFERRED_TESSERACT_PATHS = [
+  "/opt/homebrew/bin/tesseract",
+  "/usr/local/bin/tesseract",
+  "/usr/bin/tesseract",
+];
+
+export function resolveTesseractCliPath(): string | undefined {
+  try {
+    return resolveExecutable({
+      configuredValue: process.env.TESSERACT_PATH,
+      fallbackExecutableName: "tesseract",
+      preferredPaths: PREFERRED_TESSERACT_PATHS,
+      configuredLabel: "TESSERACT_PATH",
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildOcrHostSupportSummary(): OcrHostSupportSummary {
-  const supported = isDarwinHost();
+  const darwin = isDarwinHost();
+  const tesseractAvailable = Boolean(resolveTesseractCliPath());
+  const forceTesseract = process.env.M2E_OCR_PROVIDER?.trim().toLowerCase() === "tesseract";
+  const configuredProviders: string[] = [
+    ...(darwin ? ["mac-vision"] : []),
+    ...(tesseractAvailable ? ["tesseract-cli"] : []),
+  ];
+  const defaultProvider =
+    forceTesseract && tesseractAvailable
+      ? "tesseract-cli"
+      : darwin
+        ? "mac-vision"
+        : tesseractAvailable
+          ? "tesseract-cli"
+          : undefined;
   return {
-    supported,
-    defaultProvider: supported ? "mac-vision" : undefined,
-    configuredProviders: supported ? ["mac-vision"] : [],
+    supported: configuredProviders.length > 0,
+    defaultProvider,
+    configuredProviders,
+    tesseractAvailable,
   };
 }

@@ -14,7 +14,8 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-002 | Accepted | 2026-03-16 | `be51d9e` | Session-context downshift for MCP tools | `packages/mcp-server/src/index.ts` |
 | ADR-003 | Accepted | 2026-12-09 | `36e9396b52b2af475748eb239ecbeaf92e47b7f7` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
 | ADR-004 | Accepted | 2026-12-09 | `3e0358a51d98cb69920273365f4c3cee8c2dcdf1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
-| ADR-005 | Accepted | 2026-12-09 | (this commit, M3) | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
+| ADR-005 | Accepted | 2026-12-09 | `27a42efed5ed02156482398e9d4eb5427027edbf` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
+| ADR-006 | Accepted | 2026-12-09 | (this commit, M4) | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
 
 ---
 
@@ -236,3 +237,63 @@ Guards: `no-app-specific-runtime-leakage` in
 (`m3-platform.test.ts`, gateway/verify quarantine tests), and the SDK
 export list in `scripts/release/smoke-test-mcp-tarball.mjs`.
 Parent decision: ADR-004 (`3e0358a51d98cb69920273365f4c3cee8c2dcdf1`).
+
+## ADR-006 — Non-silent audit observability, hotspot ceiling, CLI single-truth & cross-platform OCR
+
+**Context & Prior Evolution**
+Four hygiene debts compounded: `syncSessionAuditRecord()` swallowed
+governance-config and audit-write failures and returned `undefined`
+silently, so audit gaps were invisible; two adapter files
+(`ui-action-tools.ts` ~1781L, `device-runtime.ts` ~1729L) exceeded the
+1500-line hotspot hard limit and kept growing; the standalone
+`packages/cli` entrypoint drifted from the unified CLI (missing
+subcommands, stale `0.0.0` version, stale `18 tools` help text); and OCR
+was effectively macOS-only (`MacVisionOcrProvider` + darwin-only host
+support summary), leaving Linux/Windows hosts with no honest OCR path.
+
+**Decision**
+1. **Audit sync is never silent.** `syncSessionAuditRecord` returns a
+   structured outcome; failures surface as `auditSyncWarning` on every
+   persist result (backward-compatible optional field) plus a structured
+   `SESSION_AUDIT_SYNC_FAILED` diagnostic on stderr. The session record
+   itself still persists — observability without breaking the write path.
+2. **Hotspot ceiling is mechanical.** Both >1500L hotspots are split into
+   cohesive modules (`ui-action-tap.ts`, `device-diagnostics-runtime.ts`)
+   with facade re-exports preserving 100% of public exports and no new
+   circular imports. `validate:architecture-guardrails` must report zero
+   `hotspot-file-hard-limit` warnings.
+3. **CLI has a single truth.** `packages/cli` covers every unified
+   subcommand, reads `--version` dynamically from
+   `packages/mcp-server/package.json`, and its help reflects the
+   `minimal|core|full` toolsets (ADR-004).
+4. **OCR is cross-platform by provider selection, not by host claim.**
+   `resolveDefaultOcrProvider()` picks Apple Vision on darwin (unless
+   `M2E_OCR_PROVIDER=tesseract`) and the execFile-based
+   `TesseractCliOcrProvider` elsewhere; host-support summaries report
+   actual provider availability (`tesseractAvailable`) instead of
+   asserting darwin-only support.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Swallowing persistence/governance errors to keep return shapes tidy.
+- Letting hotspot files grow past the ceiling with warning-only waivers.
+- Hardcoding CLI versions/help text that drift from the server package.
+- Claiming OCR support by platform name instead of detected providers.
+- Adding native npm OCR dependencies (the `tesseract` CLI via
+  `execFile` is sufficient and zero-dependency).
+
+**Revisit Trigger**
+The ceiling blocks a cohesive module that cannot be split without a
+circular import; the split strategy (not the ceiling) is then revisited
+with an extraction plan in the same PR, per the adapter placement guide.
+
+**Source of Truth & Mechanical Guard**
+`packages/core/src/session-record-store.ts` (`auditSyncWarning` +
+`SESSION_AUDIT_SYNC_FAILED` diagnostic; tests in
+`packages/core/test/session-audit-sync.test.ts`),
+`scripts/validate-architecture-guardrails.ts` (zero
+`hotspot-file-hard-limit` requirement), `packages/cli/src/index.js`
+(dynamic version; `node --test packages/cli/src/index.test.js`),
+`packages/adapter-vision/src/ocr/providers/tesseract-cli-ocr-provider.ts`
+and `resolveDefaultOcrProvider` in `ocr/service/ocr-service.ts`.
+Parent decisions: ADR-003 (mechanical truth), ADR-004 (three-layer
+surface), ADR-005 (promotion policy).

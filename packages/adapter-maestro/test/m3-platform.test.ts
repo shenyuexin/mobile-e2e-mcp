@@ -357,3 +357,22 @@ test("collectMacosDiagnosticReports scans only matching recent .ips/.crash repor
     await rm(crashDir, { recursive: true, force: true });
   }
 });
+
+test("buildOcrHostSupportSummary reports providers honestly for the current host", async () => {
+  const { buildOcrHostSupportSummary, resolveTesseractCliPath } = await import("../src/toolchain-runtime.ts");
+  const summary = buildOcrHostSupportSummary();
+  assert.equal(typeof summary.supported, "boolean");
+  assert.equal(typeof summary.tesseractAvailable, "boolean");
+  assert.equal(summary.tesseractAvailable, Boolean(resolveTesseractCliPath()));
+  if (process.platform === "darwin") {
+    assert.equal(summary.supported, true);
+    assert.ok(summary.configuredProviders.includes("mac-vision"));
+  }
+  if (summary.tesseractAvailable) {
+    assert.ok(summary.configuredProviders.includes("tesseract-cli"));
+  }
+  if (!summary.supported) {
+    assert.equal(summary.defaultProvider, undefined);
+    assert.deepEqual(summary.configuredProviders, []);
+  }
+});

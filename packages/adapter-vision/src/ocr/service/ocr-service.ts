@@ -1,5 +1,6 @@
 import type { StateSummary } from "@mobile-e2e-mcp/contracts";
 import { MacVisionOcrProvider } from "../providers/mac-vision-ocr-provider.js";
+import { TesseractCliOcrProvider } from "../providers/tesseract-cli-ocr-provider.js";
 import { createOcrFallbackPolicy, exceedsOcrCandidateLimit, minimumConfidenceForOcrAction, shouldUseOcrFallback } from "../policy/fallback-policy.js";
 import { resolveTextTarget } from "../resolver/resolve-text-target.js";
 import type {
@@ -97,13 +98,38 @@ export function buildOcrEvidence(params: {
   };
 }
 
+export interface ResolveDefaultOcrProviderOptions {
+  platform?: string;
+  env?: Record<string, string | undefined>;
+}
+
+/**
+ * Platform/env-aware default OCR provider selection:
+ * - `M2E_OCR_PROVIDER=tesseract` always selects the Tesseract CLI provider.
+ * - darwin prefers Apple Vision unless forced to tesseract.
+ * - every other platform selects the Tesseract CLI provider.
+ */
+export function resolveDefaultOcrProvider(
+  options: ResolveDefaultOcrProviderOptions = {},
+): OcrProvider {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  if (env.M2E_OCR_PROVIDER?.trim().toLowerCase() === "tesseract") {
+    return new TesseractCliOcrProvider();
+  }
+  if (platform === "darwin") {
+    return new MacVisionOcrProvider();
+  }
+  return new TesseractCliOcrProvider();
+}
+
 export class OcrService {
   private readonly provider: OcrProvider;
   private readonly policy: OcrFallbackPolicy;
   private readonly now: () => number;
 
   constructor(options: OcrServiceOptions = {}) {
-    this.provider = options.provider ?? new MacVisionOcrProvider();
+    this.provider = options.provider ?? resolveDefaultOcrProvider();
     this.policy = createOcrFallbackPolicy(options.policy);
     this.now = options.now ?? (() => Date.now());
   }

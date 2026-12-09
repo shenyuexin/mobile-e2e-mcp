@@ -122,7 +122,7 @@ export interface OcrEvidence {
 export interface OcrCapabilitySummary {
   supported: boolean;
   deterministicFirst: boolean;
-  hostRequirement: "darwin";
+  hostRequirement: "darwin" | "cross-platform";
   defaultProvider?: string;
   configuredProviders: string[];
   allowedActions: OcrAllowedAction[];

@@ -1,11 +1,35 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const UNIFIED_SUBCOMMANDS = new Set(["stdio", "doctor", "init", "explore", "run"]);
+const UNIFIED_SUBCOMMANDS = new Set([
+  "stdio",
+  "doctor",
+  "init",
+  "explore",
+  "run",
+  "capture",
+  "audit",
+  "diff",
+  "verify",
+  "prune",
+  "setup-agent",
+]);
+
+export function resolvePackageVersion(repoRoot = resolveRepoRoot()) {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(path.join(repoRoot, "packages/mcp-server/package.json"), "utf8"),
+    );
+    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 function resolveRepoRoot() {
   const currentFile = fileURLToPath(import.meta.url);
@@ -16,11 +40,17 @@ function printHelp() {
   console.log("mobile-e2e-mcp");
   console.log("Usage: mobile-e2e-mcp [command] [options]");
   console.log("Commands:");
-  console.log("  stdio [--toolset core|full] Start MCP stdio server (default: core, 18 tools)");
+  console.log("  stdio [--toolset minimal|core|full] Start MCP stdio server (default: minimal, 6 gateway tools; core=21, full=69)");
   console.log("  doctor [--json]             Check local Android/iOS tools and devices");
   console.log("  init [options]              Scaffold .e2e/config.yaml in current directory");
   console.log("  explore [options]           Run automatic app exploration");
   console.log("  run [flowPath] [options]    Run a flow inside a governed session");
+  console.log("  capture [options]           Directed UI capture (screenshots, UI trees, audit)");
+  console.log("  audit [options]             Governed UI-surface audit with baseline gating");
+  console.log("  diff <baseDir> <headDir>    Diff two Explorer/capture/matrix runs");
+  console.log("  verify [options]            Flows + audit + bounded Explorer unified report");
+  console.log("  prune [options]             Prune stale run artifacts");
+  console.log("  setup-agent [options]       Install MCP config + workflow guidance for an AI client");
   console.log("  verify-mobile-change        Run one-command mobile change verification");
   console.log("Examples:");
   console.log("  mobile-e2e-mcp stdio --toolset full");
@@ -91,7 +121,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   if (first === "--version" || first === "-v") {
-    console.log("0.0.0");
+    console.log(resolvePackageVersion());
     return;
   }
 

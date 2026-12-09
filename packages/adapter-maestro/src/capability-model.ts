@@ -286,7 +286,7 @@ export function buildCapabilityProfile(platform: Platform, runnerProfile: Runner
     ocrFallback: {
       supported: ocrHostSupport.supported,
       deterministicFirst: true,
-      hostRequirement: "darwin",
+      hostRequirement: ocrHostSupport.defaultProvider === "tesseract-cli" ? "cross-platform" : "darwin",
       defaultProvider: ocrHostSupport.defaultProvider,
       configuredProviders: ocrHostSupport.configuredProviders,
       allowedActions: [TOOL_NAMES.tap, "assertText"],

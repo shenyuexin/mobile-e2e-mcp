@@ -29,6 +29,7 @@ export interface PersistedSessionRecord {
 export interface PersistEndedSessionResult {
 	relativePath?: string;
 	auditPath?: string;
+	auditSyncWarning?: string;
 	closed: boolean;
 	endedAt?: string;
 	finalized: boolean;
@@ -37,6 +38,7 @@ export interface PersistEndedSessionResult {
 export interface PersistSessionStateResult {
 	relativePath?: string;
 	auditPath?: string;
+	auditSyncWarning?: string;
 	updated: boolean;
 }
 
@@ -46,12 +48,14 @@ export interface PersistInterruptionEventResult
 export interface AppendSessionTimelineEventResult {
 	relativePath?: string;
 	auditPath?: string;
+	auditSyncWarning?: string;
 	updated: boolean;
 }
 
 export interface PersistStartedSessionResult {
 	relativePath: string;
 	auditPath?: string;
+	auditSyncWarning?: string;
 }
 
 export interface TimelineQueryResult {
@@ -139,22 +143,36 @@ async function writeSessionAuditRecord(
 	return relativePath;
 }
 
+interface SessionAuditSyncOutcome {
+	auditPath?: string;
+	auditSyncWarning?: string;
+}
+
 async function syncSessionAuditRecord(
 	repoRoot: string,
 	record: PersistedSessionRecord,
-): Promise<string | undefined> {
+): Promise<SessionAuditSyncOutcome> {
 	try {
 		const [governanceConfig, schemaConfig] = await Promise.all([
 			loadArtifactGovernanceConfig(repoRoot),
 			loadSessionAuditSchemaConfig(repoRoot),
 		]);
-		return await writeSessionAuditRecord(
+		const auditPath = await writeSessionAuditRecord(
 			repoRoot,
 			record.session.sessionId,
 			buildSessionAuditRecord(record, governanceConfig, schemaConfig),
 		);
-	} catch {
-		return undefined;
+		return { auditPath };
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : String(error);
+		const auditSyncWarning = `[session-audit] sync failed for session ${record.session.sessionId}: ${message}`;
+		console.error(JSON.stringify({
+			level: "warn",
+			code: "SESSION_AUDIT_SYNC_FAILED",
+			sessionId: record.session.sessionId,
+			message: auditSyncWarning,
+		}));
+		return { auditSyncWarning };
 	}
 }
 
@@ -237,8 +255,8 @@ export async function persistStartedSession(
 		session.sessionId,
 		record,
 	);
-	const auditPath = await syncSessionAuditRecord(repoRoot, record);
-	return { relativePath, auditPath };
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, record);
+	return { relativePath, auditPath, ...(auditSyncWarning ? { auditSyncWarning } : {}) };
 }
 
 export async function persistEndedSession(
@@ -252,10 +270,11 @@ export async function persistEndedSession(
 	}
 
 	if (existing.closed) {
-		const auditPath = await syncSessionAuditRecord(repoRoot, existing);
+		const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, existing);
 		return {
 			relativePath: buildSessionRecordRelativePath(sessionId),
 			auditPath,
+			...(auditSyncWarning ? { auditSyncWarning } : {}),
 			closed: true,
 			endedAt: existing.endedAt,
 			finalized: true,
@@ -286,8 +305,8 @@ export async function persistEndedSession(
 		updatedAt: endedAt,
 	};
 	const relativePath = await writeSessionRecord(repoRoot, sessionId, nextRecord);
-	const auditPath = await syncSessionAuditRecord(repoRoot, nextRecord);
-	return { relativePath, auditPath, closed: true, endedAt, finalized: true };
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, nextRecord);
+	return { relativePath, auditPath, ...(auditSyncWarning ? { auditSyncWarning } : {}), closed: true, endedAt, finalized: true };
 }
 
 export async function persistSessionState(
@@ -320,11 +339,12 @@ export async function persistSessionState(
 		lastInterruptedActionCheckpoint: existing.lastInterruptedActionCheckpoint,
 	};
 	const relativePath = await writeSessionRecord(repoRoot, sessionId, nextRecord);
-	const auditPath = await syncSessionAuditRecord(repoRoot, nextRecord);
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, nextRecord);
 
 	return {
 		relativePath,
 		auditPath,
+		...(auditSyncWarning ? { auditSyncWarning } : {}),
 		updated: true,
 	};
 }
@@ -368,10 +388,11 @@ export async function persistInterruptionEvent(
 	};
 
 	const relativePath = await writeSessionRecord(repoRoot, sessionId, nextRecord);
-	const auditPath = await syncSessionAuditRecord(repoRoot, nextRecord);
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, nextRecord);
 	return {
 		relativePath,
 		auditPath,
+		...(auditSyncWarning ? { auditSyncWarning } : {}),
 		updated: true,
 	};
 }
@@ -399,11 +420,12 @@ export async function appendSessionTimelineEvent(
 		updatedAt,
 	};
 	const relativePath = await writeSessionRecord(repoRoot, sessionId, nextRecord);
-	const auditPath = await syncSessionAuditRecord(repoRoot, nextRecord);
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, nextRecord);
 
 	return {
 		relativePath,
 		auditPath,
+		...(auditSyncWarning ? { auditSyncWarning } : {}),
 		updated: true,
 	};
 }
@@ -424,10 +446,11 @@ export async function persistSessionArtifacts(
 		updatedAt: new Date().toISOString(),
 	};
 	const relativePath = await writeSessionRecord(repoRoot, sessionId, nextRecord);
-	const auditPath = await syncSessionAuditRecord(repoRoot, nextRecord);
+	const { auditPath, auditSyncWarning } = await syncSessionAuditRecord(repoRoot, nextRecord);
 	return {
 		relativePath,
 		auditPath,
+		...(auditSyncWarning ? { auditSyncWarning } : {}),
 		updated: true,
 	};
 }
