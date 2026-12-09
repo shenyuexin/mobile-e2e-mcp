@@ -196,6 +196,8 @@ export interface ExplorerConfig {
 	rules?: ExplorerRuleConfig;
 	/** Opt-in PII/secret redaction applied across generated report artifacts. */
 	redaction?: ExplorerRedactionConfig;
+	/** Route runtime progress logs to stderr so stdout stays clean (e.g. `--json`). */
+	quiet?: boolean;
 }
 
 // ---------------------------------------------------------------------------

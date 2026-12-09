@@ -6,8 +6,9 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsup",
-    "test": "tsx --test tests/**/*.test.ts",
-    "test:watch": "tsx --test tests/**/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts tests/*/*.test.ts",
+    "test:watch": "node --import tsx --test tests/*.test.ts tests/*/*.test.ts",
+    "test:coverage": "bash ../../scripts/coverage.sh src",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

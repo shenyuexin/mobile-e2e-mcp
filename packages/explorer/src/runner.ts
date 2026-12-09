@@ -175,6 +175,9 @@ export async function runExplore(
     const saved = store.load();
     const defaults = buildDefaultConfig(input);
     config = saved ? { ...defaults, ...saved, ...input } : defaults;
+    if (input.quiet !== undefined) {
+      config.quiet = input.quiet;
+    }
     logRunner(`[RUNNER]   mode=${config.mode}, appId=${config.appId}, platform=${config.platform}`);
   } catch (err) {
     return failResult("config-load", startTime, err);
@@ -224,7 +227,7 @@ export async function runExplore(
   }
   try {
     const authResult = await checkAuth(
-      { auth: config.auth, appId: config.appId, platform: config.platform, launchEnv, seedUrl: config.seedUrl },
+      { auth: config.auth, appId: config.appId, platform: config.platform, launchEnv, seedUrl: config.seedUrl, quiet: config.quiet },
       mcp,
     );
     if (!authResult.success) {

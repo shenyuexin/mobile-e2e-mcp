@@ -319,6 +319,18 @@ export function buildDefaultConfig(
 	const skipPages = overrides.skipPages ?? DEFAULT_SKIP_PAGES;
 	const skipElements = overrides.skipElements ?? DEFAULT_SKIP_ELEMENTS;
 	const rules = overrides.rules;
+	const quiet = overrides.quiet;
+	const redaction = overrides.redaction;
+	const deviceId = overrides.deviceId;
+	const appBundlePath = overrides.appBundlePath;
+	const launchEnv = overrides.launchEnv;
+	const seedFlow = overrides.seedFlow;
+	const seedUrl = overrides.seedUrl;
+	const seedTapIds = overrides.seedTapIds;
+	const scopeContainerId = overrides.scopeContainerId;
+	const scopeBounds = overrides.scopeBounds;
+	const externalLinkMaxDepth = overrides.externalLinkMaxDepth;
+	const scope = overrides.scope;
 
 	return {
 		mode,
@@ -340,6 +352,18 @@ export function buildDefaultConfig(
 		skipPages,
 		skipElements,
 		rules,
+		quiet,
+		redaction,
+		deviceId,
+		appBundlePath,
+		launchEnv,
+		seedFlow,
+		seedUrl,
+		seedTapIds,
+		scopeContainerId,
+		scopeBounds,
+		externalLinkMaxDepth,
+		scope,
 	};
 }
 

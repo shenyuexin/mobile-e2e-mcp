@@ -148,6 +148,7 @@ const TIER1_TOOLS = [
   "describe_capabilities",
   "get_session_state",
   "navigate_back",
+  "press_key",
 ];
 
 function buildSyntheticPayload(toolName: string): Record<string, unknown> {
@@ -267,6 +268,17 @@ function buildSyntheticPayload(toolName: string): Record<string, unknown> {
         preBackTreeHash: "abc123",
         postBackTreeHash: "def456",
         pageTreeHashUnchanged: false,
+      };
+    case "press_key":
+      return {
+        dryRun: true,
+        runnerProfile: "native_macos",
+        key: "r",
+        modifiers: ["cmd", "shift"],
+        repeat: 1,
+        command: ["macos-ax-helper", "press-key", "--key", "r"],
+        exitCode: 0,
+        supportLevel: "full",
       };
     default:
       return {};

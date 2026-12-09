@@ -1129,7 +1129,7 @@ describe("explore engine recovery", () => {
       {
         ...createMockConfig(),
         editorEntryPolicy: "allow",
-        maxActionSuccessesPerContext: 3,
+        maxActionSuccessesPerContext: 1,
         maxPages: 10,
       },
       mcp,
@@ -1525,6 +1525,7 @@ describe("explore engine recovery", () => {
 
     const config = {
       ...createMockConfig(),
+      mode: "scoped" as const,
       platform: "android-device" as const,
       appId: "com.android.settings",
       maxPages: 12,
@@ -1673,8 +1674,8 @@ describe("explore engine recovery", () => {
   it("dismisses Account nickname dialog via Cancel-first backtrack instead of exploring inside it", async () => {
     const pages = {
       Settings: makePageInApp("com.android.settings", "Settings", ["Account"]),
-      Profile: makePageInApp("com.bbk.account", "Profile", ["Profile picture"]),
-      "Profile picture": makePageInApp("com.bbk.account", "Profile picture", ["Account nickname"]),
+      Me: makePageInApp("com.bbk.account", "Me", ["Profile picture"]),
+      Avatar: makePageInApp("com.bbk.account", "Avatar", ["Account nickname"]),
       "Account nickname": makePageInApp("com.bbk.account", "Account nickname", ["OK", "Cancel"]),
     } satisfies Record<string, UiHierarchy>;
 
@@ -1684,6 +1685,7 @@ describe("explore engine recovery", () => {
 
     const config = {
       ...createMockConfig(),
+      mode: "scoped" as const,
       platform: "android-device" as const,
       appId: "com.android.settings",
       externalLinkMaxDepth: 1,
@@ -1699,28 +1701,28 @@ describe("explore engine recovery", () => {
     tapElement: async (args) => {
       const label = args.contentDesc ?? args.text ?? args.resourceId ?? "unknown";
       tapLog.push({ page: currentPage, label });
-    
+
       if (currentPage === "Settings" && label === "Account") {
-        currentPage = "Profile";
-      } else if (currentPage === "Profile" && label === "Profile picture") {
-        currentPage = "Profile picture";
-      } else if (currentPage === "Profile picture" && label === "Account nickname") {
+        currentPage = "Me";
+      } else if (currentPage === "Me" && label === "Profile picture") {
+        currentPage = "Avatar";
+      } else if (currentPage === "Avatar" && label === "Account nickname") {
         currentPage = "Account nickname";
       }
-    
+
       return okResult({ tapped: true } as any);
     },
     navigateBack: async (args) => {
       backLog.push({ page: currentPage, target: args?.parentPageTitle });
       if (currentPage === "Account nickname") {
-        currentPage = "Profile picture";
+        currentPage = "Avatar";
         return okResult({ navigated: true } as any);
       }
-      if (currentPage === "Profile picture" && args?.parentPageTitle === "Profile") {
-        currentPage = "Profile";
+      if (currentPage === "Avatar" && args?.parentPageTitle === "Me") {
+        currentPage = "Me";
         return okResult({ navigated: true } as any);
       }
-      if (currentPage === "Profile" && args?.parentPageTitle === "Settings") {
+      if (currentPage === "Me" && args?.parentPageTitle === "Settings") {
         currentPage = "Settings";
         return okResult({ navigated: true } as any);
       }
@@ -1750,8 +1752,8 @@ describe("explore engine recovery", () => {
   it("records stateful create-address branch as reached but not expanded when policy is skip", async () => {
     const pages = {
       Settings: makePageInApp("com.android.settings", "Settings", ["Account"]),
-      Profile: makePageInApp("com.bbk.account", "Profile", ["Manage shipping addresses"]),
-      "Manage shipping addresses": makePageInApp("com.bbk.account", "Manage shipping addresses", ["Create shipping address"]),
+      Me: makePageInApp("com.bbk.account", "Me", ["Shipping"]),
+      Shipping: makePageInApp("com.bbk.account", "Shipping", ["Create shipping address"]),
       "Create shipping address": makePageInApp("com.bbk.account", "Create shipping address", ["Select country/region", "Address line 1"]),
     } satisfies Record<string, UiHierarchy>;
 
@@ -1761,6 +1763,7 @@ describe("explore engine recovery", () => {
 
     const config = {
       ...createMockConfig(),
+      mode: "scoped" as const,
       platform: "android-device" as const,
       appId: "com.android.settings",
       externalLinkMaxDepth: 1,
@@ -1779,10 +1782,10 @@ describe("explore engine recovery", () => {
       tapLog.push({ page: currentPage, label });
     
       if (currentPage === "Settings" && label === "Account") {
-        currentPage = "Profile";
-      } else if (currentPage === "Profile" && label === "Manage shipping addresses") {
-        currentPage = "Manage shipping addresses";
-      } else if (currentPage === "Manage shipping addresses" && label === "Create shipping address") {
+        currentPage = "Me";
+      } else if (currentPage === "Me" && label === "Shipping") {
+        currentPage = "Shipping";
+      } else if (currentPage === "Shipping" && label === "Create shipping address") {
         currentPage = "Create shipping address";
       }
     
@@ -1791,14 +1794,14 @@ describe("explore engine recovery", () => {
     navigateBack: async (args) => {
       backLog.push({ page: currentPage, target: args?.parentPageTitle });
       if (currentPage === "Create shipping address") {
-        currentPage = "Manage shipping addresses";
+        currentPage = "Shipping";
         return okResult({ navigated: true } as any);
       }
-      if (currentPage === "Manage shipping addresses" && args?.parentPageTitle === "Profile") {
-        currentPage = "Profile";
+      if (currentPage === "Shipping" && args?.parentPageTitle === "Me") {
+        currentPage = "Me";
         return okResult({ navigated: true } as any);
       }
-      if (currentPage === "Profile" && args?.parentPageTitle === "Settings") {
+      if (currentPage === "Me" && args?.parentPageTitle === "Settings") {
         currentPage = "Settings";
         return okResult({ navigated: true } as any);
       }
@@ -1814,8 +1817,8 @@ describe("explore engine recovery", () => {
 
     assert.ok(createAddressEntry);
     assert.equal(createAddressEntry?.explorationStatus, "reached-not-expanded");
-    assert.equal(createAddressEntry?.stoppedByPolicy, "statefulFormPolicy:skip");
-    assert.equal(createAddressEntry?.ruleFamily, "stateful_form_entry");
+    assert.equal(createAddressEntry?.stoppedByPolicy, "pageContext:stateful-form");
+    assert.equal(createAddressEntry?.ruleFamily, "stateful-form");
     assert.equal(createAddressEntry?.recoveryMethod, "backtrack-cancel-first");
     assert.equal(
       tapLog.some((entry) => entry.page === "Create shipping address" && entry.label === "Select country/region"),

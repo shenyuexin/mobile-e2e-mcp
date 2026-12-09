@@ -112,6 +112,13 @@ export async function explore(
 		startedAt?: string;
 	},
 ): Promise<ExplorationResult> {
+	const logEngine = (...args: unknown[]): void => {
+		if (config.quiet) {
+			console.error(...args);
+		} else {
+			console.log(...args);
+		}
+	};
 	const visited = new PageRegistry();
 	const failed = new FailureLog();
 	const circuitBreaker = createCircuitBreaker();
@@ -129,7 +136,7 @@ export async function explore(
 
 	const snapshotter = createSnapshotter(mcp);
 	const tapper = createTapExecutor(mcp);
-	const backtracker = createBacktracker(mcp, config.platform, config.appId);
+	const backtracker = createBacktracker(mcp, config.platform, config.appId, { quiet: config.quiet });
 	const stateGraph = createStateGraph();
 	const ruleRegistry = buildExplorerRuleRegistry(config);
 
@@ -215,17 +222,17 @@ export async function explore(
 
 	// Initial snapshot
 	let initialSnapshot = await snapshotter.captureSnapshot(config);
-	console.log(
+	logEngine(
 		`[ENGINE] Home page: screenId=${initialSnapshot.screenId}, screenTitle="${initialSnapshot.screenTitle || "(empty)"}", clickable=${initialSnapshot.clickableElements.length}, pageType=${pageTypeOf(initialSnapshot)}`,
 	);
 	if (initialSnapshot.clickableElements.length > 0) {
 		const first = initialSnapshot.clickableElements[0];
-		console.log(
+		logEngine(
 			`[ENGINE] First element: label="${first.label}", elementType="${first.elementType}"`,
 		);
 		// Print all clickable element labels
 		for (const el of initialSnapshot.clickableElements.slice(0, 15)) {
-			console.log(
+			logEngine(
 				`  clickable: "${el.label.slice(0, 40)}" (${el.elementType})`,
 			);
 		}
@@ -236,7 +243,7 @@ export async function explore(
 	// This comparison works universally because we compare the extracted identity
 	// from the UI tree, not the config.appId (which may differ in format).
 	const targetAppId = initialSnapshot.appId ?? config.appId;
-	console.log(`[ENGINE] Target app identity: ${targetAppId}`);
+	logEngine(`[ENGINE] Target app identity: ${targetAppId}`);
 
 	// Track current app identity — updated on each navigation.
 	// App switch handling only triggers when this value changes.
@@ -267,7 +274,7 @@ export async function explore(
 		[],
 	);
 	if (initialPageAction.type === "gated") {
-		console.log(formatPageContextDecisionLog(initialPageAction));
+		logEngine(formatPageContextDecisionLog(initialPageAction));
 		markSnapshotAsGated(
 			initialSnapshot,
 			initialPageAction,
@@ -357,7 +364,7 @@ export async function explore(
 	) {
 		const frame = stack[stack.length - 1]; // PEEK (don't pop)
 		let currentSegmentElements = getCurrentSegmentElements(frame);
-		console.log(
+		logEngine(
 			`[FRAME-LOOP] depth=${frame.depth}, stack=${stack.length}, cursor=${frame.elementIndex}/${currentSegmentElements.length}, ` +
 				`frameTitle="${frame.state.screenTitle ?? "(none)"}", frameScreenId="${frame.state.screenId ?? "(none)"}"` +
 				(frame.scrollState
@@ -376,7 +383,7 @@ export async function explore(
 			);
 
 			if (!alignedBeforeTap) {
-				console.log(
+				logEngine(
 					`[FRAME-GUARD] mismatch detected before tap: expected="${frame.state.screenTitle ?? frame.state.screenId}", ` +
 						`parent="${frame.parentTitle ?? "(none)"}"`,
 				);
@@ -388,7 +395,7 @@ export async function explore(
 						? await captureAndReconcileVisiblePage()
 						: undefined;
 				if (resumedAfterRecovery && resumedAfterRecovery !== frame) {
-					console.log(
+					logEngine(
 						`[FRAME-GUARD] recovered by reconciling to ancestor "${resumedAfterRecovery.state.screenTitle ?? resumedAfterRecovery.state.screenId ?? "(unknown)"}"`,
 					);
 					continue;
@@ -406,7 +413,7 @@ export async function explore(
 						frame.depth === 0 &&
 						frame.elementIndex >= frame.elements.length
 					) {
-						console.log(
+						logEngine(
 							`[FRAME-GUARD] Home page elements exhausted. Exploration complete.`,
 						);
 						break;
@@ -417,7 +424,7 @@ export async function explore(
 						frame.elementIndex >= getCurrentSegmentElements(frame).length &&
 						areFramesExhausted(stack.slice(0, -1));
 					if (exhaustedTail) {
-						console.log(
+						logEngine(
 							`[FRAME-GUARD] mismatch after exhausted tail; dropping frame depth=${frame.depth} ` +
 								`title="${frame.state.screenTitle ?? "(unknown)"}" without recording failure`,
 						);
@@ -437,7 +444,7 @@ export async function explore(
 					});
 
 					if (frame.depth === 0) {
-						console.log(
+						logEngine(
 							`[FRAME-GUARD] Home page recovery failed. Attempting launch_app to restart...`,
 						);
 						try {
@@ -451,7 +458,7 @@ export async function explore(
 							}
 
 							const returnSnapshot = await snapshotter.captureSnapshot(config);
-							console.log(
+							logEngine(
 								`[FRAME-GUARD] launchApp returned to: ${returnSnapshot.screenTitle || "(unknown)"}`,
 							);
 
@@ -461,7 +468,7 @@ export async function explore(
 								expectedHomeStructureHash,
 							);
 							if (!alignedAfterLaunch) {
-								console.log(
+								logEngine(
 									`[FRAME-GUARD] launchApp did not restore home page. Aborting.`,
 								);
 								recoveryAbortReason = `Home recovery failed: launchApp did not restore expected page`;
@@ -476,11 +483,11 @@ export async function explore(
 								returnSnapshot.screenId,
 								returnSnapshot.uiTree,
 							);
-							console.log(
+							logEngine(
 								`[FRAME-GUARD] Home page recovered via launchApp. Continuing exploration.`,
 							);
 						} catch (err) {
-							console.log(`[FRAME-GUARD] launchApp failed: ${err}. Aborting.`);
+							logEngine(`[FRAME-GUARD] launchApp failed: ${err}. Aborting.`);
 							stateGraph.registerTransition({
 								from: currentStateNode.id,
 								kind: "home",
@@ -494,14 +501,14 @@ export async function explore(
 						}
 					}
 
-					console.log(
+					logEngine(
 						`[FRAME-GUARD] BACKTRACK_MISMATCH, popping frame depth=${frame.depth} title="${frame.state.screenTitle ?? "(unknown)"}"`,
 					);
 					stack.pop();
 					continue;
 				}
 
-				console.log(
+				logEngine(
 					`[FRAME-GUARD] recovered frame alignment for "${frame.state.screenTitle ?? frame.state.screenId}"`,
 				);
 			}
@@ -536,7 +543,7 @@ export async function explore(
 							? await captureAndReconcileVisiblePage()
 							: undefined;
 					if (resumedFrame) {
-						console.log(
+						logEngine(
 							`[DEDUP-RETURN] Reconciled stack to page "${resumedFrame.state.screenTitle ?? resumedFrame.state.screenId ?? "(unknown)"}" at depth=${resumedFrame.depth}`,
 						);
 					}
@@ -555,7 +562,7 @@ export async function explore(
 				frame.path,
 			);
 			if (pageAction.type === "gated") {
-				console.log(
+				logEngine(
 					`[PAGE-CONTEXT] gated page at depth=${frame.depth}, title="${snapshot.screenTitle ?? snapshot.screenId}", ` +
 						`reason="${pageAction.reason}"`,
 				);
@@ -611,7 +618,7 @@ export async function explore(
 			});
 			snapshot.ruleDecisions = frameRuleDecisions;
 			const skippedCount = rawElements.length - frame.elements.length;
-			console.log(
+			logEngine(
 				`[FRAME-ELEMENTS] depth=${frame.depth}, title="${snapshot.screenTitle ?? snapshot.screenId ?? "(unknown)"}", ` +
 					`count=${frame.elements.length}, labels=${JSON.stringify(frame.elements.map((candidate) => candidate.label))}` +
 					(skippedCount > 0 ? `, skipped=${skippedCount}` : ""),
@@ -636,7 +643,7 @@ export async function explore(
 				platform: config.platform,
 				snapshot,
 			});
-			console.log(
+			logEngine(
 				`[SAMPLING-DEBUG] path=[${frame.path.join(", ")}], title="${frame.state.screenTitle}", mode="${config.mode}", rules=${ruleRegistry.rules.length}, matched=${matchedRule.matched ? "yes" : "no"}`,
 			);
 			if (
@@ -691,7 +698,7 @@ export async function explore(
 						exploredLabels: selectedElements.map((el) => el.label),
 						skippedLabels,
 					};
-					console.log(
+					logEngine(
 						`[SAMPLING] Rule matched: "${matchedRule.ruleId ?? "unknown"}" — ` +
 							`reducing ${originalCount} children to ${frame.elements.length} representative(s)`,
 					);
@@ -704,7 +711,7 @@ export async function explore(
 			currentSegmentElements = getCurrentSegmentElements(frame);
 
 			if (shouldGateExternalAppFrame(frame, config.externalLinkMaxDepth ?? 1)) {
-				console.log(
+				logEngine(
 					`[APP-SWITCH] Foreign app page at depth=${frame.depth}, title="${snapshot.screenTitle ?? snapshot.screenId}" — ` +
 						`marking as reached-not-expanded (foreign_app_boundary)`,
 				);
@@ -738,7 +745,7 @@ export async function explore(
 						await backtracker.navigateBack(frame.parentTitle);
 						const resumedFrame = await captureAndReconcileVisiblePage();
 						if (resumedFrame) {
-							console.log(
+							logEngine(
 								`[APP-SWITCH] Returned to parent page "${resumedFrame.state.screenTitle ?? resumedFrame.state.screenId ?? "(unknown)"}" at depth=${resumedFrame.depth}`,
 							);
 						}
@@ -789,7 +796,7 @@ export async function explore(
 					segResult.newElements.length > 0
 				) {
 					frame.elementIndex = 0;
-					console.log(
+					logEngine(
 						`[SCROLL-SEGMENT] Exploring segment ${frame.scrollState.segmentIndex} ` +
 							`with ${segResult.newElements.length} elements`,
 					);
@@ -807,25 +814,25 @@ export async function explore(
 				}
 
 				// No more segments of any axis — fall through to pop
-				console.log(
+				logEngine(
 					`[SCROLL-SEGMENT] No more segments for "${frame.state.screenTitle ?? "(none)"}"`,
 				);
 			}
 
 			const expectedAfterAction = frame.parentTitle ?? "(root)";
-			console.log(
+			logEngine(
 				`[FRAME-PLAN] depth=${frame.depth}, stack=${stack.length}, cursor=${frame.elementIndex}/${currentSegmentElements.length}, ` +
 					`current="${currentLabelForPlan}", expected="${expectedAfterAction}", nextAction=pop frame and backtrack`,
 			);
 
 			// All elements explored — pop and backtrack
 			stack.pop();
-			console.log(
+			logEngine(
 				`[POP] Frame "${frame.state.screenTitle || "(none)"}" all ${frame.elements.length} elements explored. Stack now: ${stack.length}`,
 			);
 			if (stack.length > 0) {
 				const newFrame = stack[stack.length - 1];
-				console.log(
+				logEngine(
 					`[POP] Next frame: depth=${newFrame.depth}, cursor=${newFrame.elementIndex}/${newFrame.elements.length}, title="${newFrame.state.screenTitle || "(none)"}"`,
 				);
 			}
@@ -865,11 +872,11 @@ export async function explore(
 					continue;
 				}
 
-				console.log(
+				logEngine(
 					`[APP-SWITCH] Returned to ${currentAppId} — launchApp preserves app state`,
 				);
 				if (result.resumedFrame) {
-					console.log(
+					logEngine(
 						`[APP-SWITCH] Reconciled stack to page "${result.resumedFrame.state.screenTitle || "(unknown)"}" at depth=${result.resumedFrame.depth}`,
 					);
 				}
@@ -881,7 +888,7 @@ export async function explore(
 						? await captureAndReconcileVisiblePage()
 						: undefined;
 				if (resumedFrame) {
-					console.log(
+					logEngine(
 						`[POP-RETURN] Reconciled stack to page "${resumedFrame.state.screenTitle ?? resumedFrame.state.screenId ?? "(unknown)"}" at depth=${resumedFrame.depth}`,
 					);
 				}
@@ -893,7 +900,7 @@ export async function explore(
 		while (frame.elementIndex < currentSegmentElements.length) {
 			const candidate = currentSegmentElements[frame.elementIndex];
 			if (frame.noOpElements?.has(candidate.label)) {
-				console.log(
+				logEngine(
 					`[NO-OP-SKIP] skipping known no-op element "${candidate.label.slice(0, 40)}" ` +
 						`at index=${frame.elementIndex}/${currentSegmentElements.length}`,
 				);
@@ -901,7 +908,7 @@ export async function explore(
 				continue;
 			}
 			if (!hasActionBudget(frame, candidate.label)) {
-				console.log(
+				logEngine(
 					`[ACTION-BUDGET-SKIP] skipping "${candidate.label.slice(0, 40)}" ` +
 						`on "${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}" after ` +
 						`${actionSuccessLimit} successful action(s) in this context`,
@@ -923,7 +930,7 @@ export async function explore(
 		if (frame.scrollState && frame.scrollState.segmentIndex > 0) {
 			const restored = await restoreSegment(mcp, frame, config);
 			if (!restored) {
-				console.log(
+				logEngine(
 					`[SCROLL-RESTORE] Giving up on segment ${frame.scrollState.segmentIndex} — ` +
 						`skipping remaining elements`,
 				);
@@ -932,16 +939,16 @@ export async function explore(
 			}
 		}
 
-		console.log(
+		logEngine(
 			`[FRAME-PLAN] depth=${frame.depth}, stack=${stack.length}, cursor=${frame.elementIndex}/${frame.elements.length}, ` +
 				`current="${currentLabelForPlan}", expected="${expectedAfterAction}", nextAction=tap "${expectedAfterAction}"`,
 		);
-		console.log(
+		logEngine(
 			`[FRAME-NEXT] current="${currentLabelForPlan}", expected="${expectedAfterAction}", action=tap "${expectedAfterAction}"`,
 		);
 
 		frame.elementIndex++; // advance cursor (even if this one fails)
-		console.log(
+		logEngine(
 			`[ACTION-START] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 				`from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
 				`expected="${expectedAfterAction}", ` +
@@ -957,7 +964,7 @@ export async function explore(
 		);
 
 		while (!elementResult.success) {
-			console.log(
+			logEngine(
 				`[ACTION-RESULT] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 					`expected="${expectedAfterAction}", ` +
 					`status=failed, from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
@@ -1016,7 +1023,7 @@ export async function explore(
 			const isExternalLink = element.isExternalLink ?? false;
 
 			if (isExternalLink) {
-				console.log(
+				logEngine(
 					`[EXTERNAL-LINK] Tapped "${element.label}" — waiting 2s for potential app switch...`,
 				);
 				const settleTimeoutMs = getBoundedTimeoutMs(2000);
@@ -1027,7 +1034,7 @@ export async function explore(
 				// Capture snapshot to detect app switching
 				const nextStateSnapshot = await snapshotter.captureSnapshot(config);
 				transitionLifecycle.postStateObserved += 1;
-				console.log(
+				logEngine(
 					`[ACTION-RESULT] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 						`expected="${expectedAfterAction}", ` +
 						`status=success, from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
@@ -1040,7 +1047,7 @@ export async function explore(
 					nextStateSnapshot.appId !== currentAppId;
 
 				if (isAppSwitched) {
-					console.log(
+					logEngine(
 						`[APP-SWITCH] In external app — immediately launching target app to return...`,
 					);
 					await mcp.launchApp({ appId: config.appId });
@@ -1061,12 +1068,12 @@ export async function explore(
 						targetAppId,
 					);
 					if (resumedFrame) {
-						console.log(
+						logEngine(
 							`[EXTERNAL-LINK] Reconciled stack to page "${resumedFrame.state.screenTitle || "(unknown)"}" at depth=${resumedFrame.depth}`,
 						);
 					}
 				} else {
-					console.log(
+					logEngine(
 						`[EXTERNAL-LINK] No app switch detected (stayed in ${nextStateSnapshot.appId})`,
 					);
 				}
@@ -1087,7 +1094,7 @@ export async function explore(
 					nextStateSnapshot.recoveryMethod = 'launch-app-return';
 				}
 
-				console.log(
+				logEngine(
 					`[EXTERNAL-LINK] External link detected. Returning immediately...`,
 				);
 
@@ -1099,15 +1106,15 @@ export async function explore(
 
 				// Do NOT push child frame for external app.
 				// Just continue from the current frame — it will pop naturally.
-				console.log(
+				logEngine(
 					`[EXTERNAL-LINK] External link recorded, continuing from current frame`,
 				);
-				console.log(
+				logEngine(
 					`[EXTERNAL-LINK] Current frame after: title="${frame.state.screenTitle}", elements=${frame.elements.length}, cursor=${frame.elementIndex}/${frame.elements.length}`,
 				);
 				// Log remaining elements
 				for (let i = frame.elementIndex; i < frame.elements.length; i++) {
-					console.log(
+					logEngine(
 						`[EXTERNAL-LINK] Remaining element[${i}]: "${frame.elements[i].label.slice(0, 40)}"`,
 					);
 				}
@@ -1125,7 +1132,7 @@ export async function explore(
 			// Normal in-app navigation
 			const nextStateSnapshot = await snapshotter.captureSnapshot(config);
 			transitionLifecycle.postStateObserved += 1;
-			console.log(
+			logEngine(
 				`[ACTION-RESULT] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 					`expected="${expectedAfterAction}", ` +
 					`status=success, from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
@@ -1140,7 +1147,7 @@ export async function explore(
 				[...frame.path, element.label],
 			);
 			if (pageAction.type === "gated") {
-				console.log(
+				logEngine(
 					`[PAGE-CONTEXT] gated page after tap "${element.label.slice(0, 40)}": ` +
 						`title="${nextStateSnapshot.screenTitle ?? nextStateSnapshot.screenId}", reason="${pageAction.reason}"`,
 				);
@@ -1177,12 +1184,12 @@ export async function explore(
 							allowRootReset: false,
 						});
 						if (resumedFrame) {
-							console.log(
+							logEngine(
 								`[PAGE-CONTEXT] cancel-first recovered to "${resumedFrame.state.screenTitle ?? resumedFrame.state.screenId ?? "(unknown)"}" at depth=${resumedFrame.depth}`,
 							);
 							continue;
 						}
-						console.log(
+						logEngine(
 							`[PAGE-CONTEXT] cancel-first landed on intermediate page not in stack; ` +
 								`falling through to navigateBack for chained recovery`,
 						);
@@ -1202,7 +1209,7 @@ export async function explore(
 				snapshot: nextStateSnapshot,
 			});
 			if (statefulRuleDecision.matched && statefulRuleDecision.category === "stateful-form") {
-				console.log(
+				logEngine(
 					`[STATEFUL-SKIP] Reached stateful form-entry branch "${nextStateSnapshot.screenTitle ?? element.label}"; ` +
 						`recording visit without expansion`,
 				);
@@ -1262,7 +1269,7 @@ export async function explore(
 				nextStateSnapshot.appId !== undefined &&
 				nextStateSnapshot.appId !== currentAppId;
 			if (isAppSwitched) {
-				console.log(
+				logEngine(
 					`[APP-SWITCH] Detected: ${currentAppId} -> ${nextStateSnapshot.appId} (via "${element.label}")`,
 				);
 				currentAppId = nextStateSnapshot.appId ?? currentAppId; // Update current app identity
@@ -1270,14 +1277,14 @@ export async function explore(
 
 			if (!navValidation.navigated) {
 				if (navValidation.shouldDismissDialog) {
-					console.log(
+					logEngine(
 						`[ACTION-RESULT] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 							`expected="${expectedAfterAction}", ` +
 							`status=partial, from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
 							`to="${nextStateSnapshot.screenTitle ?? nextStateSnapshot.screenId}", reason="${navValidation.reason}"`,
 					);
 				} else {
-					console.log(
+					logEngine(
 						`[ACTION-RESULT] action=tap_element, label="${element.label.slice(0, 40)}", ` +
 							`expected="${expectedAfterAction}", ` +
 							`status=partial, from="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
@@ -1287,19 +1294,19 @@ export async function explore(
 				// Record this as a page-level failure for circuit breaker tracking
 				const pageOpen = recordPageFailure(circuitBreaker);
 				if (pageOpen) {
-					console.log(
+					logEngine(
 						`[CIRCUIT-BREAKER] Page ${frame.state.screenId} exceeded failure threshold (${circuitBreaker.currentPageFailures}/${circuitBreaker.threshold})`,
 					);
 					if (
 						frame.scrollState?.enabled &&
 						frame.elementIndex >= currentSegmentElements.length
 					) {
-						console.log(
+						logEngine(
 							`[PAGE-SKIP] Skipping remaining visible segment elements on "${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}" after repeated non-navigation actions; preserving scroll discovery`,
 						);
 						frame.elementIndex = currentSegmentElements.length;
 					} else {
-						console.log(
+						logEngine(
 							`[PAGE-SKIP] Skipping remaining elements on "${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}" after repeated non-navigation actions`,
 						);
 						frame.elementIndex = frame.elements.length;
@@ -1333,7 +1340,7 @@ export async function explore(
 				(nextStateSnapshot.appId !== undefined &&
 					nextStateSnapshot.appId !== targetAppId);
 			if (isExternalApp) {
-				console.log(
+				logEngine(
 					`[APP-SWITCH] In external app: ${nextStateSnapshot.appId} (via "${element.label}") — will explore via DFS with isExternalApp flag`,
 				);
 				nextStateSnapshot.isExternalApp = true;
@@ -1350,7 +1357,7 @@ export async function explore(
 				const logPrefix = element.isPseudoNavigation
 					? "[PSEUDO-NAV]"
 					: "[SCREEN-DRIFT]";
-				console.log(
+				logEngine(
 					`${logPrefix} "${element.label}" changed state on "${frame.state.screenTitle ?? "(unknown)"}" ` +
 						`without page transition — updating current frame instead of pushing child`,
 				);
@@ -1373,11 +1380,11 @@ export async function explore(
 				const remainingSiblingLabels = frame.elements
 					.slice(frame.elementIndex)
 					.map((candidate) => candidate.label);
-				console.log(
+				logEngine(
 					`[FRAME-RESUME-CONTEXT] frameTitle="${frame.state.screenTitle ?? frame.state.screenId ?? "(unknown)"}", ` +
 						`cursor=${frame.elementIndex}/${frame.elements.length}, remainingLabels=${JSON.stringify(remainingSiblingLabels)}`,
 				);
-				console.log(
+				logEngine(
 					`[FRAME-RESUME] "${element.label}" returned to ancestor frame depth=${ancestorFrameIndex} ` +
 						`title="${stack[ancestorFrameIndex].state.screenTitle ?? "(none)"}"`,
 				);
@@ -1427,7 +1434,7 @@ export async function explore(
 			const childDepth = frame.depth + 1;
 
 			// Push child frame for immediate exploration in next iteration
-			console.log(
+			logEngine(
 				`[FRAME-PUSH] Creating child frame for "${nextStateSnapshot.screenTitle}", parentTitle="${frame.state.screenTitle ?? frame.parentTitle}", parentFrameTitle="${frame.state.screenTitle}"`,
 			);
 			stack.push({

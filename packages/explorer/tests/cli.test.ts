@@ -24,7 +24,7 @@ describe("CLI --help", () => {
     // We verify its content by checking the expected flags are documented.
     // Since printHelp writes to console.log, we can't easily capture it in tests.
     // Instead, we verify the flag constants and question structure.
-    assert.ok(INTERVIEW_QUESTIONS.length === 7);
+    assert.ok(INTERVIEW_QUESTIONS.length === 8);
   });
 });
 

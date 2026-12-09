@@ -46,6 +46,13 @@ export async function attemptHorizontalDiscovery(
   frame: Frame,
   config: ExplorerConfig,
 ): Promise<boolean> {
+  const logProgress = (...args: unknown[]): void => {
+    if (config.quiet) {
+      console.error(...args);
+    } else {
+      console.log(...args);
+    }
+  };
   if (!frame.scrollState?.enabled) {
     return false;
   }
@@ -70,10 +77,10 @@ export async function attemptHorizontalDiscovery(
     return false;
   }
 
-  console.log(`[SCROLL-AXIS] Vertical exhausted. Attempting horizontal discovery...`);
+  logProgress(`[SCROLL-AXIS] Vertical exhausted. Attempting horizontal discovery...`);
   const probeResult = await performBoundedProbe(mcp, frame, config, candidates);
   if (!probeResult.enabled) {
-    console.log(`[SCROLL-AXIS] Horizontal probe disabled: ${probeResult.disabledReason ?? "unknown"}`);
+    logProgress(`[SCROLL-AXIS] Horizontal probe disabled: ${probeResult.disabledReason ?? "unknown"}`);
     return false;
   }
 
@@ -101,6 +108,6 @@ export async function attemptHorizontalDiscovery(
   };
 
   startHorizontalScrollState(frame, currentSnapshot, config, probeResult);
-  console.log(`[SCROLL-AXIS] Switched to horizontal exploration`);
+  logProgress(`[SCROLL-AXIS] Switched to horizontal exploration`);
   return true;
 }

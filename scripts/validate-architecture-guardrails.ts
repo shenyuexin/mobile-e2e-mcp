@@ -292,12 +292,40 @@ async function checkToolCatalogDrift(ctx: CheckContext): Promise<GuardrailFindin
 
   const mcpContent = await readFile(mcpIndexPath, "utf-8");
 
-  // Extract tool names from defineToolDescriptor calls
+  // Resolve TOOL_NAMES.<key> constants from the canonical contracts source.
+  const toolNamesPath = path.join(ctx.repoRoot, "packages/contracts/src/constants/tool-names.ts");
+  const toolNameConstants = new Map<string, string>();
+  if (existsSync(toolNamesPath)) {
+    const toolNamesContent = await readFile(toolNamesPath, "utf-8");
+    const constantRegex = /^\s*([A-Za-z0-9_]+):\s*"([^"]+)"/gm;
+    let constantMatch;
+    while ((constantMatch = constantRegex.exec(toolNamesContent)) !== null) {
+      toolNameConstants.set(constantMatch[1], constantMatch[2]);
+    }
+  }
+
+  // Extract tool names from defineToolDescriptor calls, resolving both
+  // string literals (name: "tool_name") and TOOL_NAMES.<key> references.
   const toolNameRegex = /defineToolDescriptor\(\s*\{\s*name:\s*"([^"]+)"/g;
+  const toolNameRefRegex = /defineToolDescriptor\(\s*\{\s*name:\s*TOOL_NAMES\.([A-Za-z0-9_]+)/g;
   const registeredTools = new Set<string>();
   let match;
   while ((match = toolNameRegex.exec(mcpContent)) !== null) {
     registeredTools.add(match[1]);
+  }
+  while ((match = toolNameRefRegex.exec(mcpContent)) !== null) {
+    const resolved = toolNameConstants.get(match[1]);
+    if (resolved) {
+      registeredTools.add(resolved);
+    } else {
+      findings.push({
+        rule: "tool-catalog-parse-failure",
+        severity: "warn",
+        file: "packages/mcp-server/src/index.ts",
+        detail: `TOOL_NAMES.${match[1]} could not be resolved from packages/contracts/src/constants/tool-names.ts.`,
+        suggestion: "Add the missing TOOL_NAMES entry or verify the constants file format.",
+      });
+    }
   }
 
   if (registeredTools.size === 0) {
@@ -396,6 +424,95 @@ async function checkPrTemplateCompleteness(ctx: CheckContext): Promise<Guardrail
   return findings;
 }
 
+/**
+ * Check 7: No app-specific runtime leakage.
+ * Runtime sources under each package src/ tree must stay vendor-neutral OSS code:
+ * hardcoded product/customer strings (e.g. a specific app name or its
+ * storage-engine brand) do not belong in shared runtime paths.
+ */
+const APP_SPECIFIC_RUNTIME_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  {
+    pattern: /\/Users\/(?!alice|bob|dev|example|runner|user|\[REDACTED)[A-Za-z0-9._-]+\//,
+    label: "personal macOS home path",
+  },
+  {
+    pattern: /\/home\/(?!alice|bob|dev|example|runner|user|ubuntu|\[REDACTED)[A-Za-z0-9._-]+\//,
+    label: "personal Linux home path",
+  },
+];
+
+function resolveAppSpecificRuntimePatterns(): Array<{ pattern: RegExp; label: string }> {
+  const denylist = (process.env.M2E_RELEASE_PRIVACY_DENYLIST ?? "")
+    .split(",")
+    .map((term) => term.trim())
+    .filter((term) => term.length > 0)
+    .map((term) => ({
+      pattern: new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"),
+      label: term,
+    }));
+  return [...APP_SPECIFIC_RUNTIME_PATTERNS, ...denylist];
+}
+
+async function collectSourceFiles(dir: string): Promise<string[]> {
+  const files: string[] = [];
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return files;
+  }
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
+      files.push(...(await collectSourceFiles(fullPath)));
+    } else if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts")) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+async function checkNoAppSpecificRuntimeLeakage(ctx: CheckContext): Promise<GuardrailFinding[]> {
+  const findings: GuardrailFinding[] = [];
+  const runtimePatterns = resolveAppSpecificRuntimePatterns();
+  const packagesDir = path.join(ctx.repoRoot, "packages");
+  if (!existsSync(packagesDir)) return findings;
+
+  const packageEntries = await readdir(packagesDir, { withFileTypes: true });
+  for (const pkg of packageEntries) {
+    if (!pkg.isDirectory()) continue;
+    const srcDir = path.join(packagesDir, pkg.name, "src");
+    if (!existsSync(srcDir)) continue;
+
+    const files = await collectSourceFiles(srcDir);
+    for (const file of files) {
+      const relPath = relativePath(ctx.repoRoot, file);
+      // Tests are excluded: only runtime sources under src are scanned.
+      if (relPath.includes("/test/") || relPath.includes("/tests/") || /\.test\.ts$/.test(relPath)) {
+        continue;
+      }
+      const content = await readFile(file, "utf-8");
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        for (const { pattern, label } of runtimePatterns) {
+          if (pattern.test(lines[i])) {
+            findings.push({
+              rule: "no-app-specific-runtime-leakage",
+              severity: "fail",
+              file: relPath,
+              detail: `Line ~${i + 1}: hardcoded app-specific string "${label}" in runtime source.`,
+              suggestion: "Replace product/customer-specific wording with vendor-neutral OSS terminology.",
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return findings;
+}
+
 // ─── Main Runner ─────────────────────────────────────────────────────────────
 
 async function runAllChecks(ctx: CheckContext): Promise<GuardrailResult> {
@@ -408,6 +525,7 @@ async function runAllChecks(ctx: CheckContext): Promise<GuardrailResult> {
     { name: "Dependency direction", check: checkDependencyDirection },
     { name: "Tool catalog drift", check: checkToolCatalogDrift },
     { name: "PR template completeness", check: checkPrTemplateCompleteness },
+    { name: "No app-specific runtime leakage", check: checkNoAppSpecificRuntimeLeakage },
   ];
 
   for (const { name, check } of checks) {

@@ -67,11 +67,18 @@ function looksLikeSettingsHome(texts: string[]): boolean {
  * Run auth pre-flight checks.
  */
 export async function checkAuth(
-  config: Pick<ExplorerConfig, "auth" | "appId" | "platform" | "launchEnv" | "seedUrl">,
+  config: Pick<ExplorerConfig, "auth" | "appId" | "platform" | "launchEnv" | "seedUrl" | "quiet">,
   mcp: McpToolInterface,
   options: { iosForegroundPollAttempts?: number; iosForegroundPollDelayMs?: number } = {},
 ): Promise<{ success: boolean; reason?: string }> {
   const auth = config.auth;
+  const logAuth = (...args: unknown[]): void => {
+    if (config.quiet) {
+      console.error(...args);
+    } else {
+      console.log(...args);
+    }
+  };
 
   if (auth.type === "skip-auth") {
     return { success: true };
@@ -181,16 +188,16 @@ export async function checkAuth(
   }
 
   if (auth.type === "handoff") {
-    console.log("\n[HANDOFF] Please complete login manually, then press Enter to continue...");
+    logAuth("\n[HANDOFF] Please complete login manually, then press Enter to continue...");
     await waitForEnter();
   }
 
   if (auth.type === "already-logged-in") {
-    console.log("[AUTH] App launched — assuming already logged in");
+    logAuth("[AUTH] App launched — assuming already logged in");
   }
 
   if (auth.type === "auto-login") {
-    console.log("[AUTH] App launched — auto-login would use env vars (Phase 1: no credentials provided)");
+    logAuth("[AUTH] App launched — auto-login would use env vars (Phase 1: no credentials provided)");
   }
 
   return { success: true };

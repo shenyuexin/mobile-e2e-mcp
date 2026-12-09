@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -129,6 +130,31 @@ function isStrictDescendant(child: string, parent: string): boolean {
   return path.resolve(child) !== normalizedParent && isWithin(child, parent);
 }
 
+/**
+ * Canonicalize a path through the deepest existing ancestor so symlinked
+ * prefixes (e.g. a link under os.tmpdir() pointing at a protected root)
+ * cannot smuggle a forbidden target past the lexical checks below.
+ * Non-existent trailing segments are re-attached verbatim.
+ */
+function canonicalizePath(input: string): string {
+  const absolute = path.resolve(input);
+  let existing = absolute;
+  const suffix: string[] = [];
+  while (true) {
+    try {
+      const real = realpathSync(existing);
+      return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real;
+    } catch {
+      const parent = path.dirname(existing);
+      if (parent === existing) {
+        return absolute;
+      }
+      suffix.push(path.basename(existing));
+      existing = parent;
+    }
+  }
+}
+
 /** A named sandbox directory may live anywhere (including under $HOME/Developer). */
 function isInsideNamedSandbox(resolvedRoot: string): boolean {
   let current = resolvedRoot;
@@ -168,8 +194,10 @@ export function guardMacosIsolatedDataRoot(
     };
   }
 
-  const resolvedRoot = path.resolve(isolatedDataRoot);
-  const home = os.homedir();
+  // Canonicalize through the deepest existing ancestor first so a symlink
+  // under an approved root cannot escape into a protected/top-level root.
+  const resolvedRoot = canonicalizePath(isolatedDataRoot);
+  const home = canonicalizePath(os.homedir());
   const topLevelRoots = [
     path.parse(resolvedRoot).root,
     path.join(path.parse(resolvedRoot).root, "Users"),
@@ -180,8 +208,8 @@ export function guardMacosIsolatedDataRoot(
     "/tmp",
     "/private/tmp",
     "/private/var/folders",
-    path.resolve(os.tmpdir()),
-  ];
+    os.tmpdir(),
+  ].map((root) => canonicalizePath(root));
   if (topLevelRoots.some((root) => resolvedRoot === path.resolve(root))) {
     return {
       allowed: false,
@@ -199,7 +227,7 @@ export function guardMacosIsolatedDataRoot(
     path.join(home, "Pictures"),
     path.join(home, "Movies"),
     path.join(home, "Music"),
-  ];
+  ].map((root) => canonicalizePath(root));
   const forbidden = protectedUserRoots.find((root) => isWithin(resolvedRoot, root));
   if (forbidden) {
     return {
@@ -215,9 +243,9 @@ export function guardMacosIsolatedDataRoot(
     "/tmp",
     "/private/tmp",
     "/private/var/folders",
-  ];
+  ].map((root) => canonicalizePath(root));
   const inEphemeralSubdir = ephemeralRoots.some((root) => isStrictDescendant(resolvedRoot, root));
-  const inRepoRuntimeTmp = isWithin(resolvedRoot, path.resolve(repoRoot, ".tmp"));
+  const inRepoRuntimeTmp = isWithin(resolvedRoot, canonicalizePath(path.resolve(repoRoot, ".tmp")));
   if (!inEphemeralSubdir && !inRepoRuntimeTmp && !isInsideNamedSandbox(resolvedRoot)) {
     return {
       allowed: false,

@@ -26,7 +26,15 @@ export function createBacktracker(
   mcp: McpToolInterface,
   platform: ExplorerPlatform = "ios-simulator",
   appId?: string,
+  options?: { quiet?: boolean },
 ) {
+  const logProgress = (...args: unknown[]): void => {
+    if (options?.quiet) {
+      console.error(...args);
+    } else {
+      console.log(...args);
+    }
+  };
   const platformHooks = resolveExplorerPlatformHooks(platform);
   // Cache of known screenId -> structureHash mappings
   const knownPages = new Map<string, string>();
@@ -183,11 +191,11 @@ export function createBacktracker(
       };
 
       const logTrace = (message: string): void => {
-        console.log(`[BACKTRACK-TRACE] ${message}`);
+        logProgress(`[BACKTRACK-TRACE] ${message}`);
       };
 
       const logWarn = (message: string): void => {
-        console.log(`[BACKTRACK-WARN] ${message}`);
+        logProgress(`[BACKTRACK-WARN] ${message}`);
       };
 
       const detectBackAffordance = async (): Promise<BackAffordance> => {
@@ -529,7 +537,7 @@ export function createBacktracker(
         const pageIdentity = (summaryResult.data as unknown as Record<string, unknown> | undefined)?.screenSummary as Record<string, unknown> | undefined;
         const backAffordance = (pageIdentity?.pageIdentity as Record<string, unknown> | undefined);
 
-        console.log(
+        logProgress(
           `[BACKTRACK-EVIDENCE] title="${currentTitle ?? "unknown"}", screenId=${currentScreenId}, ` +
           `navBarPresent=${Boolean(navBarNode?.frame)}, navBarFrame=${JSON.stringify(navBarNode?.frame ?? null)}, ` +
           `screenSummary=${summaryStatus}, backAffordance=${JSON.stringify({
@@ -537,7 +545,7 @@ export function createBacktracker(
             backAffordanceLabel: backAffordance?.backAffordanceLabel,
           })}`,
         );
-        console.log(`[BACKTRACK-EVIDENCE] topCandidates=${JSON.stringify(topCandidates)}`);
+        logProgress(`[BACKTRACK-EVIDENCE] topCandidates=${JSON.stringify(topCandidates)}`);
       };
 
       const tryTopBarBackCandidates = async (): Promise<boolean> => {
@@ -918,7 +926,7 @@ export function createBacktracker(
           const currentAppId = currentContext.appId;
           const isLauncher = !currentAppId || currentAppId !== appId;
           if (isLauncher) {
-            console.log(
+            logProgress(
               `[BACKTRACK-RECOVERY] all back strategies failed and current app is ` +
               `"${currentAppId ?? "unknown/launcher"}" (expected "${appId}"). ` +
               `Relaunching target app...`,
@@ -928,14 +936,14 @@ export function createBacktracker(
               await waitForSettle(3000);
               const afterLaunch = await captureCurrentPageContext();
               if (afterLaunch.appId === appId) {
-                console.log(
+                logProgress(
                   `[BACKTRACK-RECOVERY] successfully relaunched ${appId}, ` +
                   `now on page "${afterLaunch.title ?? afterLaunch.screenId ?? "unknown"}"`,
                 );
                 return true;
               }
             }
-            console.log(`[BACKTRACK-RECOVERY] launchApp failed or did not restore target app`);
+            logProgress(`[BACKTRACK-RECOVERY] launchApp failed or did not restore target app`);
           }
         }
 

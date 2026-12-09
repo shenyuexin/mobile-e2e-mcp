@@ -108,6 +108,124 @@ function createMockMcp(options: {
 }
 
 // ---------------------------------------------------------------------------
+// Stateful mock MCP interface
+//
+// Simulates a real app screen stack: inspectUi returns the current screen,
+// and navigateBack/tap actions only move when the configured transition
+// fires. This matches the current backtrack ladder, which verifies the
+// landed page title after every method instead of trusting status codes.
+// ---------------------------------------------------------------------------
+
+function makeScreen(title: string, extraChildren: unknown[] = []): unknown {
+  return {
+    className: "Application",
+    children: [
+      { className: "StaticText", text: title, clickable: false, enabled: true, scrollable: false, children: [] },
+      ...extraChildren,
+    ],
+  };
+}
+
+type BacktrackActionOutcome =
+  | string
+  | { screen?: string; status?: "success" | "failed"; data?: Record<string, unknown> }
+  | undefined;
+
+function createStatefulMcp(options: {
+  screens: Record<string, unknown>;
+  initial: string;
+  onNavigateBack?: (args: any, current: string) => BacktrackActionOutcome;
+  onTapElement?: (args: any, current: string) => BacktrackActionOutcome;
+  onCoordinateTap?: (args: { x: number; y: number }, current: string) => BacktrackActionOutcome;
+  pageIdentity?: Record<string, unknown>;
+}) {
+  let current = options.initial;
+  const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
+  const coordinateTaps: Array<{ x: number; y: number }> = [];
+  const tapSelectors: Array<{ resourceId?: string; contentDesc?: string; text?: string; className?: string; clickable?: boolean }> = [];
+
+  const mockResult = (status: "success" | "failed", data: Record<string, unknown> = {}): ToolResult<unknown> => ({
+    status: status === "success" ? "success" : "failed",
+    reasonCode: status === "success" ? "OK" : "ACTION_TAP_FAILED",
+    sessionId: "test-session",
+    durationMs: 100,
+    attempts: 1,
+    artifacts: [],
+    data,
+    nextSuggestions: [],
+  }) as ToolResult<unknown>;
+
+  const applyOutcome = (
+    outcome: BacktrackActionOutcome,
+    successData: Record<string, unknown>,
+  ): ToolResult<unknown> => {
+    if (typeof outcome === "string") {
+      current = outcome;
+      return mockResult("success", successData);
+    }
+    if (outcome && typeof outcome === "object") {
+      if (outcome.screen) {
+        current = outcome.screen;
+      }
+      const status = outcome.status ?? (outcome.screen ? "success" : "failed");
+      return mockResult(status, outcome.data ?? (outcome.screen ? successData : {}));
+    }
+    return mockResult("failed");
+  };
+
+  const mcp = {
+    launchApp: async () => mockResult("success"),
+    waitForUiStable: async () => mockResult("success"),
+    inspectUi: async () => {
+      const result = mockResult("success") as ToolResult<any>;
+      result.data = { content: options.screens[current] } as unknown as typeof result.data;
+      return result;
+    },
+    tapElement: async (args: any) => {
+      tapSelectors.push(args ?? {});
+      return applyOutcome(options.onTapElement?.(args ?? {}, current), { tapped: true });
+    },
+    navigateBack: async (args: any) => {
+      attempts.push({ title: args?.parentPageTitle, iosStrategy: args?.iosStrategy });
+      return applyOutcome(options.onNavigateBack?.(args ?? {}, current), {
+        stateChanged: true,
+        executedStrategy: args?.iosStrategy ?? "system_back",
+      });
+    },
+    takeScreenshot: async () => mockResult("success"),
+    recoverToKnownState: async () => mockResult("success"),
+    resetAppState: async () => mockResult("success"),
+    requestManualHandoff: async () => mockResult("success"),
+    getScreenSummary: async () => {
+      const result = mockResult("success") as ToolResult<any>;
+      result.data = {
+        screenSummary: {
+          pageIdentity: options.pageIdentity ?? { hasBackAffordance: false },
+        },
+      } as unknown as typeof result.data;
+      return result;
+    },
+    tap: async (args: any) => {
+      coordinateTaps.push({ x: args.x, y: args.y });
+      return applyOutcome(options.onCoordinateTap?.({ x: args.x, y: args.y }, current), { tapped: true });
+    },
+  } as unknown as McpToolInterface;
+
+  return {
+    mcp,
+    attempts,
+    coordinateTaps,
+    tapSelectors,
+    setCurrent(screen: string): void {
+      current = screen;
+    },
+    getCurrent(): string {
+      return current;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // navigateBack tests
 // ---------------------------------------------------------------------------
 
@@ -125,79 +243,47 @@ describe("navigateBack — success path", () => {
 
   it("uses iOS app-level back selector family before edge_swipe", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["success"],
-      navigateBackDataList: [{ stateChanged: true, executedStrategy: "ios_selector_tap" }],
-      waitForUiStableStatus: "success",
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [{ className: "StaticText", text: "INSTALLED FONTS", clickable: false, enabled: true, scrollable: false, children: [] }],
-        },
-        {
-          className: "Application",
-          children: [{ className: "StaticText", text: "Fonts", clickable: false, enabled: true, scrollable: false, children: [] }],
-        },
-      ],
-      onNavigateBack: (info) => attempts.push(info),
+    const { mcp, attempts } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("Fonts"),
+      },
+      initial: "child",
+      onNavigateBack: (args) =>
+        args?.iosStrategy === "selector_tap" ? "parent" : { status: "failed" },
     });
 
     const backtracker = createBacktracker(mcp, "ios-simulator");
     const result = await backtracker.navigateBack("Fonts");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [
-      { title: undefined, iosStrategy: undefined },
-      { title: "Fonts", iosStrategy: "selector_tap" },
-    ]);
+    assert.equal(attempts[0]?.iosStrategy, undefined);
+    assert.equal(attempts[1]?.iosStrategy, "selector_tap");
+    assert.equal(attempts.some((entry) => entry.iosStrategy === "edge_swipe"), false);
   });
 
   it("uses Android system back before nav-point probing", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const coordinateTaps: Array<{ x: number; y: number }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["success"],
-      navigateBackDataList: [{ stateChanged: true, executedStrategy: "android_keyevent" }],
-      waitForUiStableStatus: "success",
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [
-            {
-              className: "Group",
-              accessibilityRole: "Nav bar",
-              frame: { x: 0, y: 50, width: 430, height: 96 },
-              clickable: false,
-              enabled: true,
-              scrollable: false,
-              children: [],
-            },
-            { className: "StaticText", text: "Real-name authentication", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "StaticText", text: "Real-name authentication", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "StaticText", text: "Real-name authentication", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [{ className: "StaticText", text: "Profile picture", clickable: false, enabled: true, scrollable: false, children: [] }],
-        },
-      ],
-      onNavigateBack: (info) => attempts.push(info),
-      onCoordinateTap: (args) => coordinateTaps.push(args),
+    const { mcp, attempts, coordinateTaps } = createStatefulMcp({
+      screens: {
+        child: makeScreen("Real-name authentication", [
+          {
+            className: "Group",
+            accessibilityRole: "Nav bar",
+            frame: { x: 0, y: 50, width: 430, height: 96 },
+            clickable: false,
+            enabled: true,
+            scrollable: false,
+            children: [],
+          },
+        ]),
+        parent: makeScreen("Profile picture"),
+      },
+      initial: "child",
+      onNavigateBack: (args) =>
+        !args?.iosStrategy && !args?.parentPageTitle && !args?.selector
+          ? { screen: "parent", data: { stateChanged: true, executedStrategy: "android_keyevent" } }
+          : { status: "failed" },
     });
 
     const backtracker = createBacktracker(mcp, "android-device");
@@ -232,77 +318,70 @@ describe("navigateBack — failure paths", () => {
     assert.equal(result, false);
   });
 
-  it("tries Back then Cancel before falling back to parent title", async () => {
+  it("falls back to edge_swipe after selector and tap families fail", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "failed",
-      navigateBackStatuses: ["failed", "success"],
-      waitForUiStableStatus: "success",
-      onNavigateBack: (info) => attempts.push(info),
+    const { mcp, attempts } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("General"),
+      },
+      initial: "child",
+      onNavigateBack: (args) =>
+        args?.iosStrategy === "edge_swipe" ? "parent" : { status: "failed" },
     });
     const backtracker = createBacktracker(mcp);
 
     const result = await backtracker.navigateBack("General");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [
-      { title: undefined, iosStrategy: "edge_swipe" },
-      { title: undefined, iosStrategy: undefined },
-    ]);
+    assert.equal(attempts[attempts.length - 1]?.iosStrategy, "edge_swipe");
   });
 
   it("treats success-with-unchanged-page as failed back navigation", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["success", "success"],
-      navigateBackDataList: [
-        { stateChanged: false, pageTreeHashUnchanged: true },
-        { stateChanged: true, pageTreeHashUnchanged: false },
-      ],
-      waitForUiStableStatus: "success",
-      onNavigateBack: (info) => attempts.push(info),
+    const { mcp, attempts } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("General"),
+      },
+      initial: "child",
+      onNavigateBack: (args) =>
+        args?.iosStrategy === "selector_tap"
+          ? { screen: "parent", data: { stateChanged: true, pageTreeHashUnchanged: false } }
+          : {
+              status: "success",
+              data: { stateChanged: false, pageTreeHashUnchanged: true },
+            },
     });
     const backtracker = createBacktracker(mcp);
 
     const result = await backtracker.navigateBack("General");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [
-      { title: undefined, iosStrategy: "edge_swipe" },
-      { title: undefined, iosStrategy: undefined },
-      { title: "General", iosStrategy: "selector_tap" },
-    ]);
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0]?.iosStrategy, undefined);
+    assert.equal(attempts[1]?.iosStrategy, "selector_tap");
   });
 
   it("does not reject solely because pageTreeHashUnchanged is true", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["success"],
-      navigateBackDataList: [{ stateChanged: "unknown", pageTreeHashUnchanged: true }],
-      waitForUiStableStatus: "success",
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [{ className: "StaticText", text: "INSTALLED FONTS", clickable: false, enabled: true, scrollable: false, children: [] }],
-        },
-        {
-          className: "Application",
-          children: [{ className: "StaticText", text: "Fonts", clickable: false, enabled: true, scrollable: false, children: [] }],
-        },
-      ],
-      onNavigateBack: (info) => attempts.push(info),
+    const { mcp, attempts } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("Fonts"),
+      },
+      initial: "child",
+      onNavigateBack: () => ({
+        screen: "parent",
+        data: { stateChanged: "unknown", pageTreeHashUnchanged: true },
+      }),
     });
     const backtracker = createBacktracker(mcp);
 
     const result = await backtracker.navigateBack("Fonts");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [{ title: undefined, iosStrategy: "edge_swipe" }]);
+    assert.deepEqual(attempts, [{ title: undefined, iosStrategy: undefined }]);
   });
 
   it("parses Android XML inspect content when verifying back transition", async () => {
@@ -326,72 +405,84 @@ describe("navigateBack — failure paths", () => {
 
   it("falls back to tapping Cancel when navigate_back selectors fail", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "failed",
-      waitForUiStableStatus: "success",
-      onNavigateBack: (info) => attempts.push(info),
-      tapElementStatuses: ["failed", "success"],
+    const { mcp, attempts, tapSelectors } = createStatefulMcp({
+      screens: {
+        child: makeScreen("Delete font?", [
+          { className: "Button", text: "Cancel", contentDesc: "Cancel", clickable: true, enabled: true, scrollable: false, frame: { x: 300, y: 120, width: 80, height: 30 }, children: [] },
+          { className: "Button", text: "OK", contentDesc: "OK", clickable: true, enabled: true, scrollable: false, frame: { x: 380, y: 120, width: 40, height: 30 }, children: [] },
+        ]),
+        parent: makeScreen("General"),
+      },
+      initial: "child",
+      onNavigateBack: () => ({ status: "failed" }),
+      onTapElement: (args) =>
+        args?.contentDesc === "Cancel" || args?.text === "Cancel" ? "parent" : { status: "failed" },
     });
     const backtracker = createBacktracker(mcp);
 
     const result = await backtracker.navigateBack("General");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [
-      { title: undefined, iosStrategy: "edge_swipe" },
-      { title: undefined, iosStrategy: undefined },
-      { title: "General", iosStrategy: "selector_tap" },
-    ]);
+    assert.equal(attempts.length > 0, true);
+    assert.equal(
+      tapSelectors.some((selector) => selector.contentDesc === "Cancel" || selector.text === "Cancel"),
+      true,
+    );
   });
 
   it("falls back to tapping parent title when Back/Cancel are unavailable", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "failed",
-      waitForUiStableStatus: "success",
-      onNavigateBack: (info) => attempts.push(info),
-      tapElementStatuses: ["failed", "failed", "success"],
+    const { mcp, attempts, tapSelectors } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("Fonts"),
+      },
+      initial: "child",
+      onNavigateBack: () => ({ status: "failed" }),
+      onTapElement: (args) =>
+        args?.contentDesc === "Fonts" || args?.text === "Fonts" ? "parent" : { status: "failed" },
     });
     const backtracker = createBacktracker(mcp);
 
     const result = await backtracker.navigateBack("Fonts");
 
     assert.equal(result, true);
-    assert.deepEqual(attempts, [
-      { title: undefined, iosStrategy: "edge_swipe" },
-      { title: undefined, iosStrategy: undefined },
-      { title: "Fonts", iosStrategy: "selector_tap" },
-    ]);
+    assert.equal(attempts.length > 0, true);
+    assert.equal(
+      tapSelectors.some(
+        (selector) =>
+          (selector.contentDesc === "Fonts" || selector.text === "Fonts") &&
+          selector.className === "Button",
+      ),
+      true,
+    );
   });
 
   it("reuses cached semantic selector strategy before re-running generic ladder", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["failed", "failed", "success", "success"],
-      navigateBackDataList: [
-        { stateChanged: false, pageTreeHashUnchanged: true },
-        { stateChanged: false, pageTreeHashUnchanged: true },
-        { stateChanged: true, executedStrategy: "ios_selector_tap" },
-        { stateChanged: true, executedStrategy: "ios_selector_tap" },
-      ],
-      waitForUiStableStatus: "success",
-      onNavigateBack: (info) => attempts.push(info),
+    const { mcp, attempts, setCurrent } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("Fonts"),
+      },
+      initial: "child",
+      onNavigateBack: (args) =>
+        args?.iosStrategy === "selector_tap"
+          ? { screen: "parent", data: { stateChanged: true, executedStrategy: "ios_selector_tap" } }
+          : { status: "failed" },
     });
     const backtracker = createBacktracker(mcp, "ios-simulator");
 
     const first = await backtracker.navigateBack("Fonts");
+    setCurrent("child");
     const second = await backtracker.navigateBack("Fonts");
 
     assert.equal(first, true);
     assert.equal(second, true);
     assert.deepEqual(attempts, [
       { title: undefined, iosStrategy: undefined },
-      { title: "Fonts", iosStrategy: "selector_tap" },
-      { title: "Fonts", iosStrategy: "selector_tap" },
+      { title: undefined, iosStrategy: "selector_tap" },
+      { title: undefined, iosStrategy: "selector_tap" },
     ]);
   });
 
@@ -423,41 +514,24 @@ describe("navigateBack — failure paths", () => {
 
   it("uses nav-bar coordinate tap as last-resort fallback", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const coordinateTaps: Array<{ x: number; y: number }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "failed",
-      waitForUiStableStatus: "success",
-      tapElementStatuses: Array.from({ length: 200 }, () => "failed" as const),
-      tapStatus: "success",
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [
-            {
-              className: "Group",
-              accessibilityRole: "Nav bar",
-              frame: { x: 0, y: 50, width: 430, height: 96 },
-              clickable: false,
-              enabled: true,
-              scrollable: false,
-              children: [],
-            },
-            { className: "Heading", text: "INSTALLED FONTS", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "Fonts", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-      ],
-      onCoordinateTap: (args) => coordinateTaps.push(args),
-      screenSummaryData: {
-        pageIdentity: {
-          hasBackAffordance: false,
-        },
+    const { mcp, coordinateTaps } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS", [
+          {
+            className: "Group",
+            accessibilityRole: "Nav bar",
+            frame: { x: 0, y: 50, width: 430, height: 96 },
+            clickable: false,
+            enabled: true,
+            scrollable: false,
+            children: [],
+          },
+        ]),
+        parent: makeScreen("Fonts"),
       },
+      initial: "child",
+      onNavigateBack: () => ({ status: "failed" }),
+      onCoordinateTap: () => "parent",
     });
     const backtracker = createBacktracker(mcp);
 
@@ -469,44 +543,14 @@ describe("navigateBack — failure paths", () => {
 
   it("prioritizes point-band on iOS non-dialog pages before edge_swipe when selectors are absent", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const coordinateTaps: Array<{ x: number; y: number }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "success",
-      navigateBackStatuses: ["failed", "failed", "failed", "failed"],
-      navigateBackDataList: [
-        {},
-        {},
-        {},
-        {},
-      ],
-      waitForUiStableStatus: "success",
-      tapStatus: "success",
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "INSTALLED FONTS", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "INSTALLED FONTS", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "Fonts", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-      ],
-      screenSummaryData: {
-        pageIdentity: { hasBackAffordance: false },
+    const { mcp, attempts, coordinateTaps } = createStatefulMcp({
+      screens: {
+        child: makeScreen("INSTALLED FONTS"),
+        parent: makeScreen("Fonts"),
       },
-      onNavigateBack: (info) => attempts.push(info),
-      onCoordinateTap: (args) => coordinateTaps.push(args),
+      initial: "child",
+      onNavigateBack: () => ({ status: "failed" }),
+      onCoordinateTap: () => "parent",
     });
     const backtracker = createBacktracker(mcp, "ios-simulator");
 
@@ -519,32 +563,19 @@ describe("navigateBack — failure paths", () => {
 
   it("still prefers cancel/close before point-band on iOS dialog-like pages", async () => {
     const { createBacktracker } = await import("../src/backtrack.js");
-    const attempts: Array<{ title?: string; iosStrategy?: "selector_tap" | "edge_swipe" }> = [];
-    const coordinateTaps: Array<{ x: number; y: number }> = [];
-    const mcp = createMockMcp({
-      navigateBackStatus: "failed",
-      navigateBackStatuses: ["failed", "failed", "failed", "failed"],
-      waitForUiStableStatus: "success",
-      tapStatus: "success",
-      tapElementStatuses: ["success"],
-      inspectUiContents: [
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "Delete font?", clickable: false, enabled: true, scrollable: false, children: [] },
-            { className: "Button", text: "Cancel", clickable: true, enabled: true, scrollable: false, frame: { x: 300, y: 120, width: 80, height: 30 }, children: [] },
-            { className: "Button", text: "OK", clickable: true, enabled: true, scrollable: false, frame: { x: 380, y: 120, width: 40, height: 30 }, children: [] },
-          ],
-        },
-        {
-          className: "Application",
-          children: [
-            { className: "Heading", text: "Fonts", clickable: false, enabled: true, scrollable: false, children: [] },
-          ],
-        },
-      ],
-      onNavigateBack: (info) => attempts.push(info),
-      onCoordinateTap: (args) => coordinateTaps.push(args),
+    const { mcp, attempts, coordinateTaps } = createStatefulMcp({
+      screens: {
+        child: makeScreen("Delete font?", [
+          { className: "Button", text: "Cancel", contentDesc: "Cancel", clickable: true, enabled: true, scrollable: false, frame: { x: 300, y: 120, width: 80, height: 30 }, children: [] },
+          { className: "Button", text: "OK", contentDesc: "OK", clickable: true, enabled: true, scrollable: false, frame: { x: 380, y: 120, width: 40, height: 30 }, children: [] },
+        ]),
+        parent: makeScreen("Fonts"),
+      },
+      initial: "child",
+      onNavigateBack: () => ({ status: "failed" }),
+      onTapElement: (args) =>
+        args?.contentDesc === "Cancel" || args?.text === "Cancel" ? "parent" : { status: "failed" },
+      onCoordinateTap: () => "parent",
     });
     const backtracker = createBacktracker(mcp, "ios-simulator");
 

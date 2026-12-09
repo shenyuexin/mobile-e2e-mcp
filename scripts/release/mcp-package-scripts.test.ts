@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const thisDir = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = resolve(thisDir, "..", "..");
 
-test("mcp-server build script prepares explorer before TypeScript compile", () => {
+test("mcp-server bundle script builds explorer (and deps) before bundling", () => {
   const pkg = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/mcp-server/package.json"), "utf8")
   ) as {
@@ -15,11 +15,17 @@ test("mcp-server build script prepares explorer before TypeScript compile", () =
   };
 
   const buildScript = pkg.scripts?.build ?? "";
+  const bundleScript = pkg.scripts?.bundle ?? "";
 
-  assert.match(buildScript, /--filter @mobile-e2e-mcp\/explorer build/);
+  // Workspace builds are topological (`pnpm -r build` / `...` dependency
+  // expansion), so plain `tsc` here resolves explorer types from the
+  // already-built workspace dependency graph.
+  assert.equal(buildScript, "tsc -p tsconfig.json");
+  assert.match(bundleScript, /--filter @shenyuexin\/mobile-e2e-mcp\.\.\. build/);
   assert.ok(
-    buildScript.indexOf("--filter @mobile-e2e-mcp/explorer build") < buildScript.indexOf("tsc -p tsconfig.json"),
-    "explorer must be built before mcp-server tsc resolves its package types"
+    bundleScript.indexOf("--filter @shenyuexin/mobile-e2e-mcp... build") <
+      bundleScript.indexOf("tsup --config tsup.config.ts"),
+    "explorer and other workspace deps must be built before the MCP bundle is compiled"
   );
 });
 

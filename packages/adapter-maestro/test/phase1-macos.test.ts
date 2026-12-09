@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -209,6 +209,38 @@ test("reset_app_state red line rejects real user paths and only clears sandbox r
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(root), true);
   await resetMacosIsolatedDataRoot(root, false);
+});
+
+test("reset_app_state guard rejects tmpdir symlink escaping into a protected root", async () => {
+  const base = await mkdtemp(path.join(os.tmpdir(), "m2e-phase1-symlink-"));
+  const protectedRoot = path.join(os.homedir(), "Documents");
+  const escapeLink = path.join(base, "escape-link");
+  const safeTarget = path.join(base, "real-sandbox");
+  const safeLink = path.join(base, "safe-link");
+  try {
+    await mkdir(safeTarget, { recursive: true });
+    await symlink(protectedRoot, escapeLink, "dir");
+    await symlink(safeTarget, safeLink, "dir");
+
+    const escaped = guardMacosIsolatedDataRoot(process.cwd(), "clear_data", escapeLink);
+    assert.equal(escaped.allowed, false, "symlink into a protected user root must be rejected");
+    assert.equal(escaped.allowed === false && escaped.reasonCode, "policyDenied");
+
+    const escapedSubpath = guardMacosIsolatedDataRoot(
+      process.cwd(),
+      "clear_data",
+      path.join(escapeLink, "nested-data"),
+    );
+    assert.equal(escapedSubpath.allowed, false, "symlink subpath into a protected user root must be rejected");
+    assert.equal(escapedSubpath.allowed === false && escapedSubpath.reasonCode, "policyDenied");
+
+    const safe = guardMacosIsolatedDataRoot(process.cwd(), "clear_data", safeLink);
+    assert.equal(safe.allowed, true, "symlink resolving inside an ephemeral sandbox stays allowed");
+  } finally {
+    await unlink(escapeLink).catch(() => undefined);
+    await unlink(safeLink).catch(() => undefined);
+    await rm(base, { recursive: true, force: true });
+  }
 });
 
 test("tap with desktop button/modifiers fails closed on mobile and builds native args on macOS", async () => {

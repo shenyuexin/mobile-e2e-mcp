@@ -21,7 +21,13 @@ mkdir -p "$DATA_DIR"
 # Run tests with V8 coverage collection
 echo "Running tests with coverage..."
 echo ""
-NODE_V8_COVERAGE="$DATA_DIR" pnpm exec tsx --test test/*.test.ts || true
+if compgen -G "test/*.test.ts" > /dev/null; then
+  NODE_V8_COVERAGE="$DATA_DIR" pnpm exec tsx --test test/*.test.ts || true
+elif compgen -G "tests/*.test.ts" > /dev/null; then
+  NODE_V8_COVERAGE="$DATA_DIR" node --import tsx --test tests/*.test.ts tests/*/*.test.ts || true
+else
+  echo "No test files found under test/ or tests/; generating empty coverage report."
+fi
 
 echo ""
 echo "Generating coverage report..."

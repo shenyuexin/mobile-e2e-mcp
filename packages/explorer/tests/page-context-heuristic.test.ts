@@ -111,7 +111,7 @@ describe("isDismissibleNicknameDialog", () => {
 		assert.ok(isDismissibleNicknameDialog(snapshot));
 	});
 
-	it("returns false for wrong app", () => {
+	it("detects the dialog regardless of app id (vendor-neutral)", () => {
 		const snapshot = makeSnapshot({
 			appId: "com.example",
 			screenTitle: "Account Nickname",
@@ -120,7 +120,7 @@ describe("isDismissibleNicknameDialog", () => {
 				{ label: "OK", selector: {}, elementType: "Button" },
 			],
 		});
-		assert.ok(!isDismissibleNicknameDialog(snapshot));
+		assert.ok(isDismissibleNicknameDialog(snapshot));
 	});
 
 	it("returns false when missing Cancel", () => {
