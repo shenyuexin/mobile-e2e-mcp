@@ -4,6 +4,7 @@ import type {
   VisualJudgeInput,
   VisualJudgeOutput,
 } from "@mobile-e2e-mcp/contracts";
+import { loadVisionEnv } from "./env-loader.js";
 import { GeminiDecisionsJudgeProvider } from "./providers/gemini-decisions-judge-provider.js";
 import { OpenAiCompatibleGroundingProvider } from "./providers/openai-compatible-grounding-provider.js";
 import { OpenAiCompatibleJudgeProvider } from "./providers/openai-compatible-judge-provider.js";
@@ -24,16 +25,35 @@ import {
 export interface ResolveVisualJudgeProviderOptions {
   env?: Record<string, string | undefined>;
   fetchFn?: VisionFetchFn;
+  cwd?: string;
+  homeDir?: string;
+  loadEnvFiles?: boolean;
+}
+
+function resolveEffectiveVisionEnv(
+  options: ResolveVisualJudgeProviderOptions,
+): Record<string, string | undefined> {
+  const shouldLoadFiles = options.loadEnvFiles ?? options.env === undefined;
+  if (!shouldLoadFiles) {
+    return options.env ?? process.env;
+  }
+  return loadVisionEnv({
+    baseEnv: options.env ?? process.env,
+    cwd: options.cwd,
+    homeDir: options.homeDir,
+    loadFiles: true,
+  });
 }
 
 /**
  * Strict opt-in judge resolution: returns undefined unless the operator
- * explicitly configured a provider via env (zero unexpected network calls).
+ * explicitly configured a provider via env or E2E vision.env files
+ * (zero unexpected network calls, never mutates process.env).
  */
 export function resolveVisualJudgeProvider(
   options: ResolveVisualJudgeProviderOptions = {},
 ): VisualJudgeProvider | undefined {
-  const env = options.env ?? process.env;
+  const env = resolveEffectiveVisionEnv(options);
   const selection = env.M2E_VISUAL_JUDGE_PROVIDER?.trim().toLowerCase();
   if (selection === "gemini") {
     const apiKey = env.M2E_GEMINI_API_KEY ?? env.GEMINI_API_KEY;
@@ -74,7 +94,7 @@ const GROUNDING_SCALES: readonly VisualGroundingCoordinateScale[] = [
 export function resolveVisualGroundingProvider(
   options: ResolveVisualJudgeProviderOptions = {},
 ): VisualGroundingProvider | undefined {
-  const env = options.env ?? process.env;
+  const env = resolveEffectiveVisionEnv(options);
   const selection = env.M2E_VISUAL_GROUNDING_PROVIDER?.trim().toLowerCase();
   if (selection !== "openai-compatible" && selection !== "local") {
     return undefined;

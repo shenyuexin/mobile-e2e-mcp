@@ -43,22 +43,38 @@ M2E_VISUAL_GROUNDING_SCALE=thousand   # auto | unit | thousand | pixels
 
 ### Option A — Google Gemini (`GEMINI_API_KEY` / `M2E_GEMINI_API_KEY`)
 
-Key resolution precedence: `options.apiKey` → `M2E_GEMINI_API_KEY` → `GEMINI_API_KEY`.
-Keep API keys strictly in shell env or CI Secrets — **never** commit them into git or `.e2e/config.yaml`.
+Key resolution precedence: `options.apiKey` → current process env / CI Secrets → `<cwd>/.e2e/.env` → `~/.config/mobile-e2e-mcp/vision.env` (and within env values, `M2E_GEMINI_API_KEY` overrides `GEMINI_API_KEY`).
+
+**Do NOT put API keys in `~/.zshrc`**: exporting secrets globally in shell profiles exposes them to every terminal, coding agent, and unrelated MCP subprocess. Instead, store Vision keys in an isolated E2E-only env file (loaded into memory by `loadVisionEnv` for allowlisted `M2E_VISUAL_*` / `M2E_VISION_*` / `M2E_GEMINI_*` / `GEMINI_API_KEY` keys only, never mutating `process.env`):
 
 ```bash
-# 1) Single command run (safe & ephemeral)
-M2E_VISUAL_JUDGE_PROVIDER=gemini \
-GEMINI_API_KEY="AIza..." \
-node your-e2e-runner.mjs
+# 1) User-level E2E-only file (recommended — outside all git repos, shared across worktrees)
+mkdir -p ~/.config/mobile-e2e-mcp
+cat <<'EOF' > ~/.config/mobile-e2e-mcp/vision.env
+M2E_VISUAL_JUDGE_PROVIDER=gemini
+M2E_GEMINI_API_KEY=AIza...
+# M2E_GEMINI_DECISIONS_MODEL=gemini-2.5-flash
+EOF
+chmod 600 ~/.config/mobile-e2e-mcp/vision.env
 
-# 2) Persistent local shell (~/.zshrc)
-export M2E_VISUAL_JUDGE_PROVIDER=gemini
-export GEMINI_API_KEY="AIza..."
-# Optional overrides:
-# export M2E_GEMINI_DECISIONS_MODEL="gemini-2.5-flash"
-# export M2E_GEMINI_ENDPOINT_URL="https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+# 2) Project-scoped override (optional — gitignored as .env)
+mkdir -p .e2e
+cat <<'EOF' > .e2e/.env
+M2E_VISUAL_JUDGE_PROVIDER=gemini
+GEMINI_API_KEY=AIza...
+EOF
+chmod 600 .e2e/.env
+
+# 3) Zero plaintext on disk via macOS Keychain (single-run injection)
+# Store once:
+#   security add-generic-password -a "$USER" -s "mobile-e2e-mcp-gemini" -w "AIza..." -U
+# Run E2E:
+M2E_VISUAL_JUDGE_PROVIDER=gemini \
+M2E_GEMINI_API_KEY="$(security find-generic-password -a "$USER" -s "mobile-e2e-mcp-gemini" -w)" \
+node your-e2e-runner.mjs
 ```
+
+Never commit `.env` or API keys into git or `.e2e/config.yaml`.
 
 In GitHub Actions, store the key under repository `Secrets` as `GEMINI_API_KEY` and inject it at the job/step level:
 

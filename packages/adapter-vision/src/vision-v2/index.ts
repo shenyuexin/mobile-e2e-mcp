@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./env-loader.js";
 export * from "./policy.js";
 export * from "./providers/image-io.js";
 export * from "./providers/judge-prompt.js";

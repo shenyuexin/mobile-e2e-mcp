@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -12,8 +12,11 @@ import {
   VisualGroundingService,
   VisualJudgeService,
   createVisualFallbackPolicy,
+  isAllowedVisionEnvKey,
+  loadVisionEnv,
   normalizeGroundingPoint,
   parseTesseractTsv,
+  parseVisionEnvFile,
   resolveVisualGroundingProvider,
   resolveVisualJudgeProvider,
   shouldUseVisualGroundingFallback,
@@ -479,4 +482,60 @@ test("VisualJudgeService triageVisualDiff and opt-in env resolvers", async () =>
 
 test("parseTesseractTsv sanity (shared fixture shape)", () => {
   assert.equal(parseTesseractTsv("").length, 0);
+});
+
+test("parseVisionEnvFile allowlists vision keys and strips comments/quotes/export", () => {
+  const parsed = parseVisionEnvFile(`
+    # comment line
+    export M2E_VISUAL_JUDGE_PROVIDER="gemini"
+    GEMINI_API_KEY='secret-1'
+    M2E_GEMINI_DECISIONS_MODEL = gemini-2.5-flash
+    UNRELATED_AWS_SECRET=must-be-ignored
+  `);
+  assert.deepEqual(parsed, {
+    M2E_VISUAL_JUDGE_PROVIDER: "gemini",
+    GEMINI_API_KEY: "secret-1",
+    M2E_GEMINI_DECISIONS_MODEL: "gemini-2.5-flash",
+  });
+  assert.equal(isAllowedVisionEnvKey("UNRELATED_AWS_SECRET"), false);
+  assert.equal(isAllowedVisionEnvKey("M2E_VISION_BASE_URL"), true);
+});
+
+test("loadVisionEnv merges user < project < baseEnv without mutating process.env", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "m2e-vision-env-"));
+  const homeDir = path.join(root, "home");
+  const cwd = path.join(root, "project");
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  try {
+    await mkdir(path.join(homeDir, ".config", "mobile-e2e-mcp"), { recursive: true });
+    await mkdir(path.join(cwd, ".e2e"), { recursive: true });
+    await writeFile(
+      path.join(homeDir, ".config", "mobile-e2e-mcp", "vision.env"),
+      "M2E_VISUAL_JUDGE_PROVIDER=gemini\nGEMINI_API_KEY=user-key\n",
+      "utf8",
+    );
+    await writeFile(
+      path.join(cwd, ".e2e", ".env"),
+      "GEMINI_API_KEY=project-key\nM2E_GEMINI_DECISIONS_MODEL=custom-model\n",
+      "utf8",
+    );
+
+    const loaded = loadVisionEnv({
+      baseEnv: { M2E_GEMINI_DECISIONS_MODEL: "override-model" },
+      cwd,
+      homeDir,
+    });
+    assert.equal(loaded.M2E_VISUAL_JUDGE_PROVIDER, "gemini");
+    assert.equal(loaded.GEMINI_API_KEY, "project-key");
+    assert.equal(loaded.M2E_GEMINI_DECISIONS_MODEL, "override-model");
+    assert.equal(process.env.GEMINI_API_KEY, prevGeminiKey, "process.env must remain unmutated");
+
+    // Hermetic when explicit env is passed without loadEnvFiles, and reads files when opted in.
+    assert.equal(resolveVisualJudgeProvider({ env: {}, cwd, homeDir }), undefined);
+    const provider = resolveVisualJudgeProvider({ env: {}, cwd, homeDir, loadEnvFiles: true });
+    assert.ok(provider instanceof GeminiDecisionsJudgeProvider);
+    assert.equal(provider.model, "custom-model");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

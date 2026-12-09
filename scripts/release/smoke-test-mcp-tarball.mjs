@@ -49,6 +49,7 @@ const SDK_EXPORT_FUNCTIONS = [
   "createVisualFallbackPolicy",
   "shouldUseVisualGroundingFallback",
   "normalizeGroundingPoint",
+  "loadVisionEnv",
 ];
 
 if (!existsSync(binBundlePath)) {
