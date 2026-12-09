@@ -1,14 +1,12 @@
 # Codebase Concerns
 
-**Analysis Date:** 2026-03-26
+**Analysis Date:** 2026-12-09 (refreshed for the M1–M5 foundation baseline; see `docs/architecture/DECISIONS.md` ADR-001..007)
+
+## Resolved by M1–M5 Baseline (2026-12-09)
+
+The following previously tracked concerns are resolved and removed from the active lists below: hidden Explorer tests (discovery glob fixed; 442 tests run), empty MCP schemas (69 real JSON Schemas + annotations + `isError`), silent audit sync (`auditSyncWarning` + structured diagnostics), >1500L hotspots (all files below ceiling; zero hard-limit warnings), dual CLI drift (unified subcommands/version/help synced), darwin-only OCR (Tesseract cross-platform provider), app-specific runtime leakage (vendor-neutral guardrail), symlink sandbox escape (realpath-canonicalized guards), untracked harness/matrix configs (now tracked), stale golden-path tool counts and package repository metadata (corrected).
 
 ## Tech Debt
-
-**Untracked local config is part of the live runtime contract:**
-- Issue: `run_flow` and the phase-3 validation scripts depend on `configs/harness/sample-harness.yaml` and `configs/matrices/framework-profile-matrix.md`, but both paths are ignored by `.gitignore` and are not tracked by git.
-- Files: `.gitignore`, `packages/adapter-maestro/src/harness-config.ts`, `scripts/validate-phase3-samples.ts`
-- Impact: A clean clone can silently fall back to `buildDefaultHarnessConfig()` in `packages/adapter-maestro/src/harness-config.ts`, which changes run counts, runner scripts, sample names, and flow selection. Local success can diverge from CI or from another contributor's machine.
-- Fix approach: Either commit canonical harness/matrix files, or move the fallback into explicit example/sample config files and make missing config a structured failure instead of a silent default.
 
 **Ignored OCR fixtures are treated as committed test assets:**
 - Issue: `tests/README.md` describes OCR fixtures as committed assets, and `.github/workflows/ocr-smoke.yml` references them, but `tests/fixtures/ocr/` is ignored by `.gitignore` and not tracked by git.
@@ -16,31 +14,7 @@
 - Impact: OCR validation depends on local machine state. Fresh clones and release verification can skip or miss the intended regression layer without obvious visibility.
 - Fix approach: Commit the fixture set, or move OCR smoke to an explicit opt-in local workflow and update docs to stop calling the assets committed.
 
-**Large monolithic runtime files concentrate unrelated behaviors:**
-- Issue: core execution behavior is concentrated in very large files with mixed platform branches, dry-run logic, diagnostics, and CLI shaping.
-- Files: `packages/adapter-maestro/src/ui-inspection-tools.ts`, `packages/adapter-maestro/src/ui-action-tools.ts`, `packages/adapter-maestro/src/device-runtime.ts`, `packages/mcp-server/src/dev-cli.ts`, `packages/mcp-server/src/index.ts`
-- Impact: Small changes carry high regression risk, review cost is high, and support-boundary drift is more likely because behavior, messaging, and policy wrapping live in the same modules.
-- Fix approach: Continue decomposing by capability family and platform branch. Prefer narrow per-tool/per-platform modules over shared multi-mode files.
-
 ## Known Bugs
-
-**Docs index references a file that is not present:**
-- Symptoms: `docs/README.md` points readers to `docs/delivery/p0-p2-execution-plan.zh-CN.md`, but that file does not exist in the repository.
-- Files: `docs/README.md`, `docs/delivery/`
-- Trigger: Following the docs index from the public docs landing page.
-- Workaround: Use existing delivery docs under `docs/delivery/`, especially `docs/delivery/roadmap.md` and `docs/delivery/npm-release-and-git-tagging.zh-CN.md`.
-
-**Golden-path tool count is stale:**
-- Symptoms: `docs/guides/golden-path.md` still says "54" tools, while the live MCP registry exports 55 tools from `packages/mcp-server/src/index.ts`.
-- Files: `docs/guides/golden-path.md`, `packages/mcp-server/src/index.ts`
-- Trigger: Using the guide as a source of truth for current tool surface.
-- Workaround: Treat `packages/mcp-server/src/index.ts` and `packages/mcp-server/src/server.ts` as the current source of truth for exposed tools.
-
-**Published package metadata points to a different repository:**
-- Symptoms: npm/package README and package metadata reference `https://github.com/shenyuexin/mobile-e2e` instead of the current `mobile-e2e-mcp` repository.
-- Files: `packages/mcp-server/package.json`, `packages/mcp-server/README.md`
-- Trigger: Navigating from npm metadata or the package README to source, issues, or homepage.
-- Workaround: Use the current repository root directly instead of following package metadata links.
 
 ## Security Considerations
 
@@ -96,12 +70,6 @@
 - Safe modification: keep support-level calculations close to the actual runtime code paths and verify docs against tool outputs after each capability change.
 - Test coverage: iOS partial/unsupported behavior is asserted in `packages/adapter-maestro/test/ui-model.test.ts`, but the surface area remains large.
 
-**Audit generation hides failures:**
-- Files: `packages/core/src/session-record-store.ts`
-- Why fragile: `syncSessionAuditRecord()` swallows exceptions and returns `undefined`, so broken governance config or serialization issues can silently drop audit artifacts.
-- Safe modification: return structured warnings or emit explicit timeline events when audit sync fails.
-- Test coverage: session persistence tests cover the happy path in `packages/mcp-server/test/session-persistence.test.ts`, not failure observability for audit-sync errors.
-
 ## Scaling Limits
 
 **Current persistence model is single-repo, single-filesystem scale:**
@@ -116,12 +84,6 @@
 
 ## Dependencies at Risk
 
-**OCR is effectively macOS-only today:**
-- Risk: the only implemented OCR provider is `MacVisionOcrProvider`, which requires `process.platform === "darwin"` and uses `xcrun swift` with Apple Vision/AppKit.
-- Files: `packages/adapter-vision/src/ocr/providers/mac-vision-ocr-provider.ts`, `packages/adapter-maestro/src/toolchain-runtime.ts`, `.github/workflows/ocr-smoke.yml`
-- Impact: bounded OCR fallback is unavailable on Linux-based execution hosts and ordinary Ubuntu CI.
-- Migration plan: add at least one cross-platform OCR provider, then make provider selection explicit in capability reporting and policy.
-
 **iOS execution depends on idb/idb_companion availability:**
 - Risk: multiple iOS runtime paths depend on `idb`, and partial/failure behavior is often just configuration-sensitive rather than functionally unsupported.
 - Files: `packages/adapter-maestro/src/toolchain-runtime.ts`, `packages/adapter-maestro/src/recording-runtime-ios.ts`, `packages/adapter-maestro/src/ui-inspection-tools.ts`
@@ -135,16 +97,16 @@
 - Blocks: trustworthy enterprise positioning and any support claim that implies approval workflows or secrets-governed multi-environment deployment.
 - Files: `docs/delivery/roadmap.md`, `docs/architecture/capability-map.md`, `docs/architecture/governance-security.md`, `configs/policies/access-profiles.yaml`, `packages/core/src/policy-engine.ts`
 
-**Capability docs include target-state surfaces that do not exist in the live registry:**
-- Problem: `docs/architecture/capability-map.md` and `docs/architecture/overview.md` enumerate capabilities such as `selectDevice`, `bootDevice`, `shutdownDevice`, `openDeepLink`, `setGeoLocation`, `setPermissions`, `exportSessionReport`, and approval/compliance features that are not present in the current MCP registry.
+**Capability docs must not drift ahead of the live registry:**
+- Problem: architecture capability prose can drift into describing target-state surfaces (device lifecycle helpers, approval/compliance features) that are not present in the current MCP registry; ADR-003 tool-catalog drift checks mechanically compare registry vs README catalogs, but prose docs still need manual truth checks against `packages/mcp-server/src/server.ts`.
 - Blocks: external readers can overestimate current product maturity and support boundaries.
 - Files: `docs/architecture/capability-map.md`, `docs/architecture/overview.md`, `packages/mcp-server/src/index.ts`, `packages/mcp-server/src/server.ts`
 
 ## Test Coverage Gaps
 
-**Main CI remains no-device and smoke-oriented:**
-- What's not tested: the default `CI` workflow does not exercise real-device behavior, actual `idb` integration, Android OEM user-space quirks, or end-to-end OCR fallback on non-local environments.
-- Files: `.github/workflows/ci.yml`, `tests/README.md`, `.github/workflows/real-device-acceptance.yml`, `.github/workflows/ocr-smoke.yml`
+**Main CI remains simulator/host-oriented (real-device stays manual):**
+- What's not tested: the default `CI` workflow runs unit/typecheck/dry-run layers; `platform-smoke.yml` additionally dogfoods the bundled CLI (`doctor`/`audit`/`run`) on an iOS simulator, Android emulator, and macOS host, but still does not exercise physical-device behavior, actual `idb` integration on contributor machines, or Android OEM user-space quirks.
+- Files: `.github/workflows/ci.yml`, `.github/workflows/platform-smoke.yml`, `tests/README.md`, `.github/workflows/real-device-acceptance.yml`, `.github/workflows/ocr-smoke.yml`
 - Risk: environment-specific regressions can merge while unit and dry-run layers remain green.
 - Priority: High
 
@@ -154,12 +116,13 @@
 - Risk: one of the most device-specific recovery paths has the weakest automated regression coverage.
 - Priority: High
 
-**Silent-failure paths are under-tested:**
-- What's not tested: audit-sync failure observability, malformed persisted JSON recovery, and partial-loss scenarios in filesystem-backed stores.
+**Silent-failure paths are partially covered:**
+- What's tested now: audit-sync failure observability (`auditSyncWarning` + structured diagnostic, `packages/core/test/session-audit-sync.test.ts`).
+- What's still not tested: malformed persisted JSON recovery and partial-loss scenarios in filesystem-backed stores.
 - Files: `packages/core/src/session-record-store.ts`, `packages/core/src/device-lease-store.ts`, `packages/core/src/action-record-store.ts`
-- Risk: the system can degrade from "auditable" to "best effort" without loud failures.
+- Risk: the system can still degrade from "auditable" to "best effort" in untested recovery paths.
 - Priority: Medium
 
 ---
 
-*Concerns audit: 2026-03-26*
+*Concerns audit: 2026-12-09 (M1–M5 baseline refresh)*

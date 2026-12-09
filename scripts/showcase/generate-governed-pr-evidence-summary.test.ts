@@ -19,7 +19,14 @@ test("generator module can be imported without writing or logging", () => {
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "");
-  assert.equal(result.stderr, "");
+  // Node/tsx loader deprecation warnings (e.g. DEP0205) are runtime noise,
+  // not module logging; ignore them while still requiring a silent import.
+  const appStderr = result.stderr
+    .split("\n")
+    .filter((line) => !line.startsWith("(node:") && !line.startsWith("(Use `node --trace-deprecation"))
+    .join("\n")
+    .trim();
+  assert.equal(appStderr, "");
 });
 
 test("rendered PR comment keeps the compact review sections stable", async () => {

@@ -8,13 +8,13 @@ AI-first Mobile E2E MCP server and unified CLI for Android / iOS / React Native 
 
 ## Install and Run (MCP stdio)
 
-By default, the MCP stdio server exposes the **`core` toolset (20 high-frequency tools, ~71% fewer schemas)** including `audit_ui_surface`, `perform_gesture`, and `record_screen`:
+By default, the MCP stdio server exposes the **6-tool `minimal` gateway** (`device_session`, `observe_ui`, `act_ui`, `run_workflow`, `diagnose`, `advanced_capability`) with progressive disclosure to all 69 internal tools, real JSON Schemas, policy-derived annotations, and `isError` on failures:
 
 ```bash
 npx -y @shenyuexin/mobile-e2e-mcp@latest
 ```
 
-To expose all **68 MCP tools** (recording/replay, failure intelligence, network policy/diagnosis, performance, JS debug targets), pass `--toolset full` or set `MOBILE_E2E_TOOLSET=full`:
+Use `--toolset core` for the 21 high-frequency tools, or `--toolset full` / `MOBILE_E2E_TOOLSET=full` to expose all **69 MCP tools** directly (recording/replay, failure intelligence, network policy/diagnosis, performance, JS debug targets):
 
 ```bash
 npx -y @shenyuexin/mobile-e2e-mcp@latest --toolset full
@@ -32,7 +32,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest doctor
 npx -y @shenyuexin/mobile-e2e-mcp@latest init --no-prompt --with-smoke-flow
 
 # Install MCP config + workflow guide for an AI client
-npx -y @shenyuexin/mobile-e2e-mcp@latest setup-agent --target claude --toolset core
+npx -y @shenyuexin/mobile-e2e-mcp@latest setup-agent --target claude --toolset minimal
 
 # Directed UI capture (screenshots, UI trees, ax-audit.json, visual-proof.md) with appearance/status-bar restoration
 npx -y @shenyuexin/mobile-e2e-mcp@latest capture --platform ios --appearance dark --showcase-status-bar --lock-simulator --steps "tap:btn.open,capture:home"
@@ -62,7 +62,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `init` options: all previous flags plus `--with-smoke-flow` / `--no-smoke-flow`. Project files are auto-detected (Android `app/build.gradle*`, iOS `*.xcodeproj/project.pbxproj` / `Info.plist`, RN / Expo `app.json` / `app.config.json`, Flutter `pubspec.yaml` + native folders) to prefill `platform`, `appId`, `runnerProfile`, and `buildCommand`; explicit flags take precedence.
 
-`setup-agent --target <claude|cursor|opencode|codex> [--toolset core|full] [--cwd <path>] [--dry-run] [--force] [--json]` writes the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and a concise managed workflow guide, merging idempotently so unrelated MCP servers are preserved.
+`setup-agent --target <claude|cursor|opencode|codex> [--toolset minimal|core|full] [--cwd <path>] [--dry-run] [--force] [--json]` (default toolset: `minimal`) writes the `@shenyuexin/mobile-e2e-mcp@latest` MCP entry and a concise managed workflow guide, merging idempotently so unrelated MCP servers are preserved.
 
 `doctor` parses `axe --version` and, for AXe < 2.2.0, prints a warning plus copy-pasteable `brew upgrade cameroncooke/axe/axe` and `axe --version` commands (`--json` adds `versionWarnings`).
 
@@ -74,7 +74,7 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 
 `capture` manages temporary iOS appearance (`--appearance`), 9:41 showcase status bar (`--showcase-status-bar`), keyboard ordering (`--ensure-english-keyboard`), `--lock-simulator`, `--device-family`/`--slot-prefix` auto-selection, `--clean-sandbox-path`, and `--shared-artifacts` with exit/signal cleanup while producing `screenshots/`, `ui_tree/`, `ax-audit.json`, and `visual-proof.md`. `audit` options add `--device-name`, `--appearance`, and `--ignore-baseline-mismatch` alongside existing flags, invoking `start_session` → `audit_ui_surface` → `end_session` and exiting non-zero on regression/failure.
 
-`diff` auto-detects `explorer`, `visual`, and `matrix` directories and adds `--mode`, `--threshold`, `--noise-floor`, `--ignore-top-px`, `--no-ignore-status-bar`, `--only-changed`, `--diff-dir`, `--strip-dir`, and optional ffmpeg `--wipe-video`/`--wipe-dir`/`--wipe-duration`/`--hold-duration` for dual-layer AX + status-bar-masked pixel diffs, 3-panel composite strips, MP4 wipe clips/reels, and interactive Curtain Wipe / Blink / Wipe Video HTML views, plus `diff export <runDir...> --out <dir> [--flat]` for packaging screenshots/videos into `manifest.json`. `prune` adds `--list` (`--warn-over-mb`), `--freeze --version` release baseline snapshots, and `--shared-artifacts` cleanup while protecting baselines/curated/media dirs. None of these commands expand the MCP tool count — the registry stays at 68 tools / 20 core tools, and `@shenyuexin/mobile-e2e-mcp/sdk` exposes `createMobileE2EClient` (with `waitForVisible`/`waitForGone`), `pollUntil`/`tapUntil`, `withSimulatorLock`, `selectUnlockedIosSimulator`, `resolveWorktreeSimulatorSlot`, `removeIosAppSandboxPath`, `withIosSimulatorUiEnvironment`, `compareImagesWithMask`, `allocateFreeLocalPort`, `evaluatePerfRatchet`/`buildPerfBaselineDocument`, `exportMediaBundle`/`generateWipeComparisonVideo`, `collectGitProvenance`, `freezeReleaseBaseline`, and `redactText`.
+`diff` auto-detects `explorer`, `visual`, and `matrix` directories and adds `--mode`, `--threshold`, `--noise-floor`, `--ignore-top-px`, `--no-ignore-status-bar`, `--only-changed`, `--diff-dir`, `--strip-dir`, and optional ffmpeg `--wipe-video`/`--wipe-dir`/`--wipe-duration`/`--hold-duration` for dual-layer AX + status-bar-masked pixel diffs, 3-panel composite strips, MP4 wipe clips/reels, and interactive Curtain Wipe / Blink / Wipe Video HTML views, plus `diff export <runDir...> --out <dir> [--flat]` for packaging screenshots/videos into `manifest.json`. `prune` adds `--list` (`--warn-over-mb`), `--freeze --version` release baseline snapshots, and `--shared-artifacts` cleanup while protecting baselines/curated/media dirs. None of these commands expand the MCP tool count — the registry stays at 69 internal tools / 21 core tools / 6 minimal gateway tools, and `@shenyuexin/mobile-e2e-mcp/sdk` exposes `createMobileE2EClient` (with `waitForVisible`/`waitForGone`), `pollUntil`/`tapUntil`, `withSimulatorLock`, `selectUnlockedIosSimulator`, `resolveWorktreeSimulatorSlot`, `removeIosAppSandboxPath`, `withIosSimulatorUiEnvironment`, `compareImagesWithMask`, `allocateFreeLocalPort`, `evaluatePerfRatchet`/`buildPerfBaselineDocument`, `exportMediaBundle`/`generateWipeComparisonVideo`, `collectGitProvenance`, `freezeReleaseBaseline`, `detectWrappedChips`, `resolveWindowAwareAuditScreenBounds`, `isAxeHidQuarantinedError`, `resolveIsolatedSandboxDir`, `inspectMacHostLock`/`acquireMacHostLock`/`releaseMacHostLock`/`withMacHostLock`, `collectMacosDiagnosticReports`, and `redactText`. OCR fallback is cross-platform (Apple Vision on macOS, Tesseract CLI elsewhere via `resolveDefaultOcrProvider()`).
 
 ### Wave 1–3 additions
 
@@ -83,11 +83,12 @@ npx -y @shenyuexin/mobile-e2e-mcp@latest prune --keep-last 10 --max-age-days 14 
 - `capture --emit-contact-sheet [path]` and `--state-stub <json>`; `doctor --check-selectors --app-source <dir>`.
 - `explore --seed-flow`, `--seed-url`, repeatable `--seed-tap-id`, `--scope-container-id`, and `--scope-bounds <x,y,w,h>`.
 - iOS physical-device `perform_gesture` via WDA W3C Pointer Actions (`draw` / `drag` / `pinch` / `double_tap` / `two_finger_tap`, `segmentDurationsMs`, `coordinateOrigin`).
-- SDK also re-exports `auditUiNodes`, `inspectPixelRegion`, `composeContactSheet`, `executeVerifyJourney`, `runConcurrentVerifyMatrix`, `inspectExportedArtifact`, `auditSelectorContracts`, `planVerificationFromDiff`, and `stageFilesIntoIosContainer`. Tool count stays at 68 total / 20 core.
+- SDK also re-exports `auditUiNodes`, `inspectPixelRegion`, `composeContactSheet`, `executeVerifyJourney`, `runConcurrentVerifyMatrix`, `inspectExportedArtifact`, `auditSelectorContracts`, `planVerificationFromDiff`, and `stageFilesIntoIosContainer`. Tool count stays at 69 internal / 21 core / 6 minimal gateway.
+- Architecture decisions: see [DECISIONS.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/architecture/DECISIONS.md) (ADR-001..007); SDK migration guide: [sdk-migration-and-thin-wrappers.md](https://github.com/shenyuexin/mobile-e2e-mcp/blob/main/docs/guides/sdk-migration-and-thin-wrappers.md).
 
 ## OpenCode MCP config
 
-Default `core` toolset (recommended for low schema overhead):
+Default `minimal` gateway toolset (recommended for low schema overhead; all 69 internal tools reachable via `advanced_capability`):
 
 ```json
 {
@@ -101,7 +102,7 @@ Default `core` toolset (recommended for low schema overhead):
 }
 ```
 
-Pass `"--toolset", "full"` inside `command` (or set `MOBILE_E2E_TOOLSET=full`) when you need all 68 tools.
+Pass `"--toolset", "core"` for the 21 high-frequency tools or `"--toolset", "full"` (or set `MOBILE_E2E_TOOLSET=full`) when you need all 69 tools directly.
 
 ## AI agent invocation guides
 

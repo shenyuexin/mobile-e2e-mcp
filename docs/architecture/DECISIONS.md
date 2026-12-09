@@ -15,7 +15,8 @@ ADR **in the same commit** (see the update rule in `AGENTS.md` §2).
 | ADR-003 | Accepted | 2026-12-09 | `36e9396b52b2af475748eb239ecbeaf92e47b7f7` | Monorepo mechanical truth & vendor-neutral OSS boundaries | `scripts/validate-architecture-guardrails.ts` |
 | ADR-004 | Accepted | 2026-12-09 | `3e0358a51d98cb69920273365f4c3cee8c2dcdf1` | Three-layer surface: 69 internal tools / CLI+SDK / 6-tool `minimal` MCP gateway | `packages/contracts/src/constants/toolsets.ts` |
 | ADR-005 | Accepted | 2026-12-09 | `27a42efed5ed02156482398e9d4eb5427027edbf` | Downstream Glue Promotion Policy: battle-tested primitives graduate to SDK only as vendor-neutral OSS | `packages/mcp-server/src/sdk.ts` |
-| ADR-006 | Accepted | 2026-12-09 | (this commit, M4) | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
+| ADR-006 | Accepted | 2026-12-09 | `3d93a699837afabbaa832287ecb448df91aa78b5` | Non-silent audit observability, hotspot ceiling ≤1500L, CLI single-truth, cross-platform OCR provider | `packages/core/src/session-record-store.ts` |
+| ADR-007 | Accepted | 2026-12-09 | (this commit, M5) | Self-dogfooding platform smoke (bundled CLI on simulator/emulator/macOS host) & downstream thin-adapter boundary | `.github/workflows/platform-smoke.yml` |
 
 ---
 
@@ -297,3 +298,55 @@ with an extraction plan in the same PR, per the adapter placement guide.
 and `resolveDefaultOcrProvider` in `ocr/service/ocr-service.ts`.
 Parent decisions: ADR-003 (mechanical truth), ADR-004 (three-layer
 surface), ADR-005 (promotion policy).
+
+## ADR-007 — Self-dogfooding platform smoke & downstream thin-adapter boundary
+
+**Context & Prior Evolution**
+Platform Smoke CI only proved that third-party Maestro flows run on a
+booted simulator/emulator; it never exercised this repo's own bundled
+CLI, so packaging regressions (broken bundle, stale defaults, schema
+drift) could ship green. Downstream multi-worktree E2E consumers
+meanwhile kept re-implementing audit geometry, compact-node mapping,
+HID-quarantine handling, and macOS host safety in bespoke glue — the
+exact primitives promoted to the SDK in M3 (ADR-005).
+
+**Decision**
+1. **Platform Smoke dogfoods the bundled artifact.** The iOS simulator
+   and Android emulator jobs now install/build/bundle
+   `@shenyuexin/mobile-e2e-mcp` in-job and exercise the bundled
+   `mobile-e2e-mcp` CLI (`doctor --json`, `audit`) against the booted
+   simulator/emulator, in addition to the existing Maestro baseline.
+   A new `macos-host-smoke` job bundles the CLI, runs
+   `doctor --platform macos --json`, validates a macOS flow via
+   `run --platform macos --dry-run`, and executes the macOS adapter and
+   Explorer test suites (TCC/GUI-gated subtests skip honestly on
+   runners without an authorized GUI session).
+2. **Downstream boundary is thin adapters over SDK primitives.**
+   Consumers should compose the SDK exports and unified MCP/CLI
+   primitives (gateway facades, `advanced_capability`, audit/compact/
+   quarantine/host-safety helpers) instead of forking behavior; the
+   migration guide (`docs/guides/sdk-migration-and-thin-wrappers.md`)
+   is the canonical mapping from bespoke wrappers to primitives.
+3. **Release readiness is explicit.** This baseline is left ready for
+   sign-off without a version bump, tag, or publish in the same change.
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- CI that only runs upstream Maestro flows and never the bundled CLI.
+- Per-consumer forks of audit/compact/quarantine/host-safety logic.
+- Skipping macOS host coverage because desktop behavior is
+  environment-sensitive (conditional skips must stay explicit, never
+  silent green).
+
+**Revisit Trigger**
+The dogfood steps prove flaky in hosted runners despite existing
+artifact/summary plumbing; then the failing boundary is narrowed to
+doctor/dry-run validation only, with the reason recorded here — the
+bundled-CLI dogfood principle itself is not revisited.
+
+**Source of Truth & Mechanical Guard**
+`.github/workflows/platform-smoke.yml` (three jobs, artifact uploads
+preserved), `docs/guides/sdk-migration-and-thin-wrappers.md`,
+`scripts/release/smoke-test-mcp-tarball.mjs` (SDK export assertions).
+Parent decisions: ADR-003 (mechanical truth), ADR-004 (three-layer
+surface), ADR-005 (promotion policy), ADR-006 (hotspot ceiling/CLI
+single-truth).

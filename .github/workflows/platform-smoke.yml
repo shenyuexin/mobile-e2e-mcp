@@ -10,9 +10,25 @@ on:
 jobs:
   ios-simulator-smoke:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install, build & bundle mobile-e2e-mcp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm --filter @shenyuexin/mobile-e2e-mcp run bundle
+
 
       - name: Install Maestro CLI
         run: |
@@ -51,6 +67,21 @@ jobs:
             --debug-output output/evidence/platform-smoke/ios/debug \
             flows/samples/ci/ios-settings-smoke.yaml
 
+      - name: Install AXe CLI (iOS simulator backend)
+        run: |
+          brew install cameroncooke/axe/axe
+          axe --version
+
+      - name: Dogfood bundled CLI doctor (iOS simulator)
+        run: |
+          mkdir -p output/evidence/platform-smoke/ios/dogfood
+          node packages/mcp-server/bundle/bin-stdio.cjs doctor --platform ios --json > output/evidence/platform-smoke/ios/dogfood/doctor.json || true
+          test -s output/evidence/platform-smoke/ios/dogfood/doctor.json
+
+      - name: Dogfood bundled CLI audit (iOS simulator)
+        run: |
+          node packages/mcp-server/bundle/bin-stdio.cjs audit --platform ios --app-id com.apple.Preferences --json > output/evidence/platform-smoke/ios/dogfood/audit.json
+
       - name: Detect iOS platform-smoke artifact files
         if: always()
         id: detect-ios-artifacts
@@ -79,7 +110,7 @@ jobs:
             echo "- Flow: \`flows/samples/ci/ios-settings-smoke.yaml\`"
             echo "- Artifact: \`platform-smoke-ios-${{ github.run_id }}\`"
             echo "- Artifact files detected: \`${{ steps.detect-ios-artifacts.outputs.has_files }}\`"
-            echo "- Boundary: validates CI simulator + Maestro baseline; not a substitute for showcase real-device acceptance runs."
+            echo "- Boundary: validates CI simulator + Maestro baseline + bundled-CLI dogfood (doctor/audit); not a substitute for showcase real-device acceptance runs."
           } >> "$GITHUB_STEP_SUMMARY"
 
   android-emulator-smoke:
@@ -87,6 +118,22 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install, build & bundle mobile-e2e-mcp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm --filter @shenyuexin/mobile-e2e-mcp run bundle
+
 
       - name: Install Maestro CLI
         run: |
@@ -109,6 +156,10 @@ jobs:
             mkdir -p output/evidence/platform-smoke/android
             adb devices
             maestro test --platform android --udid emulator-5554 --debug-output output/evidence/platform-smoke/android/debug flows/samples/ci/android-settings-smoke.yaml
+            mkdir -p output/evidence/platform-smoke/android/dogfood
+            node packages/mcp-server/bundle/bin-stdio.cjs doctor --platform android --json > output/evidence/platform-smoke/android/dogfood/doctor.json || true
+            test -s output/evidence/platform-smoke/android/dogfood/doctor.json
+            node packages/mcp-server/bundle/bin-stdio.cjs audit --platform android --app-id com.android.settings --json > output/evidence/platform-smoke/android/dogfood/audit.json
 
       - name: Detect Android platform-smoke artifact files
         if: always()
@@ -138,5 +189,77 @@ jobs:
             echo "- Flow: \`flows/samples/ci/android-settings-smoke.yaml\`"
             echo "- Artifact: \`platform-smoke-android-${{ github.run_id }}\`"
             echo "- Artifact files detected: \`${{ steps.detect-android-artifacts.outputs.has_files }}\`"
-            echo "- Boundary: validates CI emulator + Maestro baseline; not a substitute for showcase real-device acceptance runs."
+            echo "- Boundary: validates CI emulator + Maestro baseline + bundled-CLI dogfood (doctor/audit); not a substitute for showcase real-device acceptance runs."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  macos-host-smoke:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install, build & bundle mobile-e2e-mcp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm --filter @shenyuexin/mobile-e2e-mcp run bundle
+
+      - name: Dogfood bundled CLI doctor (macOS)
+        run: |
+          mkdir -p output/evidence/platform-smoke/macos/dogfood
+          node packages/mcp-server/bundle/bin-stdio.cjs doctor --platform macos --json > output/evidence/platform-smoke/macos/dogfood/doctor.json || true
+          test -s output/evidence/platform-smoke/macos/dogfood/doctor.json
+          grep -q '"macos"' output/evidence/platform-smoke/macos/dogfood/doctor.json
+
+      - name: Dogfood bundled CLI macOS flow validation (dry-run)
+        run: |
+          cat > output/evidence/platform-smoke/macos/dogfood/macos-smoke.yaml <<'YAML'
+          appId: com.apple.TextEdit
+          ---
+          - launchApp
+          YAML
+          node packages/mcp-server/bundle/bin-stdio.cjs run output/evidence/platform-smoke/macos/dogfood/macos-smoke.yaml --platform macos --dry-run
+
+      - name: Run macOS adapter + explorer live test suites
+        run: |
+          node --import tsx --test packages/adapter-maestro/test/phase1-macos.test.ts packages/adapter-maestro/test/phase2-macos.test.ts packages/explorer/tests/macos-explorer.test.ts
+
+      - name: Detect macOS platform-smoke artifact files
+        if: always()
+        id: detect-macos-artifacts
+        run: |
+          if [ -d output/evidence/platform-smoke/macos ] && [ -n "$(find output/evidence/platform-smoke/macos -type f -print -quit)" ]; then
+            echo "has_files=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_files=false" >> "$GITHUB_OUTPUT"
+            echo "- macOS artifacts: none generated in this run (upload skipped)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload macOS platform-smoke artifact
+        if: always() && steps.detect-macos-artifacts.outputs.has_files == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: platform-smoke-macos-${{ github.run_id }}
+          path: output/evidence/platform-smoke/macos/**
+          if-no-files-found: warn
+
+      - name: Append macOS job summary
+        if: always()
+        run: |
+          {
+            echo "## Platform Smoke: macOS host"
+            echo "- Status: **${{ job.status }}**"
+            echo "- Dogfood: bundled CLI \`doctor --platform macos --json\` + dry-run macOS flow + phase1/phase2 adapter tests + explorer macOS tests (TCC/GUI-gated subtests skip honestly when unavailable)"
+            echo "- Artifact: \`platform-smoke-macos-${{ github.run_id }}\`"
+            echo "- Artifact files detected: \`${{ steps.detect-macos-artifacts.outputs.has_files }}\`"
+            echo "- Boundary: validates the macOS host lane (doctor/flow validation/native test suites); live window assertions remain gated on runner GUI/TCC availability."
           } >> "$GITHUB_STEP_SUMMARY"

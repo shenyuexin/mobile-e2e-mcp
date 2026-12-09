@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: executed
 stopped_at: Explorer product capability roadmap added
-last_updated: "2026-05-31T00:00:00.000Z"
-last_activity: 2026-06-02 -- Explorer product capability roadmap added
+last_updated: "2026-12-09T00:00:00.000Z"
+last_activity: 2026-12-09 -- M1-M5 foundation baseline landed (ADR-001..007)
 progress:
   total_phases: 16
   completed_phases: 16
@@ -28,6 +28,8 @@ See: .planning/PROJECT.md (updated 2026-03-28)
 Phase: Phase 73 Native macOS E2E Complete Parity & Live Real-Window Verification
 Plan: Phases 0–4 native macOS E2E architecture, native AX/CGEvent execution backbone, declarative desktop flows and gestures, window-scoped recording, platform-scoped `doctor --platform macos` with `devices.macos`, bounded window-scoped `explore` / `verify --explore` with menu bar stripping and window-control skipping, and the `macos-e2e-readiness` skill with `macos-development` remediation handoff are complete. Live TCC real-window verification passes with 0 skips on an authorized Darwin host (flow, polyline ink gesture, menu bar tap, `.mov` recording, audit, capture, non-dry-run `verify --explore`). MCP registry is 69 total / 21 core tools. Phase 72 unified `verify`, evidence redaction and iOS parity remain intact.
 Status: Phase 73 implemented and verified for `0.1.24`.
+
+**M1-M5 foundation baseline (2026-12-09, ADR-001..007):** MCP default is the 6-tool `minimal` gateway with progressive disclosure to all 69 internal tools (real JSON Schemas, policy-derived annotations, `isError`); audit sync failures are observable (`auditSyncWarning`); all hotspot files are below the 1500-line ceiling; the standalone CLI and unified CLI share one truth (dynamic version, full subcommand coverage); OCR is cross-platform (Apple Vision + Tesseract CLI via `resolveDefaultOcrProvider`); vendor-neutral runtime sources are mechanically enforced (zero app-specific leakage, symlink-safe sandbox guards); Platform Smoke CI dogfoods the bundled CLI on iOS simulator, Android emulator, and macOS host. See `docs/architecture/DECISIONS.md`.
 Last activity: 2026-12-03 -- Phase 4 macOS complete parity and live TCC window suite completed for `@shenyuexin/mobile-e2e-mcp@0.1.24`.
 
 Progress: [██████████] 100%
@@ -97,7 +99,7 @@ Recent decisions affecting current work:
 - Android keyboard-state typing parity on iOS (`keyboardState`, `imeType`, `focusCause`) shipped in Phase 72; live physical/simulator soak testing remains ongoing as `conditional`.
 - Follow up on Explorer/probe visual evidence with baseline lifecycle governance: expiry policy and richer review metadata.
 - After `10-01`, return to `02-02` framework acceptance evidence wiring.
-- Phase 18 planned: capability completion (iOS partial promotion, CV template, Linux OCR, network anomaly runtime) + code quality refactoring.
+- Phase 18 planned: capability completion (iOS partial promotion, CV template, network anomaly runtime) + code quality refactoring. Linux OCR slice delivered in M4 (Tesseract provider); canonical status lives in `docs/architecture/DECISIONS.md` ADR-006.
 - Phase 19 planned: validation and enforcement hardening for architecture guardrails, tool output contracts, and registry/doc truth sync.
 - Phase 20 planned: hardcoded string extraction — extract 55 tool names and 6 policy scope strings into shared constant modules from `@mobile-e2e-mcp/contracts`. Plan file at `.planning/phases/20-hardcoded-string-extraction/20-PLAN.md`.
 - Phase 21 Plan 01 completed: critical gap test files now have behavioral coverage.
@@ -134,7 +136,6 @@ Recent decisions affecting current work:
 
 ### Blockers/Concerns
 
-- OCR fallback host support remains narrower than the repo's overall cross-platform story.
 - Phase 02 may still have optional follow-on slices for broader framework-lane promotion, but the milestone requirements tracked in this planning cycle are now complete.
 - Phase 04 replay execution remains useful for targeted flow work, but real-device capability proof should not be inferred from legacy phase runners when Explorer/probe evidence is available.
 - Developer-facing skill scope can drift into generic UI-authoring help unless roadmap execution keeps readiness, debugging, evidence interpretation, and remediation as the core boundary.
