@@ -5,7 +5,12 @@
  * Types must be stable and well-documented.
  */
 
-import type { PageContext, ScrollOnlyContainerBounds } from "@mobile-e2e-mcp/contracts";
+import type {
+	DecisionAdvisoryMetadata,
+	ExplorerDecisionConfig,
+	PageContext,
+	ScrollOnlyContainerBounds,
+} from "@mobile-e2e-mcp/contracts";
 import type { ExplorerRuleAction, ExplorerRuleCategory, ExplorerRuleConfig, ExplorerRuleSource, ExplorerRuleSupportLevel } from "./rules/rule-types.js";
 import type { ExplorerRedactionConfig } from "./report/redaction.js";
 
@@ -198,6 +203,8 @@ export interface ExplorerConfig {
 	redaction?: ExplorerRedactionConfig;
 	/** Route runtime progress logs to stderr so stdout stays clean (e.g. `--json`). */
 	quiet?: boolean;
+	/** Strictly opt-in System-1 Decision Engine configuration (ADR-010). */
+	decision?: ExplorerDecisionConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +331,10 @@ export interface PageSnapshot {
 	ruleDecision?: RuleDecisionEntry;
 	/** Machine-readable rule decisions for skipped/deferred child elements, if available. */
 	ruleDecisions?: RuleDecisionEntry[];
+	/** Auditable page-level Decision advisory metadata (when opted in). */
+	decisionPageAdvisory?: DecisionAdvisoryMetadata;
+	/** Auditable element-batch Decision advisory metadata (when opted in). */
+	decisionElementAdvisory?: DecisionAdvisoryMetadata;
 }
 
 export interface RuleDecisionEntry {

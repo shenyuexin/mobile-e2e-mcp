@@ -16,7 +16,12 @@
  * R2-E: System dialog detection with structural accessibilityRole check + keyword threshold >=3.
  */
 
+import type { DecisionEngineProvider } from "@mobile-e2e-mcp/core";
 import { createBacktracker } from "./backtrack.js";
+import {
+	adviseExplorerElementsWithDecision,
+	adviseExplorerPageWithDecision,
+} from "./decision-advisor.js";
 import {
 	createCircuitBreaker,
 	isCircuitOpen,
@@ -110,6 +115,7 @@ export async function explore(
 		skipReport?: boolean;
 		runId?: string;
 		startedAt?: string;
+		decisionEngine?: DecisionEngineProvider;
 	},
 ): Promise<ExplorationResult> {
 	const logEngine = (...args: unknown[]): void => {
@@ -266,13 +272,24 @@ export async function explore(
 		return resumedFrame;
 	};
 
-	const initialPageAction = decideExplorerPageAction(
+	let initialPageAction = decideExplorerPageAction(
 		initialSnapshot,
 		config,
 		ruleRegistry,
 		0,
 		[],
 	);
+	if (config.decision?.enabled || options?.decisionEngine) {
+		const pageAdvised = await adviseExplorerPageWithDecision({
+			snapshot: initialSnapshot,
+			config,
+			path: [],
+			currentAction: initialPageAction,
+			decisionEngine: options?.decisionEngine,
+		});
+		initialPageAction = pageAdvised.action;
+		initialSnapshot.decisionPageAdvisory = pageAdvised.advisory;
+	}
 	if (initialPageAction.type === "gated") {
 		logEngine(formatPageContextDecisionLog(initialPageAction));
 		markSnapshotAsGated(
@@ -305,7 +322,7 @@ export async function explore(
 	};
 	const homeElements = prioritizeElements(initialSnapshot.clickableElements);
 	const initialRuleDecisions: RuleDecisionEntry[] = [];
-	stack[0].elements = homeElements.filter((el) => {
+	const filteredHomeElements = homeElements.filter((el) => {
 		const ruleDecision = evaluateElementRules(ruleRegistry, {
 				path: [],
 				depth: 0,
@@ -327,6 +344,20 @@ export async function explore(
 		}
 		return false;
 	});
+	if (config.decision?.enabled || options?.decisionEngine) {
+		const elemAdvised = await adviseExplorerElementsWithDecision({
+			snapshot: initialSnapshot,
+			elements: filteredHomeElements,
+			config,
+			path: [],
+			decisionEngine: options?.decisionEngine,
+		});
+		stack[0].elements = elemAdvised.elements;
+		initialRuleDecisions.push(...elemAdvised.gatedRuleDecisions);
+		initialSnapshot.decisionElementAdvisory = elemAdvised.advisory;
+	} else {
+		stack[0].elements = filteredHomeElements;
+	}
 	initialSnapshot.ruleDecisions = initialRuleDecisions;
 	// Set app identity for the home frame
 	stack[0].appId = targetAppId;
@@ -554,13 +585,24 @@ export async function explore(
 				continue;
 			}
 
-			const pageAction = decideExplorerPageAction(
+			let pageAction = decideExplorerPageAction(
 				snapshot,
 				config,
 				ruleRegistry,
 				frame.depth,
 				frame.path,
 			);
+			if (config.decision?.enabled || options?.decisionEngine) {
+				const pageAdvised = await adviseExplorerPageWithDecision({
+					snapshot,
+					config,
+					path: frame.path,
+					currentAction: pageAction,
+					decisionEngine: options?.decisionEngine,
+				});
+				pageAction = pageAdvised.action;
+				snapshot.decisionPageAdvisory = pageAdvised.advisory;
+			}
 			if (pageAction.type === "gated") {
 				logEngine(
 					`[PAGE-CONTEXT] gated page at depth=${frame.depth}, title="${snapshot.screenTitle ?? snapshot.screenId}", ` +
@@ -594,7 +636,7 @@ export async function explore(
 				(a, b) => compareFrameExplorationOrder(a, b, frame),
 			);
 			const frameRuleDecisions: RuleDecisionEntry[] = [];
-			frame.elements = rawElements.filter((el) => {
+			const filteredFrameElements = rawElements.filter((el) => {
 				const ruleDecision = evaluateElementRules(ruleRegistry, {
 						path: frame.path,
 						depth: frame.depth,
@@ -616,6 +658,20 @@ export async function explore(
 				}
 				return !isLowValueLeafAction(snapshot.screenTitle, el.label);
 			});
+			if (config.decision?.enabled || options?.decisionEngine) {
+				const elemAdvised = await adviseExplorerElementsWithDecision({
+					snapshot,
+					elements: filteredFrameElements,
+					config,
+					path: frame.path,
+					decisionEngine: options?.decisionEngine,
+				});
+				frame.elements = elemAdvised.elements;
+				frameRuleDecisions.push(...elemAdvised.gatedRuleDecisions);
+				snapshot.decisionElementAdvisory = elemAdvised.advisory;
+			} else {
+				frame.elements = filteredFrameElements;
+			}
 			snapshot.ruleDecisions = frameRuleDecisions;
 			const skippedCount = rawElements.length - frame.elements.length;
 			logEngine(

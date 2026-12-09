@@ -34,7 +34,8 @@ export type ExplorerRuleSource =
 	| "default"
 	| "project-config"
 	| "runtime-config"
-	| "legacy-adapter";
+	| "legacy-adapter"
+	| "decision-engine";
 
 export type ExplorerRuleSupportLevel =
 	| "contract-ready"

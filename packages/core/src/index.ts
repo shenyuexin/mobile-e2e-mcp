@@ -105,3 +105,4 @@ export type {
   TimelineQueryResult,
 } from "./session-store.js";
 export type { RunExclusiveInput, RunExclusiveResult } from "./session-scheduler.js";
+export * from "./decision/index.js";

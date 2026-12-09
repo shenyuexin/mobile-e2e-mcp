@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@mobile-e2e-mcp/contracts": "workspace:*",
+    "@mobile-e2e-mcp/core": "workspace:*",
     "jimp": "^1.6.0"
   },
   "scripts": {

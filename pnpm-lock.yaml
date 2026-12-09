@@ -47,6 +47,9 @@ importers:
       '@mobile-e2e-mcp/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@mobile-e2e-mcp/core':
+        specifier: workspace:*
+        version: link:../core
       jimp:
         specifier: ^1.6.0
         version: 1.6.1
@@ -72,6 +75,9 @@ importers:
       '@mobile-e2e-mcp/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@mobile-e2e-mcp/core':
+        specifier: workspace:*
+        version: link:../core
       jimp:
         specifier: ^1.6.0
         version: 1.6.1

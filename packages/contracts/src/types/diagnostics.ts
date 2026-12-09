@@ -5,6 +5,7 @@
 
 import type { Platform, RunnerProfile } from "./platform.js";
 import type { DiagnosisPacket, ExecutionEvidence, StateSummary, SupportedActionType } from "./core.js";
+import type { InterruptionDecisionAdvisory } from "./decision.js";
 import type { InspectUiQuery, InspectUiSummary } from "./ui.js";
 
 export type OcrAllowedAction = "tap" | "assertText" | "longPress";
@@ -676,12 +677,14 @@ export interface DetectInterruptionData {
 
 export interface ClassifyInterruptionInput extends DetectInterruptionInput {
   signals?: InterruptionSignal[];
+  useDecisionAdvisory?: boolean;
 }
 
 export interface ClassifyInterruptionData {
   found: boolean;
   classification?: InterruptionClassification;
   signals: InterruptionSignal[];
+  decisionAdvisory?: InterruptionDecisionAdvisory;
 }
 
 export interface ResolveInterruptionInput extends DetectInterruptionInput {

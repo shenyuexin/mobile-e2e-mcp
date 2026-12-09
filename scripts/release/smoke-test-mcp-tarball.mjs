@@ -55,6 +55,17 @@ const SDK_EXPORT_FUNCTIONS = [
   "evaluateVideoPrecheck",
   "computeSampleTimestamps",
   "extractVideoKeyframeContactSheet",
+  // Control-plane Decision Engine & optional advisors (M8)
+  "DecisionService",
+  "GeminiDecisionEngine",
+  "OpenAiCompatibleDecisionEngine",
+  "resolveDecisionEngine",
+  "loadDecisionEnv",
+  "createVisualJudgeFromDecisionEngine",
+  "adviseInterruptionClassificationWithDecision",
+  "adviseFailureAttributionWithDecision",
+  "adviseExplorerPageWithDecision",
+  "adviseExplorerElementsWithDecision",
 ];
 
 if (!existsSync(binBundlePath)) {

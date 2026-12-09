@@ -109,6 +109,16 @@ export type { StateNode, TransitionEdge, StateGraph, StateGraphSummary } from ".
 
 // DFS engine
 export { explore as exploreEngine, FailureLog } from "./engine.js";
+export {
+  adviseExplorerElementsWithDecision,
+  adviseExplorerPageWithDecision,
+  DEFAULT_EXPLORER_DECISION_MAX_ELEMENTS,
+  DEFAULT_EXPLORER_DECISION_MIN_CONFIDENCE,
+  type AdviseExplorerElementsParams,
+  type AdviseExplorerElementsResult,
+  type AdviseExplorerPageParams,
+  type AdviseExplorerPageResult,
+} from "./decision-advisor.js";
 
 // Scroll-segment helpers
 export {

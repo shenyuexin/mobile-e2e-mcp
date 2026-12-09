@@ -28,10 +28,12 @@ import {
   loadInterruptionPolicyConfig,
   loadSessionRecord,
   persistInterruptionEvent,
+  type DecisionEngineProvider,
   type InterruptionPolicyContext,
 } from "@mobile-e2e-mcp/core";
 import { DEFAULT_RUNNER_PROFILE, resolveRepoPath } from "./harness-config.js";
 import { classifyInterruptionFromSignals } from "./interruption-classifier.js";
+import { adviseInterruptionClassificationWithDecision } from "./interruption-decision-advisor.js";
 import { detectInterruptionFromSummary } from "./interruption-detector.js";
 import { buildInterruptionTimelineEvent, buildResumeCheckpoint, hasStateDrift, pickEventSource, summarizeInterruptionDetail } from "./interruption-orchestrator.js";
 import { buildInterruptionEvent, decideInterruptionResolution } from "./interruption-resolver.js";
@@ -225,6 +227,7 @@ export async function detectInterruptionWithMaestro(
 
 export async function classifyInterruptionWithMaestro(
   input: ClassifyInterruptionInput,
+  deps?: { decisionEngine?: DecisionEngineProvider },
 ): Promise<ToolResult<ClassifyInterruptionData>> {
   const startTime = Date.now();
   const detected = await detectInterruptionWithMaestro(input);
@@ -245,7 +248,30 @@ export async function classifyInterruptionWithMaestro(
     };
   }
   const signals = input.signals ?? detected.data.signals;
-  const classification = classifyInterruptionFromSignals(signals);
+  let classification = classifyInterruptionFromSignals(signals);
+  let decisionAdvisory: ClassifyInterruptionData["decisionAdvisory"];
+  if (input.useDecisionAdvisory === true || deps?.decisionEngine !== undefined) {
+    const advised = await adviseInterruptionClassificationWithDecision({
+      deterministic: classification,
+      signals,
+      stateSummary: detected.data.stateSummary,
+      enabled: true,
+      decisionEngine: deps?.decisionEngine,
+    });
+    classification = advised.classification;
+    decisionAdvisory = advised.advisory;
+  }
+
+  const nextSuggestions =
+    classification.type === "unknown"
+      ? ["Add or refine interruption signatures for this screen in configs/policies/interruption/*.yaml."]
+      : [];
+  if (decisionAdvisory?.requiresHumanHandoff === true) {
+    nextSuggestions.push(
+      "Escalate to request_manual_handoff because decision advisory flagged a human-required interruption.",
+    );
+  }
+
   return {
     status: classification.type === "unknown" ? "partial" : "success",
     reasonCode: classification.type === "unknown" ? REASON_CODES.interruptionUnclassified : REASON_CODES.ok,
@@ -257,10 +283,9 @@ export async function classifyInterruptionWithMaestro(
       found: classification.type !== "unknown",
       classification,
       signals,
+      ...(decisionAdvisory ? { decisionAdvisory } : {}),
     },
-    nextSuggestions: classification.type === "unknown"
-      ? ["Add or refine interruption signatures for this screen in configs/policies/interruption/*.yaml."]
-      : [],
+    nextSuggestions,
   };
 }
 

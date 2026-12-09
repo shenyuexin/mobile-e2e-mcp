@@ -8,6 +8,7 @@ import type { ReasonCode } from "../reason-codes.js";
 import type { ActionOutcomeStatus, ActionProgressMarker, ActionResolutionStrategy, AffectedLayer, AppPhase, CheckpointDecisionTrace, CheckpointDivergence, DiagnosisPacket, EvidenceConfidence, ExecutionEvidence, FailureAttribution, ManualHandoffReason, OrchestrationStepState, PostActionVerificationTrace, PostconditionStatus, RecoveryStrategy, RecoverySummary, ReplayValue, RetryDecisionTrace, StateChangeCategory, StateReadiness, StateSummary, SupportedActionType, ToolStatus } from "./core.js";
 import type { AndroidTextInputStrategy, WaitForUiMode } from "./ui.js";
 import type { CrashAttribution, InterruptionClassification, NetworkReadinessProbe, NetworkRecoveryStrategy, OcrEvidence, ResolveInterruptionData } from "./diagnostics.js";
+import type { FailureDecisionAdvisory } from "./decision.js";
 
 export interface ActionIntent {
   actionType: SupportedActionType;
@@ -206,6 +207,7 @@ export interface GetActionOutcomeData {
 
 export interface ExplainLastFailureInput {
   sessionId: string;
+  useDecisionAdvisory?: boolean;
 }
 
 export interface ExplainLastFailureData {
@@ -216,6 +218,7 @@ export interface ExplainLastFailureData {
   retryRecommendationTier?: PerformActionWithEvidenceData["retryRecommendationTier"];
   retryRecommendation?: RetryRecommendation;
   attribution?: FailureAttribution;
+  decisionAdvisory?: FailureDecisionAdvisory;
 }
 
 export interface RetryRecommendation {
@@ -226,12 +229,14 @@ export interface RetryRecommendation {
 
 export interface RankFailureCandidatesInput {
   sessionId: string;
+  useDecisionAdvisory?: boolean;
 }
 
 export interface RankFailureCandidatesData {
   found: boolean;
   actionId?: string;
   candidates: FailureAttribution[];
+  decisionAdvisory?: FailureDecisionAdvisory;
 }
 
 export interface RecoverToKnownStateInput {

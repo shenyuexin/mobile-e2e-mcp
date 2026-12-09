@@ -1,15 +1,14 @@
 import type {
+  DecisionInputBlock,
+  VisualCheckVerdict,
   VisualJudgeInput,
   VisualJudgeOutput,
 } from "@mobile-e2e-mcp/contracts";
-import { VisionProviderError, type VisualJudgeProvider, type VisionFetchFn } from "../types.js";
-import { buildJudgePromptShared } from "./judge-prompt.js";
 import {
-  evaluateVerdicts,
-  fetchJsonWithTimeout,
-  readScreenshotAsBase64,
-  type RawVerdict,
-} from "./image-io.js";
+  DecisionProviderError,
+  OpenAiCompatibleDecisionEngine,
+} from "@mobile-e2e-mcp/core";
+import { VisionProviderError, type VisualJudgeProvider, type VisionFetchFn } from "../types.js";
 
 export interface OpenAiCompatibleJudgeProviderOptions {
   baseUrl: string;
@@ -21,99 +20,72 @@ export interface OpenAiCompatibleJudgeProviderOptions {
   providerName?: string;
 }
 
-function parseVerdictsPayload(payload: unknown): RawVerdict[] {
-  const record = payload as {
-    choices?: Array<{ message?: { content?: unknown } }>;
-  } | undefined;
-  const content = record?.choices?.[0]?.message?.content;
-  let parsed: unknown = content;
-  if (typeof content === "string") {
-    try {
-      parsed = JSON.parse(content);
-    } catch (error) {
-      throw new VisionProviderError("invalid_response", "Judge provider returned non-JSON verdict content.", error);
-    }
+function wrapDecisionError(error: unknown): never {
+  if (error instanceof VisionProviderError) {
+    throw error;
   }
-  const verdicts = (parsed as { verdicts?: unknown } | undefined)?.verdicts;
-  if (!Array.isArray(verdicts)) {
-    throw new VisionProviderError("invalid_response", "Judge provider response is missing a verdicts array.");
+  if (error instanceof DecisionProviderError) {
+    throw new VisionProviderError(error.code, error.message, error.cause ?? error);
   }
-  return verdicts as RawVerdict[];
+  throw new VisionProviderError(
+    "execution_failed",
+    error instanceof Error ? error.message : String(error),
+    error,
+  );
 }
 
 export class OpenAiCompatibleJudgeProvider implements VisualJudgeProvider {
   readonly providerName: string;
   readonly engineName = "openai-compatible";
   readonly model: string;
-  private readonly baseUrl: string;
-  private readonly apiKey?: string;
-  private readonly timeoutMs: number;
-  private readonly minConfidence: number;
-  private readonly fetchFn: VisionFetchFn;
+  private readonly engine: OpenAiCompatibleDecisionEngine;
 
   constructor(options: OpenAiCompatibleJudgeProviderOptions) {
-    if (!options.baseUrl?.trim()) {
-      throw new VisionProviderError("provider_not_configured", "OpenAiCompatibleJudgeProvider requires a baseUrl.");
+    try {
+      this.engine = new OpenAiCompatibleDecisionEngine({
+        baseUrl: options.baseUrl,
+        model: options.model,
+        apiKey: options.apiKey,
+        timeoutMs: options.timeoutMs,
+        minConfidence: options.minConfidence,
+        fetchFn: options.fetchFn,
+        providerName: options.providerName ?? "openai-compatible-judge",
+      });
+    } catch (error) {
+      wrapDecisionError(error);
     }
-    if (!options.model?.trim()) {
-      throw new VisionProviderError("provider_not_configured", "OpenAiCompatibleJudgeProvider requires a model.");
-    }
-    this.providerName = options.providerName ?? "openai-compatible-judge";
-    this.model = options.model;
-    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
-    this.apiKey = options.apiKey;
-    this.timeoutMs = options.timeoutMs ?? 15000;
-    this.minConfidence = options.minConfidence ?? 0.7;
-    this.fetchFn = options.fetchFn ?? ((url, init) => globalThis.fetch(url, init));
+    this.providerName = this.engine.providerName;
+    this.model = this.engine.model;
   }
 
   async judgeScreenshot(input: VisualJudgeInput): Promise<VisualJudgeOutput> {
-    const startedMs = Date.now();
-    const [screenshot, baseline] = await Promise.all([
-      readScreenshotAsBase64(input.screenshotPath),
-      input.baselineScreenshotPath
-        ? readScreenshotAsBase64(input.baselineScreenshotPath)
-        : Promise.resolve(undefined),
-    ]);
-    const imageParts = [
-      { type: "image_url", image_url: { url: `data:${screenshot.mimeType};base64,${screenshot.base64}` } },
-      ...(baseline
-        ? [{ type: "image_url", image_url: { url: `data:${baseline.mimeType};base64,${baseline.base64}` } }]
+    const blocks: DecisionInputBlock[] = [
+      { type: "image", path: input.screenshotPath },
+      ...(input.baselineScreenshotPath
+        ? [{ type: "image" as const, path: input.baselineScreenshotPath }]
         : []),
     ];
 
-    const payload = await fetchJsonWithTimeout(
-      this.fetchFn,
-      `${this.baseUrl}/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
-        },
-        body: JSON.stringify({
-          model: this.model,
-          response_format: { type: "json_object" },
-          messages: [
-            {
-              role: "user",
-              content: [{ type: "text", text: buildJudgePromptShared(input) }, ...imageParts],
-            },
-          ],
-        }),
-      },
-      this.timeoutMs,
-    );
-
-    const evaluated = evaluateVerdicts(input.questions, parseVerdictsPayload(payload), this.minConfidence);
-    return {
-      provider: this.providerName,
-      engine: this.engineName,
-      model: this.model,
-      durationMs: Math.max(0, Date.now() - startedMs),
-      screenshotPath: input.screenshotPath,
-      capturedAt: new Date().toISOString(),
-      ...evaluated,
-    };
+    try {
+      const response = await this.engine.decide({
+        input: blocks,
+        questions: input.questions,
+        context: input.context,
+      });
+      return {
+        provider: response.provider,
+        engine: response.engine,
+        model: response.model,
+        durationMs: response.durationMs,
+        screenshotPath: input.screenshotPath,
+        capturedAt: response.capturedAt,
+        verdicts: response.verdicts as Record<string, VisualCheckVerdict>,
+        allPassed: response.allPassed,
+        failedIds: response.failedIds,
+        lowConfidenceIds: response.lowConfidenceIds,
+      };
+    } catch (error) {
+      wrapDecisionError(error);
+    }
   }
 }

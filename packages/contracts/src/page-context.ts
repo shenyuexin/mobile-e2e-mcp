@@ -13,7 +13,7 @@ export type PageContextType =
   | "keyboard_surface"
   | "unknown";
 
-export type PageContextDetectionSource = "deterministic" | "heuristic" | "ocr" | "cv" | "unknown";
+export type PageContextDetectionSource = "deterministic" | "heuristic" | "ocr" | "cv" | "decision" | "unknown";
 
 export type PageContextRuntimeFlavor =
   | "android_default"

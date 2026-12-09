@@ -17,3 +17,4 @@ export * from "./types/capabilities.js";
 export * from "./types/recording.js";
 export * from "./types/flow.js";
 export * from "./types/vision.js";
+export * from "./types/decision.js";

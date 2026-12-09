@@ -467,3 +467,75 @@ Guards: `packages/adapter-vision/test/vision-v2-video.test.ts` (offline
 mocked + real `ffmpeg`/`ffprobe` synthetic test) and tarball-smoke SDK
 export checks in `scripts/release/smoke-test-mcp-tarball.mjs`. Parent
 decisions: ADR-001 (deterministic-first), ADR-008 (Vision 2.0 SPI).
+
+## ADR-010 — Control-Plane Multimodal System-1 Decision Engine (Strictly Optional, Deterministic-First)
+
+**Context & Prior Evolution**
+`GeminiDecisionsJudgeProvider` (`ADR-008`/`ADR-009`) introduced native
+`gemini-decision-1` support inside `packages/adapter-vision`, treating it
+strictly as a screenshot/video judge. However, `gemini-decision-1` is a
+general multimodal System-1 Decision Engine (`POST /v1beta/decisions`,
+up to 262k mixed `text`/`image`/`video` tokens and up to 1,000 parallel
+typed `noul`/`choice`/`score` questions in a single 0-output-token pass
+with calibrated probabilities). High-leverage control-plane tasks in `core`,
+`adapter-maestro` (failure/flake triage, interruption classification), and
+`explorer` (heuristic page fallback, single-pass batch element risk/priority
+scoring) could not reuse the engine cleanly from inside `adapter-vision`.
+
+**Decision**
+Promote the generic `DecisionEngineProvider` SPI to `packages/core` and
+wire it into runtime harnesses behind strict opt-in + deterministic-first
+gates:
+1. **Control-plane SPI (`packages/core/src/decision/`)**:
+   `DecisionEngineProvider`, `GeminiDecisionEngine` (native
+   `gemini-decision-1` `/v1beta/decisions` default with explicit
+   `:generateContent` override), `OpenAiCompatibleDecisionEngine`,
+   isolated in-memory `loadDecisionEnv` (no `process.env` mutation; shares
+   `vision.env` / `decision.env` / `.e2e/.env`), and non-throwing
+   `DecisionService.tryDecide`.
+2. **Vision 2.0 facade compatibility**: Refactor `adapter-vision`'s
+   `GeminiDecisionsJudgeProvider`, `OpenAiCompatibleJudgeProvider`, and
+   `env-loader.ts` to delegate to `@mobile-e2e-mcp/core`, preserving all
+   `VisionProviderError` error semantics and public Vision exports, plus
+   `createVisualJudgeFromDecisionEngine`.
+3. **100% Zero-Decision Operability & Opt-In Advisors**:
+   Runtime hooks in `adapter-maestro` (`adviseInterruptionClassificationWithDecision`,
+   `adviseFailureAttributionWithDecision`) and `explorer`
+   (`adviseExplorerPageWithDecision`, `adviseExplorerElementsWithDecision`)
+   MUST stay inactive unless explicitly opted into (`useDecisionAdvisory: true`,
+   `config.decision.enabled: true`, or injected `decisionEngine`), NEVER
+   auto-trigger solely from local `.env` files, short-circuit when
+   deterministic confidence is already sufficient, never throw on errors,
+   and gate advisory mutations behind calibrated confidence thresholds
+   (`DecisionAdvisoryMetadata`).
+
+**Rejected Alternatives (DO NOT REVISIT)**
+- Keeping Decision API coupling confined inside `adapter-vision`.
+- Automatically calling Decision APIs at runtime whenever `vision.env`
+  exists on disk without explicit opt-in flags.
+- Using Decision verdicts to perform raw coordinate grounding/tapping
+  (`VisualGroundingProvider` remains separate) or to replace deterministic
+  `ffprobe` / AX tree checks.
+- Exposing new top-level MCP tools for Decision (minimal gateway remains
+  6 tools under `< 6000` bytes per ADR-004).
+
+**Revisit Trigger**
+Measured evidence in Explorer or CI triage workflows that Decision
+advisory should surface directly as an MCP-level option on `diagnose` or
+`explore`, or when local System-1 classification heads standardize an
+OpenAI-compatible `/decisions` batch protocol.
+
+**Source of Truth & Mechanical Guard**
+`packages/contracts/src/types/decision.ts`,
+`packages/core/src/decision/*`,
+`packages/adapter-maestro/src/interruption-decision-advisor.ts`,
+`packages/adapter-maestro/src/failure-decision-advisor.ts`,
+`packages/explorer/src/decision-advisor.ts`,
+`docs/guides/decision-engine.md`.
+Guards: offline mocked unit tests in `packages/core/test/decision-engine.test.ts`,
+`packages/adapter-maestro/test/decision-advisors.test.ts`, and
+`packages/explorer/tests/decision-advisor.test.ts`, plus
+`validate:tool-output-contracts`, `validate:architecture-guardrails`, and
+`scripts/release/smoke-test-mcp-tarball.mjs` SDK export assertions. Parent
+decisions: ADR-001 (deterministic-first), ADR-004 (three-layer surface),
+ADR-008 (Vision 2.0 SPI), ADR-009 (Multimodal Video Judge).

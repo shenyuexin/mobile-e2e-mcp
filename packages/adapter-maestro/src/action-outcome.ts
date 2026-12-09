@@ -35,6 +35,7 @@ import {
   loadSessionRecord,
   queryTimelineAroundAction,
   recordFailureSignature,
+  type DecisionEngineProvider,
   type PersistedBaselineIndexEntry,
 } from "@mobile-e2e-mcp/core";
 import { readFile } from "node:fs/promises";
@@ -42,6 +43,7 @@ import path from "node:path";
 import { resolveRepoPath } from "./harness-config.js";
 import { evidencePaths } from "./artifact-paths.js";
 import { buildSkillGuidedRemediation } from "./readiness-guidance.js";
+import { adviseFailureAttributionWithDecision } from "./failure-decision-advisor.js";
 
 const DEFAULT_POLICY_PROFILE = "sample-harness-default";
 
@@ -579,6 +581,7 @@ export async function getActionOutcomeWithMaestro(
 
 export async function explainLastFailureWithMaestro(
   input: ExplainLastFailureInput,
+  deps?: { decisionEngine?: DecisionEngineProvider },
 ): Promise<ToolResult<ExplainLastFailureData>> {
   const startTime = Date.now();
   const repoRoot = resolveRepoPath();
@@ -616,13 +619,27 @@ export async function explainLastFailureWithMaestro(
 
   const timelineWindow = sessionRecord ? await queryTimelineAroundAction(repoRoot, input.sessionId, resolvedActionId) : { surroundingEvents: [] };
   const iosStartupEvidence = await loadIosStartupEvidenceFromActionRecord(repoRoot, record);
-  const attribution = buildFailureAttribution({
+  let attribution = buildFailureAttribution({
     outcome: record.outcome,
     evidenceDelta: record.evidenceDelta,
     surroundingEvents: timelineWindow.surroundingEvents,
     iosStartupEvidence,
   });
   const diagnosisPacket = buildDiagnosisPacketFromAttribution(attribution);
+  let decisionAdvisory: ExplainLastFailureData["decisionAdvisory"];
+  if (input.useDecisionAdvisory === true || deps?.decisionEngine !== undefined) {
+    const advised = await adviseFailureAttributionWithDecision({
+      outcome: record.outcome,
+      attribution,
+      diagnosisPacket,
+      evidenceDelta: record.evidenceDelta,
+      surroundingEvents: timelineWindow.surroundingEvents,
+      enabled: true,
+      decisionEngine: deps?.decisionEngine,
+    });
+    attribution = advised.attribution;
+    decisionAdvisory = advised.advisory;
+  }
   await recordFailureSignature(repoRoot, {
     actionId: resolvedActionId,
     sessionId: input.sessionId,
@@ -657,6 +674,7 @@ export async function explainLastFailureWithMaestro(
       retryRecommendationTier: record.retryRecommendationTier,
       retryRecommendation: record.retryRecommendation,
       attribution,
+      ...(decisionAdvisory ? { decisionAdvisory } : {}),
     },
     nextSuggestions: status === "success"
       ? []
@@ -672,8 +690,17 @@ export async function explainLastFailureWithMaestro(
 
 export async function rankFailureCandidatesWithMaestro(
   input: RankFailureCandidatesInput,
+  deps?: { decisionEngine?: DecisionEngineProvider },
 ): Promise<ToolResult<RankFailureCandidatesData>> {
-  const explained = await explainLastFailureWithMaestro({ sessionId: input.sessionId });
+  const explained = await explainLastFailureWithMaestro(
+    {
+      sessionId: input.sessionId,
+      ...(input.useDecisionAdvisory !== undefined
+        ? { useDecisionAdvisory: input.useDecisionAdvisory }
+        : {}),
+    },
+    deps,
+  );
   if (explained.status === "failed") {
     return {
       status: "failed",
@@ -688,9 +715,21 @@ export async function rankFailureCandidatesWithMaestro(
   }
 
   const primary = explained.data.attribution;
+  const decisionAdvisory = explained.data.decisionAdvisory;
   const candidates: FailureAttribution[] = primary
     ? [
       primary,
+      ...(decisionAdvisory?.applied &&
+        decisionAdvisory.suggestedLayer &&
+        decisionAdvisory.suggestedLayer !== primary.affectedLayer
+        ? [
+          {
+            ...primary,
+            affectedLayer: decisionAdvisory.suggestedLayer,
+            mostLikelyCause: decisionAdvisory.reason,
+          },
+        ]
+        : []),
       {
         ...primary,
         affectedLayer: primary.affectedLayer === "unknown" ? "ui_state" : "unknown",
@@ -710,6 +749,7 @@ export async function rankFailureCandidatesWithMaestro(
       found: Boolean(primary),
       actionId: explained.data.actionId,
       candidates,
+      ...(decisionAdvisory ? { decisionAdvisory } : {}),
     },
     nextSuggestions: prioritizeSuggestionBuckets(
       explained.nextSuggestions,

@@ -97,6 +97,18 @@ export {
   type UnsupportedReplayFlowCommand,
 } from "./replay-step-planner.js";
 export { classifyInterruptionFromSignals } from "./interruption-classifier.js";
+export {
+  adviseInterruptionClassificationWithDecision,
+  DEFAULT_INTERRUPTION_DECISION_MIN_CONFIDENCE,
+  type AdviseInterruptionClassificationParams,
+  type AdviseInterruptionClassificationResult,
+} from "./interruption-decision-advisor.js";
+export {
+  adviseFailureAttributionWithDecision,
+  DEFAULT_FAILURE_DECISION_MIN_CONFIDENCE,
+  type AdviseFailureAttributionParams,
+  type AdviseFailureAttributionResult,
+} from "./failure-decision-advisor.js";
 export { detectInterruptionFromSummary } from "./interruption-detector.js";
 export { buildInterruptionEvent, decideInterruptionResolution } from "./interruption-resolver.js";
 export {

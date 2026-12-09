@@ -2,11 +2,16 @@ import { rm } from "node:fs/promises";
 import type {
   VideoJudgeInput,
   VideoJudgeOutput,
+  VisualCheckVerdict,
   VisualFallbackPolicy,
   VisualGroundingResolution,
   VisualJudgeInput,
   VisualJudgeOutput,
 } from "@mobile-e2e-mcp/contracts";
+import {
+  DecisionProviderError,
+  type DecisionEngineProvider,
+} from "@mobile-e2e-mcp/core";
 import { loadVisionEnv } from "./env-loader.js";
 import {
   evaluateVideoPrecheck,
@@ -129,6 +134,86 @@ export function resolveVisualGroundingProvider(
     coordinateScale,
     fetchFn: options.fetchFn,
   });
+}
+
+export function createVisualJudgeFromDecisionEngine(
+  engine: DecisionEngineProvider,
+): VisualJudgeProvider {
+  const toVisionError = (error: unknown): VisionProviderError => {
+    if (error instanceof VisionProviderError) return error;
+    if (error instanceof DecisionProviderError) {
+      return new VisionProviderError(error.code, error.message, error.cause ?? error);
+    }
+    return new VisionProviderError(
+      "execution_failed",
+      error instanceof Error ? error.message : String(error),
+      error,
+    );
+  };
+
+  return {
+    providerName: engine.providerName,
+    engineName: engine.engineName,
+    model: engine.model,
+    supportsNativeVideo: engine.supportsNativeVideo,
+    async judgeScreenshot(input) {
+      try {
+        const res = await engine.decide({
+          input: [
+            ...(input.baselineScreenshotPath
+              ? [
+                  { type: "image" as const, path: input.baselineScreenshotPath, label: "baseline" },
+                  { type: "image" as const, path: input.screenshotPath, label: "current" },
+                ]
+              : [{ type: "image" as const, path: input.screenshotPath }]),
+          ],
+          questions: input.questions,
+          context: input.context,
+        });
+        return {
+          provider: res.provider,
+          engine: res.engine,
+          model: res.model,
+          durationMs: res.durationMs,
+          screenshotPath: input.screenshotPath,
+          capturedAt: res.capturedAt,
+          verdicts: res.verdicts as Record<string, VisualCheckVerdict>,
+          allPassed: res.allPassed,
+          failedIds: res.failedIds,
+          lowConfidenceIds: res.lowConfidenceIds,
+        };
+      } catch (error) {
+        throw toVisionError(error);
+      }
+    },
+    ...(engine.supportsNativeVideo
+      ? {
+          async judgeVideo(input) {
+            try {
+              const res = await engine.decide({
+                input: [{ type: "video", path: input.videoPath }],
+                questions: input.questions,
+                context: input.context,
+              });
+              return {
+                provider: res.provider,
+                engine: res.engine,
+                model: res.model,
+                durationMs: res.durationMs,
+                screenshotPath: input.videoPath,
+                capturedAt: res.capturedAt,
+                verdicts: res.verdicts as Record<string, VisualCheckVerdict>,
+                allPassed: res.allPassed,
+                failedIds: res.failedIds,
+                lowConfidenceIds: res.lowConfidenceIds,
+              };
+            } catch (error) {
+              throw toVisionError(error);
+            }
+          },
+        }
+      : {}),
+  };
 }
 
 export interface VisualJudgeServiceOptions {
